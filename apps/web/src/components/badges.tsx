@@ -55,7 +55,7 @@ export function LevelBadge({ level }: { level: Level }) {
   return (
     <span
       className="ms-tag"
-      style={{ ...tone(LEVEL_TONE[level]), fontWeight: level === 'unlikely' ? 400 : 600 }}
+      style={{ ...tone(LEVEL_TONE[level]), fontWeight: level === 'unlikely' ? 400 : 700, fontSize: 13 }}
     >
       {LEVEL_UK[level]}
     </span>

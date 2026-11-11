@@ -51,7 +51,7 @@ def test_settings_defaults(monkeypatch):
     for k in ("DEVICE", "THRESHOLD_METHOD", "TRIAGE_TARGET", "CLASSIFIER_BACKEND", "MAX_UPLOAD_MB"):
         monkeypatch.delenv(k, raising=False)
     s = Settings.from_env()
-    assert (s.device, s.threshold_method, s.triage_target, s.triage_key) == ("cpu", "f1", "0.95", "sens_95")
+    assert (s.device, s.threshold_method, s.triage_target, s.triage_key) == ("cpu", "f1", "0.98", "sens_98")
 
 
 # ------------------------------------------------------------------ з моделлю

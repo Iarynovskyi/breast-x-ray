@@ -63,7 +63,7 @@ VOI LUT / вікно MIMIC не застосовував, тому за замо
 | `BUNDLE_DIR` | `<корінь репо>/model-bundle` | тека пакета моделі |
 | `DEVICE` | `cpu` | `cpu`, `cuda`, `cuda:N`, `auto` |
 | `THRESHOLD_METHOD` | `f1` | `f1`, `youden`, `spec90` (набір порогів для `is_detected`) |
-| `TRIAGE_TARGET` | `0.95` | `0.95` або `0.98` — цільова чутливість сортування |
+| `TRIAGE_TARGET` | `0.98` | `0.98` (за замовч.) або `0.95` — цільова чутливість сортування. Паритет з еталонами перевіряється з `0.95`, як вони записані |
 | `CLASSIFIER_BACKEND` | `onnx` | `onnx` або `torchscript` |
 | `MAX_UPLOAD_MB` | `20` | ліміт розміру файлу |
 | `DICOM_HISTEQ` | `auto` | вирівнювання гістограми DICOM: `auto` (лише > 8 біт, як MIMIC), `always`, `never` |

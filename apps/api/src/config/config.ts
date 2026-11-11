@@ -25,6 +25,18 @@ export const envSchema = z.object({
   INFERENCE_URL: z.url().default('http://localhost:8001'),
   INFERENCE_TIMEOUT_MS: z.coerce.number().int().positive().default(120_000),
   PATIENT_ID_SECRET: z.string().min(16, 'PATIENT_ID_SECRET має бути не коротшим за 16 символів'),
+  /** Пояс лікарні (IANA): у ньому апарат записує StudyDate / StudyTime (DICOM зберігає час без поясу). */
+  HOSPITAL_TZ: z
+    .string()
+    .default('Europe/Kyiv')
+    .refine((tz) => {
+      try {
+        new Intl.DateTimeFormat('en-US', { timeZone: tz });
+        return true;
+      } catch {
+        return false;
+      }
+    }, 'невідомий часовий пояс (очікується IANA, напр. Europe/Kyiv)'),
   OHIF_PUBLIC_URL: z.url().default('http://localhost:8043/ohif/viewer'),
   ANALYSIS_ATTEMPTS: z.coerce.number().int().min(1).default(3),
   ANALYSIS_BACKOFF_MS: z.coerce.number().int().min(0).default(5000),

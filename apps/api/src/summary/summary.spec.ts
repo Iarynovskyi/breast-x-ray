@@ -36,6 +36,17 @@ describe('buildSummaryUk', () => {
     expect(text.split('\n')).toEqual([templates.noFindings, templates.footer]);
   });
 
+  it('«переглянути» без знахідок — норма не підтверджена (а не «не виявлено»)', () => {
+    const preds = [
+      p('No Finding', 'Без патологій', 0.4, 'unlikely'),
+      p('Edema', 'Набряк легень', 0.2, 'unlikely'),
+    ];
+    const mid = buildSummaryUk({ predictions: preds, unreliable: false, inputWarnings: [], risk: 'mid' });
+    expect(mid.split('\n')[0]).toBe('Явних знахідок немає, але норма не підтверджена.');
+    const low = buildSummaryUk({ predictions: preds, unreliable: false, inputWarnings: [], risk: 'low' });
+    expect(low.split('\n')[0]).toBe(templates.noFindings);
+  });
+
   it('зауваження якості — з повідомлень попереджень', () => {
     const text = buildSummaryUk({
       predictions: BASE,

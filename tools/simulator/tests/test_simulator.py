@@ -13,7 +13,7 @@ from pynetdicom import AE, evt
 from pynetdicom.sop_class import DigitalXRayImageStorageForPresentation, Verification
 
 from simulator.build import build, load_gray, sim_patient_id, to_bytes
-from simulator.cli import main, parse_rate
+from simulator.cli import backdate_days, main, parse_rate
 from simulator.source import select
 
 HEADER = (
@@ -171,3 +171,55 @@ def test_dry_run_no_network(nih_like, tmp_path):
     )
     files = sorted(out.glob("*.dcm"))
     assert len(files) == 2 and pydicom.dcmread(files[0]).Modality == "DX"
+
+
+def test_backdate_days():
+    assert backdate_days(["A", "B", "A", "B"]) == [1, 1, 0, 0]
+    assert backdate_days(["A", "B", "C", "A", "B"]) == [1, 1, 0, 0, 0]
+    assert backdate_days(["A", "A", "A"]) == [2, 1, 0]
+    assert backdate_days(["A", "B"]) == [0, 0]
+
+
+def _dates(received):
+    return [(ds.PatientID, datetime.strptime(ds.StudyDate + ds.StudyTime, "%Y%m%d%H%M%S")) for ds in received]
+
+
+def test_followups_backdated_by_default(nih_like, scp):
+    port, received = scp
+    args = ["send", "--source", str(nih_like), "--count", "4", "--followups", "--rate", "0", "--port", str(port)]
+    assert main([*args, "--host", "127.0.0.1"]) == 0
+    dates = _dates(received)
+    first, second = dates[0], dates[2]
+    assert first[0] == second[0]  # той самий пацієнт
+    assert round((second[1] - first[1]).total_seconds() / 86400) == 1  # попередній — на добу раніше
+    assert dates[2][1].date() == datetime.now().date()
+
+
+def test_backdate_can_be_disabled(nih_like, scp):
+    port, received = scp
+    args = ["send", "--source", str(nih_like), "--count", "4", "--followups", "--no-backdate-followups"]
+    assert main([*args, "--rate", "0", "--port", str(port), "--host", "127.0.0.1"]) == 0
+    assert {d.date() for _, d in _dates(received)} == {datetime.now().date()}
+
+
+def test_no_backdate_without_followups(nih_like, scp):
+    port, received = scp
+    assert (
+        main(
+            [
+                "send",
+                "--source",
+                str(nih_like),
+                "--count",
+                "3",
+                "--rate",
+                "0",
+                "--port",
+                str(port),
+                "--host",
+                "127.0.0.1",
+            ]
+        )
+        == 0
+    )
+    assert {d.date() for _, d in _dates(received)} == {datetime.now().date()}

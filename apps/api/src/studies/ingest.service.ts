@@ -51,7 +51,10 @@ export class IngestService {
           patientId: patient.id,
           orthancId,
           studyInstanceUid: uid,
-          studyDate: parseDicomDateTime(s.MainDicomTags.StudyDate, s.MainDicomTags.StudyTime),
+          studyDate: parseDicomDateTime(s.MainDicomTags.StudyDate, s.MainDicomTags.StudyTime, {
+            timeZone: this.config.HOSPITAL_TZ,
+            offset: s.MainDicomTags.TimezoneOffsetFromUTC,
+          }),
           source: 'dicom',
         },
       });

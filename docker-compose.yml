@@ -61,7 +61,7 @@ services:
       BUNDLE_DIR: /models
       DEVICE: cpu
       THRESHOLD_METHOD: ${THRESHOLD_METHOD:-f1}
-      TRIAGE_TARGET: ${TRIAGE_TARGET:-0.95}
+      TRIAGE_TARGET: ${TRIAGE_TARGET:-0.98}
       DICOM_HISTEQ: ${DICOM_HISTEQ:-auto}
       DICOM_VOI: ${DICOM_VOI:-none}
     volumes:
@@ -123,6 +123,7 @@ services:
       ORTHANC_PASSWORD: ${ORTHANC_PASSWORD}
       INFERENCE_URL: http://inference:8001
       PATIENT_ID_SECRET: ${PATIENT_ID_SECRET:?задайте PATIENT_ID_SECRET у .env}
+      HOSPITAL_TZ: ${HOSPITAL_TZ:-Europe/Kyiv}
       OHIF_PUBLIC_URL: ${OHIF_PUBLIC_URL:-http://localhost:8043/ohif/viewer}
     ports:
       - '127.0.0.1:${API_PORT:-3000}:3000'

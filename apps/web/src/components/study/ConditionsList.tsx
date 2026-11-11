@@ -1,4 +1,4 @@
-import { ActionIcon } from '@mantine/core';
+import { ActionIcon, Tooltip } from '@mantine/core';
 import { useState } from 'react';
 
 import type { Prediction } from '../../api/types';
@@ -7,6 +7,11 @@ import { LevelBadge } from '../badges';
 import { Later } from '../Later';
 
 const FIRST = 4;
+
+/** Підказка до відсотка: головне — рівень, відсоток — калібрована ймовірність (рішення від 11.11.2026). */
+export const PROBABILITY_HINT =
+  'Калібрована ймовірність. Рівень визначається порогом моделі для цього стану: для рідкісних станів навіть ' +
+  '20–30% — це значно вище звичайної частоти';
 const BAR: Record<string, string> = { likely: '#FF8A80', possible: '#F2C14E', unlikely: '#5B6676' };
 
 /** 14 станів за спаданням ймовірності: 4 перших + «показати всі». Клік — теплова карта цього стану. */
@@ -26,9 +31,7 @@ export function ConditionsList({
     <section aria-label="Стани" style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
       <div style={{ display: 'flex', alignItems: 'baseline', gap: 8 }}>
         <h2 style={{ margin: 0, fontSize: 15, fontWeight: 700 }}>Стани</h2>
-        <span style={{ color: 'var(--ms-muted)', fontSize: 12 }}>
-          рівень · ймовірність · клік — теплова карта
-        </span>
+        <span style={{ color: 'var(--ms-muted)', fontSize: 12 }}>рівень · клік — теплова карта</span>
       </div>
       {shown.map((p) => {
         const level = levelOf(p);
@@ -69,7 +72,14 @@ export function ConditionsList({
                 <span style={{ fontWeight: 600 }}>{p.name_uk}</span>
                 <LevelBadge level={level} />
                 <span style={{ flex: 1 }} />
-                <span style={{ color: 'var(--ms-text-soft)', fontSize: 13 }}>{pct(p.probability)}</span>
+                <Tooltip label={PROBABILITY_HINT} multiline w={300} withArrow>
+                  <span
+                    data-testid="probability"
+                    style={{ color: 'var(--ms-faint)', fontSize: 11, cursor: 'help' }}
+                  >
+                    {pct(p.probability)}
+                  </span>
+                </Tooltip>
               </span>
               <span
                 style={{

@@ -144,6 +144,8 @@ describe('потік Orthanc -> аналіз -> робочий список', ()
         reason: 'contradicts_likely',
       },
     ]);
+    // час DICOM — місцевий час лікарні (Europe/Kyiv, UTC+2 у листопаді): 10:03 -> 08:03 UTC
+    expect(d.studyDate).toBe('2026-11-05T08:03:00.000Z');
     expect(d.viewPosition).toBe('PA');
     expect(d.analysis.viewPosition).toBe('PA');
     // AP -> PA: попередження, серце й середостіння не порівнюються

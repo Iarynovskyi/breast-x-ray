@@ -10,6 +10,7 @@
 from __future__ import annotations
 
 import json
+import os
 import sys
 import warnings
 from datetime import datetime
@@ -28,6 +29,7 @@ OUT = ROOT / "tests" / "golden_v2"
 
 def main() -> int:
     warnings.filterwarnings("ignore", category=FutureWarning)  # torch.jit.load deprecated
+    os.environ.setdefault("TRIAGE_TARGET", "0.95")  # еталони записані з 0.95; за замовчуванням сервісу — 0.98
     s = Settings.from_env()
     if (s.device, s.threshold_method, s.triage_target) != ("cpu", "f1", "0.95"):
         print("Еталони v2 пишуться з DEVICE=cpu, THRESHOLD_METHOD=f1, TRIAGE_TARGET=0.95", file=sys.stderr)

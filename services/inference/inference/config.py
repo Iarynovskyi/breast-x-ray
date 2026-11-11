@@ -39,7 +39,7 @@ class Settings:
             bundle_dir=Path(os.environ.get("BUNDLE_DIR") or DEFAULT_BUNDLE_DIR),
             device=os.environ.get("DEVICE", "cpu").strip().lower(),
             threshold_method=os.environ.get("THRESHOLD_METHOD", "f1").strip().lower(),
-            triage_target=os.environ.get("TRIAGE_TARGET", "0.95").strip(),
+            triage_target=os.environ.get("TRIAGE_TARGET", "0.98").strip(),
             classifier_backend=os.environ.get("CLASSIFIER_BACKEND", "onnx").strip().lower(),
             max_upload_mb=int(os.environ.get("MAX_UPLOAD_MB", "20")),
             dicom_histeq=os.environ.get("DICOM_HISTEQ", "auto").strip().lower(),

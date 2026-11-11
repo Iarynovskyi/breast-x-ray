@@ -213,7 +213,12 @@ export class StudiesService {
           }
         : null,
       summaryUk: a
-        ? buildSummaryUk({ predictions: preds, unreliable: a.unreliable, inputWarnings: warnings })
+        ? buildSummaryUk({
+            predictions: preds,
+            unreliable: a.unreliable,
+            inputWarnings: warnings,
+            risk: r.risk,
+          })
         : null,
       reportEn: a
         ? {

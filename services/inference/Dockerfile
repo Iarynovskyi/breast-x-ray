@@ -6,18 +6,20 @@ FROM python:3.12.16-slim
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     PIP_NO_CACHE_DIR=1 \
-    PIP_DISABLE_PIP_VERSION_CHECK=1 \
-    BUNDLE_DIR=/models \
-    DEVICE=cpu \
-    THRESHOLD_METHOD=f1 \
-    TRIAGE_TARGET=0.95 \
-    DICOM_HISTEQ=auto \
-    DICOM_VOI=none
+    PIP_DISABLE_PIP_VERSION_CHECK=1
 
 WORKDIR /app
 
 COPY requirements.txt .
 RUN pip install -r requirements.txt
+
+# Налаштування сервісу — після pip install: їхня зміна не скидає кеш шару із залежностями
+ENV BUNDLE_DIR=/models \
+    DEVICE=cpu \
+    THRESHOLD_METHOD=f1 \
+    TRIAGE_TARGET=0.98 \
+    DICOM_HISTEQ=auto \
+    DICOM_VOI=none
 
 COPY inference ./inference
 

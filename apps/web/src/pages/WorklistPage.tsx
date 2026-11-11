@@ -47,7 +47,10 @@ export function findingsText(s: StudyListItem): string {
     const msgs = (severe.length ? severe : s.warnings).map((w) => w.message.replace(/[.\s]+$/, ''));
     return msgs.length ? `${msgs.join('; ')}: результату не показано` : 'Результату не показано';
   }
-  if (!s.findings.length) return 'Без значущих знахідок';
+  if (!s.findings.length) {
+    // «переглянути» без станів «можливо» / «ймовірно»: модель не підтверджує норму (бал вище порогу)
+    return s.risk === 'mid' ? 'Явних знахідок немає, але норма не підтверджена' : 'Без значущих знахідок';
+  }
   return s.findings
     .map(
       (f, i) =>

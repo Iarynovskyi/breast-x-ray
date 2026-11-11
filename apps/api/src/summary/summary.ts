@@ -11,6 +11,8 @@ export interface SummaryInput {
   predictions: Prediction[];
   unreliable: boolean;
   inputWarnings: InputWarning[];
+  /** Ризик робочого списку: «переглянути» без знахідок — модель не підтверджує норму (noFindingsReview). */
+  risk?: 'high' | 'mid' | 'low' | null;
 }
 
 /** «Набряк легень» -> «набряк легень» у переліку (перша літера мала). */
@@ -51,7 +53,9 @@ export function buildSummaryUk(input: SummaryInput, templates: SummaryTemplates 
   if (possible.length) {
     lines.push(fill(templates.possible, { list: possible.map((p) => inList(p.name_uk)).join(', ') }));
   }
-  if (!likely.length && !possible.length) lines.push(templates.noFindings);
+  if (!likely.length && !possible.length) {
+    lines.push(input.risk === 'mid' ? templates.noFindingsReview : templates.noFindings);
+  }
   const devices = input.predictions.find((p) => p.name_en === DEVICES);
   if (devices && levelOf(devices) !== 'unlikely') lines.push(templates.devices);
   if (input.inputWarnings.length)

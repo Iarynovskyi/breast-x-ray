@@ -4,6 +4,7 @@ import { Route, Routes } from 'react-router';
 
 import { RiskBadge } from '../components/badges';
 import { ModelText } from '../components/study/Conclusion';
+import { PROBABILITY_HINT } from '../components/study/ConditionsList';
 import { DISCLAIMER } from '../components/Disclaimer';
 import { detail, item, summary } from '../test/fixtures';
 import { mockFetch, renderUi } from '../test/render';
@@ -44,7 +45,10 @@ describe('findingsText', () => {
         }),
       ),
     ).toBe('Пневмоторакс (ймовірно), плевральний випіт (можливо)');
-    expect(findingsText(item({ findings: [] }))).toBe('Без значущих знахідок');
+    expect(findingsText(item({ findings: [], risk: 'low' }))).toBe('Без значущих знахідок');
+    expect(findingsText(item({ findings: [], risk: 'mid' }))).toBe(
+      'Явних знахідок немає, але норма не підтверджена',
+    );
     expect(findingsText(item({ status: 'analyzing' }))).toBe('Аналіз триває…');
     expect(
       findingsText(
@@ -136,6 +140,14 @@ describe('StudyPage', () => {
     expect(screen.getByText(DISCLAIMER)).toBeInTheDocument();
   });
 
+  it('рівень — головне, відсоток дрібний і сірий з підказкою про калібровану ймовірність', async () => {
+    renderStudy();
+    const pcts = await screen.findAllByTestId('probability');
+    expect(pcts[0]).toHaveStyle({ fontSize: '11px' });
+    await userEvent.hover(pcts[0]);
+    expect(await screen.findByText(PROBABILITY_HINT)).toBeInTheDocument();
+  });
+
   it('дії лікаря неактивні до фази 2; вкладка EN підсвічує суперечливі речення', async () => {
     renderStudy();
     expect(await screen.findByRole('button', { name: 'Підтвердити висновок' })).toBeDisabled();
@@ -146,6 +158,16 @@ describe('StudyPage', () => {
     expect(flagged.tagName).toBe('MARK');
     expect(screen.getByText('Small left apical pneumothorax.').tagName).not.toBe('MARK');
     expect(screen.getByText(/Підсвічено 1 речення/)).toBeInTheDocument();
+  });
+
+  it('«переглянути» без станів «можливо» / «ймовірно» — «норма не підтверджена» в блоці сортування', async () => {
+    const d = detail({ risk: 'mid', riskLabel: 'Переглянути' });
+    d.analysis!.predictions = d.analysis!.predictions.map((p) =>
+      p.name_en === 'Support Devices' ? p : { ...p, probability: 0.1, level: 'unlikely', is_detected: false },
+    );
+    renderStudy(d);
+    const triage = await screen.findByRole('region', { name: 'Сортування' });
+    expect(within(triage).getByText('Явних знахідок немає, але норма не підтверджена.')).toBeInTheDocument();
   });
 
   it('теплова карта за замовчуванням — найімовірніша патологія (не пристрої і не «Без патологій»)', () => {

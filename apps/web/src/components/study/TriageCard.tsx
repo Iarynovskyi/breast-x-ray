@@ -1,5 +1,8 @@
 import type { StudyDetail } from '../../api/types';
+import { levelOf } from '../../lib/format';
 import { RISK_UK } from '../badges';
+
+const NOT_FINDINGS = new Set(['No Finding', 'Support Devices']);
 
 function Warn() {
   return (
@@ -35,6 +38,11 @@ export function TriageCard({ s }: { s: StudyDetail }) {
   }
   const t = a?.triage;
   const warnings = a?.inputWarnings ?? [];
+  // «переглянути», але жодного стану «можливо» / «ймовірно»: бал вище порогу, тож норму модель не підтверджує
+  const noClearFindings =
+    s.risk === 'mid' &&
+    s.status === 'done' &&
+    !(a?.predictions ?? []).some((p) => !NOT_FINDINGS.has(p.name_en) && levelOf(p) !== 'unlikely');
   return (
     <section
       aria-label="Сортування"
@@ -69,6 +77,11 @@ export function TriageCard({ s }: { s: StudyDetail }) {
           {t.decision === 'deferrable' &&
             s.risk === 'mid' &&
             ' Бал нижче порогу, але є патологія з рівнем «ймовірно» — тому «Переглянути».'}
+        </span>
+      )}
+      {noClearFindings && (
+        <span style={{ fontSize: 13, fontWeight: 600 }}>
+          Явних знахідок немає, але норма не підтверджена.
         </span>
       )}
       {a && (

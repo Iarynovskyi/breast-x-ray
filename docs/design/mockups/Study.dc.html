@@ -1,0 +1,315 @@
+<!doctype html>
+<html lang="uk">
+<head>
+<meta charset="utf-8">
+<title>Дослідження №0431</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;display=swap">
+<style>
+body{margin:0}
+a{color:#8AB8FF}a:hover{color:#B5D2FF}
+</style>
+</helmet>
+<div style="min-height: 1150px; background: #0D1117; color: #E6EBF1; font-family: Inter, system-ui, sans-serif; font-size: 14px; display: flex; flex-direction: column">
+
+  <header style="display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; padding: 14px 24px; background: #121821; border-bottom: 1px solid #252D38">
+    <a href="Main.dc.html" style="display: flex; align-items: center; gap: 6px; text-decoration: none; font-weight: 600">
+      <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 6l-6 6 6 6"></path></svg>
+      Робочий список
+    </a>
+    <span style="width: 1px; height: 22px; background: #2A323D"></span>
+    <div style="display: flex; flex-direction: column; gap: 2px; flex: 1 1 320px">
+      <span style="font-weight: 700; font-size: 16px">Пацієнт П-0187 · дослідження №0431 · AP, лежачи</span>
+      <span style="color: #A0AAB8; font-size: 13px">11.11.2026, 08:42 · Апарат DR-1 · ВІТ, ліжко 4 · попередній знімок: 10.11, 08:15</span>
+    </div>
+    <span style="color: #A0AAB8; font-size: 13px">2 з 6 першочергових</span>
+    <a href="Study.dc.html" style="display: flex; align-items: center; gap: 6px; height: 36px; padding: 0 12px; border-radius: 8px; border: 1px solid #2A323D; color: #E6EBF1; text-decoration: none">
+      Наступний у черзі
+      <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"></path></svg>
+    </a>
+  </header>
+
+  <div style="display: flex; flex-wrap: wrap; flex: 1; min-height: 0">
+
+    <section aria-label="Переглядач знімка" style="flex: 999 1 560px; min-width: 0; display: flex; flex-direction: column; background: #07090C">
+      <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 10px 14px; border-bottom: 1px solid #1C232D">
+        <button type="button" aria-label="Збільшити" style="width: 36px; height: 36px; border-radius: 8px; border: 1px solid #2A323D; background: #151A21; color: #E6EBF1; cursor: pointer; display: flex; align-items: center; justify-content: center"><svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"></circle><path d="M20 20l-4-4M11 8v6M8 11h6"></path></svg></button>
+        <button type="button" aria-label="Зменшити" style="width: 36px; height: 36px; border-radius: 8px; border: 1px solid #2A323D; background: #151A21; color: #E6EBF1; cursor: pointer; display: flex; align-items: center; justify-content: center"><svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"></circle><path d="M20 20l-4-4M8 11h6"></path></svg></button>
+        <button type="button" aria-label="Переміщення" style="width: 36px; height: 36px; border-radius: 8px; border: 1px solid #2A323D; background: #151A21; color: #E6EBF1; cursor: pointer; display: flex; align-items: center; justify-content: center"><svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v18M3 12h18M12 3l-3 3M12 3l3 3M12 21l-3-3M12 21l3-3M3 12l3-3M3 12l3 3M21 12l-3-3M21 12l-3 3"></path></svg></button>
+        <button type="button" style="height: 36px; padding: 0 12px; border-radius: 8px; border: 1px solid #2A323D; background: #151A21; color: #E6EBF1; cursor: pointer; font: inherit; font-size: 13px">Яскравість / контраст</button>
+        <button type="button" style="height: 36px; padding: 0 12px; border-radius: 8px; border: 1px solid #2A323D; background: #151A21; color: #E6EBF1; cursor: pointer; font: inherit; font-size: 13px">Інвертувати</button>
+        <button type="button" onClick="{{ toggleCompare }}" style="{{ compareStyle }}">{{ compareLabel }}</button>
+        <button type="button" style="height: 36px; padding: 0 12px; border-radius: 8px; border: 1px solid #2A323D; background: #151A21; color: #E6EBF1; cursor: pointer; font: inherit; font-size: 13px">Скинути</button>
+        <div style="flex: 1"></div>
+        <button type="button" style="height: 36px; padding: 0 12px; border-radius: 8px; border: 1px solid #2A323D; background: transparent; color: #B5D2FF; cursor: pointer; font: inherit; font-size: 13px">Відкрити в OHIF</button>
+      </div>
+
+      <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; padding: 10px 14px; border-bottom: 1px solid #1C232D; font-size: 13px">
+        <span style="color: #A0AAB8">Теплова карта:</span>
+        <span style="font-weight: 600; color: #F4CF73">{{ selName }}</span>
+        <span style="color: #8C96A5">(клік на стан праворуч)</span>
+        <div style="flex: 1"></div>
+        <span style="color: #A0AAB8">Прозорість</span>
+        <sc-for list="{{ opts }}" as="o" hint-placeholder-count="4">
+          <button type="button" onClick="{{ o.pick }}" style="{{ o.style }}">{{ o.label }}</button>
+        </sc-for>
+      </div>
+
+      <div style="flex: 1; display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 16px; padding: 20px; min-height: 640px">
+        <sc-if value="{{ compare }}" hint-placeholder-val="{{ false }}">
+          <figure style="margin: 0; flex: 1 1 300px; max-width: 460px; display: flex; flex-direction: column; gap: 8px">
+            <figcaption style="color: #A0AAB8; font-size: 13px">Попередній · 10.11, 08:15 · №0402</figcaption>
+            <svg viewBox="0 0 600 700" style="width: 100%; height: auto" role="img" aria-label="Умовне зображення попереднього знімка">
+              <defs>
+                <radialGradient id="bodyPrev" cx="0.5" cy="0.45" r="0.6">
+                  <stop offset="0" stop-color="#9AA3AD"></stop>
+                  <stop offset="1" stop-color="#3B4148"></stop>
+                </radialGradient>
+              </defs>
+              <rect width="600" height="700" fill="#050607"></rect>
+              <path d="M70 690 C60 420 90 200 170 120 C220 80 380 80 430 120 C510 200 540 420 530 690 Z" fill="url(#bodyPrev)"></path>
+              <path d="M150 230 C150 170 210 140 255 160 C275 250 275 420 255 560 C200 580 140 560 125 520 C110 420 120 300 150 230 Z" fill="#1D2124"></path>
+              <path d="M450 230 C450 170 390 140 345 160 C325 250 325 420 345 560 C400 580 460 560 475 520 C490 420 480 300 450 230 Z" fill="#1D2124"></path>
+              <path d="M290 330 C340 330 400 390 400 460 C400 520 350 560 300 560 C280 560 270 520 275 470 Z" fill="#7E868F" opacity="0.85"></path>
+              <rect x="288" y="90" width="24" height="600" rx="10" fill="#C9CFD5" opacity="0.55"></rect>
+              <path d="M130 150 C190 130 250 140 290 160 M470 150 C410 130 350 140 310 160" fill="none" stroke="#D5DADF" stroke-width="10" stroke-linecap="round" opacity="0.6"></path>
+              <path d="M200 140 C230 260 260 330 300 360" fill="none" stroke="#F2F4F6" stroke-width="4" opacity="0.7"></path>
+              <text x="20" y="34" fill="#C9CFD5" font-family="Inter, sans-serif" font-size="16">R</text>
+            </svg>
+          </figure>
+        </sc-if>
+        <figure style="{{ curFigStyle }}">
+        <sc-if value="{{ compare }}" hint-placeholder-val="{{ false }}">
+          <figcaption style="color: #E6EBF1; font-size: 13px; font-weight: 600">Поточний · 11.11, 08:42 · №0431</figcaption>
+        </sc-if>
+        <svg viewBox="0 0 600 700" style="width: 100%; height: auto" role="img" aria-label="Умовне зображення рентгенограми грудної клітки з тепловою картою">
+          <defs>
+            <radialGradient id="heat">
+              <stop offset="0" stop-color="#FF3B30" stop-opacity="0.95"></stop>
+              <stop offset="0.45" stop-color="#FF9F0A" stop-opacity="0.7"></stop>
+              <stop offset="0.8" stop-color="#FFD60A" stop-opacity="0.25"></stop>
+              <stop offset="1" stop-color="#FFD60A" stop-opacity="0"></stop>
+            </radialGradient>
+            <radialGradient id="body" cx="0.5" cy="0.45" r="0.6">
+              <stop offset="0" stop-color="#9AA3AD"></stop>
+              <stop offset="1" stop-color="#3B4148"></stop>
+            </radialGradient>
+          </defs>
+          <rect width="600" height="700" fill="#050607"></rect>
+          <path d="M70 690 C60 420 90 200 170 120 C220 80 380 80 430 120 C510 200 540 420 530 690 Z" fill="url(#body)"></path>
+          <path d="M150 230 C150 170 210 140 255 160 C275 250 275 420 255 560 C200 580 140 560 125 520 C110 420 120 300 150 230 Z" fill="#141719"></path>
+          <path d="M450 230 C450 170 390 140 345 160 C325 250 325 420 345 560 C400 580 460 560 475 520 C490 420 480 300 450 230 Z" fill="#141719"></path>
+          <path d="M290 330 C340 330 400 390 400 460 C400 520 350 560 300 560 C280 560 270 520 275 470 Z" fill="#7E868F" opacity="0.85"></path>
+          <rect x="288" y="90" width="24" height="600" rx="10" fill="#C9CFD5" opacity="0.55"></rect>
+          <path d="M130 150 C190 130 250 140 290 160 M470 150 C410 130 350 140 310 160" fill="none" stroke="#D5DADF" stroke-width="10" stroke-linecap="round" opacity="0.6"></path>
+          <path d="M200 140 C230 260 260 330 300 360" fill="none" stroke="#F2F4F6" stroke-width="4" opacity="0.7"></path>
+          <path d="M120 600 L170 610" fill="none" stroke="#F2F4F6" stroke-width="5" opacity="0.6"></path>
+          <sc-if value="{{ heatOn }}" hint-placeholder-val="{{ true }}">
+            <circle cx="{{ heat.cx }}" cy="{{ heat.cy }}" r="{{ heat.r }}" fill="url(#heat)" opacity="{{ op }}"></circle>
+          </sc-if>
+          <text x="20" y="34" fill="#C9CFD5" font-family="Inter, sans-serif" font-size="16">R</text>
+          <text x="20" y="680" fill="#8C96A5" font-family="Inter, sans-serif" font-size="13">умовне зображення · без даних пацієнта</text>
+        </svg>
+        </figure>
+      </div>
+    </section>
+
+    <aside aria-label="Результати" style="flex: 1 1 420px; max-width: 100%; box-sizing: border-box; background: #121821; border-left: 1px solid #252D38; padding: 18px 20px; display: flex; flex-direction: column; gap: 16px">
+
+      <div style="background: #2A1719; border: 1px solid #6B3035; border-radius: 12px; padding: 14px 16px; display: flex; flex-direction: column; gap: 6px">
+        <div style="display: flex; align-items: center; gap: 8px">
+          <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="#FFB3AC" stroke-width="2.2" stroke-linejoin="round"><path d="M12 3l10 18H2z"></path><path d="M12 10v5M12 18v.5"></path></svg>
+          <span style="font-weight: 700; color: #FFB3AC; font-size: 16px">Першочергово</span>
+          <div style="flex: 1"></div>
+          <span style="color: #FFD3CF; font-size: 13px">ризик 0.97</span>
+        </div>
+        <span style="color: #E8C5C2; font-size: 13px">Поріг «можна відкласти» 0.61 (чутливість 98%). Якість знімка: без зауважень.</span>
+      </div>
+
+      <div style="background: #151A21; border: 1px solid #252D38; border-radius: 12px; padding: 12px 14px; display: flex; flex-direction: column; gap: 8px">
+        <span style="font-weight: 700; font-size: 14px">Динаміка порівняно з 10.11, 08:15</span>
+        <div style="display: flex; align-items: center; gap: 8px; font-size: 13px">
+          <span style="flex: 1">Пневмоторакс</span>
+          <span style="color: #A0AAB8">12% → 91%</span>
+          <span style="font-size: 12px; font-weight: 700; color: #FFB3AC; background: #3A1E22; border-radius: 4px; padding: 1px 6px">нове</span>
+        </div>
+        <div style="display: flex; align-items: center; gap: 8px; font-size: 13px">
+          <span style="flex: 1">Плевральний випіт</span>
+          <span style="color: #A0AAB8">61% → 58%</span>
+          <span style="font-size: 12px; color: #C9D1DC; background: #1E252F; border-radius: 4px; padding: 1px 6px">без змін</span>
+        </div>
+        <div style="display: flex; align-items: center; gap: 8px; font-size: 13px">
+          <span style="flex: 1">Медичні пристрої</span>
+          <span style="color: #A0AAB8">90% → 88%</span>
+          <span style="font-size: 12px; color: #C9D1DC; background: #1E252F; border-radius: 4px; padding: 1px 6px">без змін</span>
+        </div>
+        <span style="color: #8C96A5; font-size: 12px">Порівнюються ймовірності моделі, а не самі знімки. Положення трубок перевіряйте візуально.</span>
+      </div>
+
+      <div style="display: flex; flex-direction: column; gap: 8px">
+        <div style="display: flex; align-items: baseline; gap: 8px">
+          <h2 style="margin: 0; font-size: 15px; font-weight: 700">Стани</h2>
+          <span style="color: #A0AAB8; font-size: 12px">рівень · ймовірність · ваша оцінка</span>
+        </div>
+        <sc-for list="{{ conds }}" as="c" hint-placeholder-count="5">
+          <div style="display: flex; flex-direction: column; gap: 6px">
+          <div style="{{ c.rowStyle }}">
+            <button type="button" onClick="{{ c.select }}" style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 6px; background: transparent; border: 0; padding: 0; color: inherit; font: inherit; text-align: left; cursor: pointer">
+              <span style="display: flex; align-items: center; gap: 8px; width: 100%">
+                <span style="font-weight: 600">{{ c.name }}</span>
+                <span style="{{ c.levelStyle }}">{{ c.level }}</span>
+                <span style="flex: 1"></span>
+                <span style="color: #C9D1DC; font-size: 13px">{{ c.pct }}</span>
+              </span>
+              <span style="display: block; height: 4px; background: #252D38; border-radius: 2px; width: 100%">
+                <span style="{{ c.barStyle }}"></span>
+              </span>
+            </button>
+            <button type="button" aria-label="Згоден" onClick="{{ c.agree }}" style="{{ c.yesStyle }}"><svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12l5 5 9-10"></path></svg></button>
+            <button type="button" aria-label="Не згоден" onClick="{{ c.disagree }}" style="{{ c.noStyle }}"><svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"></path></svg></button>
+          </div>
+          <sc-if value="{{ c.isNo }}" hint-placeholder-val="{{ false }}">
+            <label style="display: flex; flex-direction: column; gap: 4px; padding-left: 10px; font-size: 12px; color: #A0AAB8">
+              Чому не згодні? (необов'язково)
+              <input type="text" placeholder="Наприклад: це не пневмоторакс, а складка шкіри" style="height: 36px; background: #0D1117; border: 1px solid #6B3035; border-radius: 8px; color: #E6EBF1; font: inherit; font-size: 13px; padding: 0 10px">
+            </label>
+          </sc-if>
+          </div>
+        </sc-for>
+        <button type="button" onClick="{{ toggleAll }}" style="align-self: flex-start; background: transparent; border: 0; color: #8AB8FF; font: inherit; font-size: 13px; cursor: pointer; padding: 4px 0">{{ toggleLabel }}</button>
+      </div>
+
+      <div style="display: flex; flex-direction: column; gap: 10px">
+        <h2 style="margin: 0; font-size: 15px; font-weight: 700">Висновок</h2>
+        <div style="display: flex; gap: 6px">
+          <sc-for list="{{ tabs }}" as="t" hint-placeholder-count="2">
+            <button type="button" onClick="{{ t.pick }}" style="{{ t.style }}">{{ t.label }}</button>
+          </sc-for>
+        </div>
+        <sc-if value="{{ tabUa }}" hint-placeholder-val="{{ true }}">
+          <div style="background: #151A21; border: 1px solid #252D38; border-radius: 10px; padding: 12px 14px; line-height: 1.55; color: #E6EBF1">
+            Ймовірні ознаки пневмотораксу. Встановлені медичні пристрої (трубки, катетери). Можливий плевральний випіт. Інших значущих змін модель не виявила.
+          </div>
+          <span style="color: #8C96A5; font-size: 12px">Сформовано за шаблоном з результатів класифікації.</span>
+        </sc-if>
+        <sc-if value="{{ tabEn }}" hint-placeholder-val="{{ false }}">
+          <div style="background: #151A21; border: 1px dashed #4A5566; border-radius: 10px; padding: 12px 14px; line-height: 1.55; color: #C9D1DC">
+            Endotracheal tube and right internal jugular line are in place. There is a moderate pneumothorax. Small pleural effusion cannot be excluded. No focal consolidation.
+          </div>
+          <span style="color: #8C96A5; font-size: 12px">Згенеровано моделлю, потребує перевірки. Прибрано 1 речення, що суперечить класифікатору.</span>
+        </sc-if>
+        <label style="display: flex; flex-direction: column; gap: 6px; font-size: 13px; color: #A0AAB8">
+          Висновок лікаря
+          <textarea rows="3" placeholder="Відредагуйте або допишіть висновок" style="background: #0D1117; border: 1px solid #2A323D; border-radius: 8px; color: #E6EBF1; font: inherit; font-size: 14px; padding: 10px 12px; resize: vertical"></textarea>
+        </label>
+      </div>
+
+      <sc-if value="{{ confirmed }}" hint-placeholder-val="{{ false }}">
+        <div style="background: #12291C; border: 1px solid #24553A; border-radius: 10px; padding: 10px 14px; color: #7EE0AE; font-size: 13px; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px">
+          <span style="flex: 1 1 200px">Підтверджено лікарем-радіологом о 08:51. Дослідження лишається в списку зі статусом «Переглянуто».</span>
+          <a href="Main.dc.html" style="color: #B5F0CF; font-weight: 600">До робочого списку</a>
+        </div>
+      </sc-if>
+      <div style="display: flex; flex-wrap: wrap; gap: 8px">
+        <button type="button" onClick="{{ confirm }}" style="flex: 1 1 180px; height: 44px; border-radius: 8px; border: 0; background: #2F6FD6; color: #FFFFFF; font: inherit; font-weight: 700; cursor: pointer">Підтвердити висновок</button>
+        <button type="button" style="{{ pdfStyle }}">Експорт PDF</button>
+      </div>
+      <span style="color: #8C96A5; font-size: 12px">Не є медичним виробом. Остаточне рішення приймає лікар.</span>
+    </aside>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":1150}}'>
+class Component extends DCLogic {
+  constructor(props) {
+    super(props);
+    this.state = { sel: 'ptx', op: 0.6, tab: 'ua', showAll: false, votes: {}, confirmed: false, compare: false };
+  }
+  renderVals() {
+    const s = this.state;
+    const L = {
+      likely: { t: 'ймовірно', st: 'font-size: 12px; font-weight: 600; color: #FFB3AC; background: #3A1E22; border-radius: 4px; padding: 1px 6px' },
+      possible: { t: 'можливо', st: 'font-size: 12px; font-weight: 600; color: #F4CF73; background: #33290F; border-radius: 4px; padding: 1px 6px' },
+      unlikely: { t: 'малоймовірно', st: 'font-size: 12px; color: #A0AAB8; background: #1E252F; border-radius: 4px; padding: 1px 6px' }
+    };
+    const base = [
+      { id: 'ptx', name: 'Пневмоторакс', p: 0.91, lv: 'likely', cx: 190, cy: 230, r: 120 },
+      { id: 'dev', name: 'Медичні пристрої', p: 0.88, lv: 'likely', cx: 250, cy: 300, r: 150 },
+      { id: 'eff', name: 'Плевральний випіт', p: 0.58, lv: 'possible', cx: 170, cy: 530, r: 110 },
+      { id: 'opa', name: 'Затемнення легень', p: 0.31, lv: 'unlikely', cx: 400, cy: 420, r: 120 },
+      { id: 'ate', name: 'Ателектаз', p: 0.22, lv: 'unlikely', cx: 420, cy: 520, r: 100 },
+      { id: 'car', name: 'Кардіомегалія', p: 0.18, lv: 'unlikely', cx: 330, cy: 450, r: 120 },
+      { id: 'ede', name: 'Набряк легень', p: 0.12, lv: 'unlikely', cx: 300, cy: 380, r: 200 },
+      { id: 'con', name: 'Консолідація', p: 0.09, lv: 'unlikely', cx: 420, cy: 480, r: 100 },
+      { id: 'pna', name: 'Пневмонія', p: 0.08, lv: 'unlikely', cx: 420, cy: 480, r: 100 },
+      { id: 'ecm', name: 'Розширення середостіння', p: 0.07, lv: 'unlikely', cx: 300, cy: 260, r: 100 },
+      { id: 'les', name: 'Ураження легень', p: 0.05, lv: 'unlikely', cx: 400, cy: 300, r: 80 },
+      { id: 'fra', name: 'Перелом', p: 0.04, lv: 'unlikely', cx: 160, cy: 330, r: 80 },
+      { id: 'plo', name: 'Інші плевральні зміни', p: 0.04, lv: 'unlikely', cx: 450, cy: 400, r: 90 },
+      { id: 'nof', name: 'Без патологій', p: 0.03, lv: 'unlikely', cx: 300, cy: 400, r: 10 }
+    ];
+    const shown = s.showAll ? base : base.slice(0, 4);
+    const voteBtn = (on, fg, bg) => 'width: 34px; height: 34px; flex: 0 0 34px; border-radius: 8px; cursor: pointer; display: flex; align-items: center; justify-content: center; ' +
+      (on ? 'background: ' + bg + '; color: ' + fg + '; border: 1px solid ' + fg : 'background: transparent; color: #8C96A5; border: 1px solid #2A323D');
+    const conds = shown.map((c) => {
+      const v = s.votes[c.id];
+      const sel = s.sel === c.id;
+      return {
+        ...c,
+        level: L[c.lv].t,
+        levelStyle: L[c.lv].st,
+        pct: Math.round(c.p * 100) + '%',
+        barStyle: 'display: block; height: 4px; border-radius: 2px; width: ' + Math.round(c.p * 100) + '%; background: ' + (c.lv === 'likely' ? '#FF8A80' : c.lv === 'possible' ? '#F2C14E' : '#5B6676'),
+        rowStyle: 'display: flex; align-items: center; gap: 8px; padding: 10px 10px; border-radius: 10px; ' + (sel ? 'background: #1E2733; border: 1px solid #3B5A86' : 'background: #151A21; border: 1px solid #222A35'),
+        isNo: v === 'no',
+        yesStyle: voteBtn(v === 'yes', '#7EE0AE', '#12291C'),
+        noStyle: voteBtn(v === 'no', '#FFB3AC', '#3A1E22'),
+        select: () => this.setState({ sel: c.id }),
+        agree: () => this.setState({ votes: { ...s.votes, [c.id]: 'yes' } }),
+        disagree: () => this.setState({ votes: { ...s.votes, [c.id]: 'no' } })
+      };
+    });
+    const cur = base.find((c) => c.id === s.sel) || base[0];
+    const opts = [0.3, 0.6, 0.9, 0].map((o) => ({
+      label: o === 0 ? 'Вимк.' : Math.round(o * 100) + '%',
+      pick: () => this.setState({ op: o }),
+      style: 'height: 30px; padding: 0 10px; border-radius: 6px; font: inherit; font-size: 12px; cursor: pointer; ' +
+        (s.op === o ? 'background: #E6EBF1; color: #0D1117; border: 1px solid #E6EBF1' : 'background: #151A21; color: #C9D1DC; border: 1px solid #2A323D')
+    }));
+    const tabStyle = (on) => 'height: 32px; padding: 0 12px; border-radius: 8px; font: inherit; font-size: 13px; cursor: pointer; ' +
+      (on ? 'background: #1E2733; color: #E6EBF1; border: 1px solid #3B5A86; font-weight: 600' : 'background: transparent; color: #A0AAB8; border: 1px solid #2A323D');
+    return {
+      compare: s.compare,
+      toggleCompare: () => this.setState({ compare: !s.compare }),
+      compareLabel: s.compare ? 'Закрити порівняння' : 'Порівняти з 10.11',
+      compareStyle: 'height: 36px; padding: 0 12px; border-radius: 8px; cursor: pointer; font: inherit; font-size: 13px; ' +
+        (s.compare ? 'border: 1px solid #5B9DFF; background: #1E2733; color: #E6EBF1; font-weight: 600' : 'border: 1px solid #2A323D; background: #151A21; color: #E6EBF1'),
+      curFigStyle: 'margin: 0; display: flex; flex-direction: column; gap: 8px; flex: 1 1 300px; max-width: ' + (s.compare ? '460px' : '560px'),
+      conds,
+      opts,
+      op: s.op,
+      heatOn: s.op > 0,
+      heat: { cx: cur.cx, cy: cur.cy, r: cur.r },
+      selName: cur.name,
+      toggleAll: () => this.setState({ showAll: !s.showAll }),
+      toggleLabel: s.showAll ? 'Згорнути малоймовірні' : 'Показати всі 14 станів',
+      tabs: [
+        { label: 'Українською (шаблон)', pick: () => this.setState({ tab: 'ua' }), style: tabStyle(s.tab === 'ua') },
+        { label: 'Текст моделі (EN)', pick: () => this.setState({ tab: 'en' }), style: tabStyle(s.tab === 'en') }
+      ],
+      tabUa: s.tab === 'ua',
+      tabEn: s.tab === 'en',
+      confirmed: s.confirmed,
+      confirm: () => this.setState({ confirmed: true }),
+      pdfStyle: 'flex: 0 1 140px; height: 44px; border-radius: 8px; font: inherit; font-weight: 600; ' +
+        (s.confirmed ? 'background: #151A21; color: #E6EBF1; border: 1px solid #4A5566; cursor: pointer' : 'background: #151A21; color: #6B7583; border: 1px solid #252D38; cursor: not-allowed')
+    };
+  }
+}
+</script>
+</body>
+</html>

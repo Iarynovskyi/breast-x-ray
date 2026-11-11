@@ -1,0 +1,160 @@
+<!doctype html>
+<html lang="uk">
+<head>
+<meta charset="utf-8">
+<title>Адміністрування</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;display=swap">
+<style>
+body{margin:0}
+a{color:#8AB8FF}a:hover{color:#B5D2FF}
+</style>
+</helmet>
+<div style="min-height: 1000px; display: flex; flex-wrap: wrap; background: #0D1117; color: #E6EBF1; font-family: Inter, system-ui, sans-serif; font-size: 14px">
+
+  <nav aria-label="Головне меню" style="flex: 1 1 232px; max-width: 100%; box-sizing: border-box; background: #121821; border-right: 1px solid #252D38; padding: 20px 14px; display: flex; flex-direction: column; gap: 6px">
+    <div style="display: flex; align-items: center; gap: 10px; padding: 4px 10px 18px">
+      <svg width="28" height="28" viewBox="0 0 28 28" aria-hidden="true"><rect x="1" y="1" width="26" height="26" rx="7" fill="none" stroke="#5B9DFF" stroke-width="2"></rect><path d="M8 14h4l2-5 3 10 2-5h2" fill="none" stroke="#5B9DFF" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"></path></svg>
+      <div style="display: flex; flex-direction: column">
+        <span style="font-weight: 700; font-size: 16px">MediScan</span>
+        <span style="font-size: 12px; color: #A0AAB8">ВІТ · локальний сервер</span>
+      </div>
+    </div>
+    <a href="Main.dc.html" style="display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-radius: 8px; color: #C9D1DC; text-decoration: none">
+      <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 6h16M4 12h16M4 18h10"></path></svg>
+      <span style="flex: 1">Робочий список</span>
+      <span style="background: #3A1E22; color: #FF9C94; border-radius: 10px; padding: 1px 8px; font-size: 12px; font-weight: 700">6</span>
+    </a>
+    <a href="Upload.dc.html" style="display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-radius: 8px; color: #C9D1DC; text-decoration: none">
+      <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 16V4M7 9l5-5 5 5M4 20h16"></path></svg>
+      <span>Завантаження</span>
+    </a>
+    <a href="Stats.dc.html" style="display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-radius: 8px; color: #C9D1DC; text-decoration: none">
+      <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M5 20V10M12 20V4M19 20v-7"></path></svg>
+      <span>Статистика</span>
+    </a>
+    <a href="Admin.dc.html" style="display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-radius: 8px; background: #1E2733; color: #E6EBF1; text-decoration: none; font-weight: 600">
+      <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"></circle><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1L7 17M17 7l2.1-2.1"></path></svg>
+      <span>Адміністрування</span>
+    </a>
+  </nav>
+
+  <main style="flex: 999 1 560px; min-width: 0; box-sizing: border-box; padding: 24px 28px; display: flex; flex-direction: column; gap: 18px">
+    <header style="display: flex; flex-direction: column; gap: 4px">
+      <h1 style="margin: 0; font-size: 24px; font-weight: 700">Адміністрування</h1>
+      <span style="color: #A0AAB8">Користувачі, модель і пороги, підключення. Кожна зміна записується в журнал дій.</span>
+    </header>
+
+    <div style="display: flex; flex-wrap: wrap; gap: 16px; align-items: flex-start">
+      <div style="flex: 1 1 460px; min-width: 0; display: flex; flex-direction: column; gap: 16px">
+
+        <section style="background: #151A21; border: 1px solid #252D38; border-radius: 12px; padding: 18px; display: flex; flex-direction: column; gap: 12px">
+          <h2 style="margin: 0; font-size: 15px; font-weight: 700">Модель</h2>
+          <div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 16px; font-size: 13px">
+            <span style="color: #A0AAB8">Класифікатор</span><span>ConvNeXt-Small, 14 станів</span>
+            <span style="color: #A0AAB8">Генерація тексту</span><span>Transformer-декодер</span>
+            <span style="color: #A0AAB8">AUROC (test MIMIC / NIH)</span><span>0.810 / 0.785</span>
+            <span style="color: #A0AAB8">Версія пакета</span><span>research-v1 · md5 перевірено</span>
+            <span style="color: #A0AAB8">Захист входу</span><span>версія 2</span>
+          </div>
+        </section>
+
+        <section style="background: #151A21; border: 1px solid #252D38; border-radius: 12px; padding: 18px; display: flex; flex-direction: column; gap: 12px">
+          <h2 style="margin: 0; font-size: 15px; font-weight: 700">Поріг «виявлено»</h2>
+          <div style="display: flex; flex-direction: column; gap: 8px">
+            <sc-for list="{{ methods }}" as="m" hint-placeholder-count="3">
+              <button type="button" onClick="{{ m.pick }}" style="{{ m.style }}">
+                <span style="font-weight: 600">{{ m.title }}</span>
+                <span style="color: #A0AAB8; font-size: 13px">{{ m.desc }}</span>
+              </button>
+            </sc-for>
+          </div>
+        </section>
+
+        <section style="background: #151A21; border: 1px solid #252D38; border-radius: 12px; padding: 18px; display: flex; flex-direction: column; gap: 12px">
+          <h2 style="margin: 0; font-size: 15px; font-weight: 700">Сортування: «можна відкласти»</h2>
+          <div style="display: flex; gap: 8px">
+            <sc-for list="{{ targets }}" as="t" hint-placeholder-count="2">
+              <button type="button" onClick="{{ t.pick }}" style="{{ t.style }}">
+                <span style="font-weight: 700; font-size: 16px">{{ t.title }}</span>
+                <span style="color: #A0AAB8; font-size: 12px">{{ t.desc }}</span>
+              </button>
+            </sc-for>
+          </div>
+          <span style="color: #8C96A5; font-size: 12px">Числа з тестової вибірки MIMIC. У популяції з меншою часткою хворих система відкладатиме більше знімків.</span>
+        </section>
+      </div>
+
+      <div style="flex: 1 1 460px; min-width: 0; display: flex; flex-direction: column; gap: 16px">
+        <section style="background: #151A21; border: 1px solid #252D38; border-radius: 12px; padding: 18px; display: flex; flex-direction: column; gap: 10px">
+          <h2 style="margin: 0; font-size: 15px; font-weight: 700">Підключення</h2>
+          <div style="display: flex; align-items: center; gap: 10px"><span style="width: 8px; height: 8px; border-radius: 4px; background: #5FD39A"></span><span style="flex: 1">DICOM-вузол (Orthanc)</span><span style="color: #A0AAB8; font-size: 13px">AE MEDISCAN · порт 4242</span></div>
+          <div style="display: flex; align-items: center; gap: 10px"><span style="width: 8px; height: 8px; border-radius: 4px; background: #5FD39A"></span><span style="flex: 1">Апарат DR-1</span><span style="color: #A0AAB8; font-size: 13px">останній знімок 08:44</span></div>
+          <div style="display: flex; align-items: center; gap: 10px"><span style="width: 8px; height: 8px; border-radius: 4px; background: #5FD39A"></span><span style="flex: 1">Сервіс моделі</span><span style="color: #A0AAB8; font-size: 13px">CPU · черга 0</span></div>
+          <div style="display: flex; align-items: center; gap: 10px"><span style="width: 8px; height: 8px; border-radius: 4px; background: #F2C14E"></span><span style="flex: 1">Повернення результатів у PACS</span><span style="color: #A0AAB8; font-size: 13px">вимкнено</span></div>
+        </section>
+
+        <section style="background: #151A21; border: 1px solid #252D38; border-radius: 12px; overflow: hidden">
+          <div style="display: flex; align-items: center; padding: 14px 18px; border-bottom: 1px solid #252D38">
+            <h2 style="margin: 0; font-size: 15px; font-weight: 700; flex: 1">Користувачі</h2>
+            <button type="button" style="height: 34px; padding: 0 12px; border-radius: 8px; border: 0; background: #2F6FD6; color: #FFFFFF; font: inherit; font-size: 13px; font-weight: 600; cursor: pointer">Додати</button>
+          </div>
+          <div style="overflow-x: auto">
+            <table style="width: 100%; min-width: 420px; border-collapse: collapse; font-size: 13px">
+              <thead>
+                <tr style="text-align: left; color: #A0AAB8">
+                  <th style="padding: 10px 18px; font-weight: 600; border-bottom: 1px solid #252D38">Логін</th>
+                  <th style="padding: 10px 18px; font-weight: 600; border-bottom: 1px solid #252D38">Роль</th>
+                  <th style="padding: 10px 18px; font-weight: 600; border-bottom: 1px solid #252D38">Останній вхід</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr><td style="padding: 10px 18px; border-bottom: 1px solid #1E252F">radiolog1</td><td style="padding: 10px 18px; border-bottom: 1px solid #1E252F">Лікар</td><td style="padding: 10px 18px; border-bottom: 1px solid #1E252F; color: #A0AAB8">сьогодні 08:02</td></tr>
+                <tr><td style="padding: 10px 18px; border-bottom: 1px solid #1E252F">anest_night</td><td style="padding: 10px 18px; border-bottom: 1px solid #1E252F">Лікар</td><td style="padding: 10px 18px; border-bottom: 1px solid #1E252F; color: #A0AAB8">вчора 23:40</td></tr>
+                <tr><td style="padding: 10px 18px; border-bottom: 1px solid #1E252F">lab_vit</td><td style="padding: 10px 18px; border-bottom: 1px solid #1E252F">Лаборант</td><td style="padding: 10px 18px; border-bottom: 1px solid #1E252F; color: #A0AAB8">сьогодні 07:30</td></tr>
+                <tr><td style="padding: 10px 18px">admin</td><td style="padding: 10px 18px">Адміністратор</td><td style="padding: 10px 18px; color: #A0AAB8">сьогодні 08:50</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        <section style="background: #151A21; border: 1px solid #252D38; border-radius: 12px; padding: 18px; display: flex; flex-direction: column; gap: 8px; font-size: 13px">
+          <h2 style="margin: 0 0 4px; font-size: 15px; font-weight: 700">Журнал дій</h2>
+          <span style="color: #C9D1DC">08:51 · radiolog1 підтвердив висновок №0431</span>
+          <span style="color: #C9D1DC">08:50 · admin змінив ціль сортування: 95% → 98%</span>
+          <span style="color: #C9D1DC">08:47 · radiolog1 експортував PDF №0417</span>
+        </section>
+      </div>
+    </div>
+  </main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":1000}}'>
+class Component extends DCLogic {
+  constructor(props) {
+    super(props);
+    this.state = { method: 'f1', target: 98 };
+  }
+  renderVals() {
+    const s = this.state;
+    const card = (on) => 'display: flex; flex-direction: column; align-items: flex-start; gap: 4px; text-align: left; padding: 12px 14px; border-radius: 10px; font: inherit; color: #E6EBF1; cursor: pointer; ' +
+      (on ? 'background: #1E2733; border: 1px solid #5B9DFF' : 'background: #121821; border: 1px solid #2A323D');
+    const methods = [
+      { id: 'f1', title: 'Баланс (F1) — за замовчуванням', desc: 'Найкращий компроміс між пропусками і хибними тривогами.' },
+      { id: 'youden', title: 'Youden', desc: 'Рівна вага чутливості і специфічності.' },
+      { id: 'spec90', title: 'Висока специфічність (90%)', desc: 'Менше хибних тривог, але більше пропусків.' }
+    ].map((m) => ({ ...m, style: card(s.method === m.id), pick: () => this.setState({ method: m.id }) }));
+    const targets = [
+      { v: 95, title: 'Чутливість 95%', desc: 'відкладає ~9% знімків' },
+      { v: 98, title: 'Чутливість 98%', desc: 'відкладає ~4.5% знімків' }
+    ].map((t) => ({ ...t, style: card(s.target === t.v) + '; flex: 1', pick: () => this.setState({ target: t.v }) }));
+    return { methods, targets };
+  }
+}
+</script>
+</body>
+</html>

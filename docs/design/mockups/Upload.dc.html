@@ -1,0 +1,132 @@
+<!doctype html>
+<html lang="uk">
+<head>
+<meta charset="utf-8">
+<title>Завантаження знімків</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;display=swap">
+<style>
+body{margin:0}
+a{color:#8AB8FF}a:hover{color:#B5D2FF}
+</style>
+</helmet>
+<div style="min-height: 900px; display: flex; flex-wrap: wrap; background: #0D1117; color: #E6EBF1; font-family: Inter, system-ui, sans-serif; font-size: 14px">
+
+  <nav aria-label="Головне меню" style="flex: 1 1 232px; max-width: 100%; box-sizing: border-box; background: #121821; border-right: 1px solid #252D38; padding: 20px 14px; display: flex; flex-direction: column; gap: 6px">
+    <div style="display: flex; align-items: center; gap: 10px; padding: 4px 10px 18px">
+      <svg width="28" height="28" viewBox="0 0 28 28" aria-hidden="true"><rect x="1" y="1" width="26" height="26" rx="7" fill="none" stroke="#5B9DFF" stroke-width="2"></rect><path d="M8 14h4l2-5 3 10 2-5h2" fill="none" stroke="#5B9DFF" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"></path></svg>
+      <div style="display: flex; flex-direction: column">
+        <span style="font-weight: 700; font-size: 16px">MediScan</span>
+        <span style="font-size: 12px; color: #A0AAB8">ВІТ · локальний сервер</span>
+      </div>
+    </div>
+    <a href="Main.dc.html" style="display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-radius: 8px; color: #C9D1DC; text-decoration: none">
+      <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 6h16M4 12h16M4 18h10"></path></svg>
+      <span style="flex: 1">Робочий список</span>
+      <span style="background: #3A1E22; color: #FF9C94; border-radius: 10px; padding: 1px 8px; font-size: 12px; font-weight: 700">6</span>
+    </a>
+    <a href="Upload.dc.html" style="display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-radius: 8px; background: #1E2733; color: #E6EBF1; text-decoration: none; font-weight: 600">
+      <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 16V4M7 9l5-5 5 5M4 20h16"></path></svg>
+      <span>Завантаження</span>
+    </a>
+    <a href="Stats.dc.html" style="display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-radius: 8px; color: #C9D1DC; text-decoration: none">
+      <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M5 20V10M12 20V4M19 20v-7"></path></svg>
+      <span>Статистика</span>
+    </a>
+    <a href="Admin.dc.html" style="display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-radius: 8px; color: #C9D1DC; text-decoration: none">
+      <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"></circle><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1L7 17M17 7l2.1-2.1"></path></svg>
+      <span>Адміністрування</span>
+    </a>
+  </nav>
+
+  <main style="flex: 999 1 560px; min-width: 0; box-sizing: border-box; padding: 24px 28px; display: flex; flex-direction: column; gap: 18px">
+    <header style="display: flex; flex-direction: column; gap: 4px">
+      <h1 style="margin: 0; font-size: 24px; font-weight: 700">Завантаження знімків</h1>
+      <span style="color: #A0AAB8">Для апаратів без підключення до мережі, плівкових знімків і знімків з інших лікарень. Знімки з апарата DR-1 надходять автоматично.</span>
+    </header>
+
+    <div style="display: flex; flex-wrap: wrap; gap: 18px; align-items: flex-start">
+      <div style="flex: 999 1 520px; min-width: 0; display: flex; flex-direction: column; gap: 16px">
+        <div style="border: 2px dashed #3A4656; border-radius: 14px; background: #121821; padding: 40px 24px; display: flex; flex-direction: column; align-items: center; gap: 12px; text-align: center">
+          <svg width="44" height="44" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="#8AB8FF" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 15V4M7 9l5-5 5 5"></path><path d="M4 15v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3"></path></svg>
+          <span style="font-size: 17px; font-weight: 600">Перетягніть файли сюди</span>
+          <span style="color: #A0AAB8">DICOM, JPEG або PNG · до 20 МБ · можна кілька одразу</span>
+          <button type="button" style="height: 42px; padding: 0 18px; border-radius: 8px; border: 0; background: #2F6FD6; color: #FFFFFF; font: inherit; font-weight: 700; cursor: pointer">Обрати файли</button>
+        </div>
+
+        <div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px">
+          <label style="display: flex; flex-direction: column; gap: 6px; color: #C9D1DC; font-size: 13px">
+            Номер пацієнта в системі (для повторного знімка)
+            <input type="text" placeholder="П-…, або залиште порожнім для нового" style="height: 42px; background: #121821; border: 1px solid #2A323D; border-radius: 8px; color: #E6EBF1; font: inherit; padding: 0 12px">
+          </label>
+          <label style="display: flex; flex-direction: column; gap: 6px; color: #C9D1DC; font-size: 13px">
+            Проєкція
+            <select style="height: 42px; background: #121821; border: 1px solid #2A323D; border-radius: 8px; color: #E6EBF1; font: inherit; padding: 0 10px">
+              <option>Визначити автоматично</option>
+              <option>PA</option>
+              <option>AP</option>
+            </select>
+          </label>
+        </div>
+
+        <div style="background: #151A21; border: 1px solid #252D38; border-radius: 12px; overflow: hidden">
+          <div style="padding: 12px 16px; border-bottom: 1px solid #252D38; font-weight: 600">Щойно завантажені</div>
+          <sc-for list="{{ files }}" as="f" hint-placeholder-count="4">
+            <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; padding: 12px 16px; border-bottom: 1px solid #1E252F">
+              <svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="#A0AAB8" stroke-width="1.8"><rect x="4" y="3" width="16" height="18" rx="2"></rect><path d="M8 8h8M8 12h8M8 16h5"></path></svg>
+              <div style="flex: 1 1 220px; min-width: 0; display: flex; flex-direction: column; gap: 2px">
+                <span style="font-weight: 600">{{ f.name }}</span>
+                <span style="color: #A0AAB8; font-size: 12px">{{ f.meta }}</span>
+              </div>
+              <span style="{{ f.style }}">{{ f.status }}</span>
+              <a href="Study.dc.html" style="font-size: 13px; text-decoration: none">{{ f.action }}</a>
+            </div>
+          </sc-for>
+        </div>
+      </div>
+
+      <aside style="flex: 1 1 300px; max-width: 100%; box-sizing: border-box; background: #151A21; border: 1px solid #252D38; border-radius: 14px; padding: 20px; display: flex; flex-direction: column; gap: 14px">
+        <h2 style="margin: 0; font-size: 16px; font-weight: 700">Сфотографувати з телефона</h2>
+        <span style="color: #A0AAB8; font-size: 13px">Відскануйте код телефоном у мережі лікарні. Фото одразу потраплять у цю чергу.</span>
+        <div style="align-self: center; width: 180px; height: 180px; background: #FFFFFF; border-radius: 10px; padding: 12px; box-sizing: border-box">
+          <svg viewBox="0 0 29 29" style="width: 100%; height: 100%" role="img" aria-label="QR-код для відкриття сторінки на телефоні (заглушка)">
+            <rect x="0" y="0" width="7" height="7" fill="#0D1117"></rect><rect x="1" y="1" width="5" height="5" fill="#FFFFFF"></rect><rect x="2" y="2" width="3" height="3" fill="#0D1117"></rect>
+            <rect x="22" y="0" width="7" height="7" fill="#0D1117"></rect><rect x="23" y="1" width="5" height="5" fill="#FFFFFF"></rect><rect x="24" y="2" width="3" height="3" fill="#0D1117"></rect>
+            <rect x="0" y="22" width="7" height="7" fill="#0D1117"></rect><rect x="1" y="23" width="5" height="5" fill="#FFFFFF"></rect><rect x="2" y="24" width="3" height="3" fill="#0D1117"></rect>
+            <path d="M9 1h2v2H9zM12 3h2v2h-2zM15 1h2v4h-2zM9 6h3v2H9zM14 8h2v2h-2zM18 6h2v3h-2zM9 10h2v3H9zM12 11h4v2h-4zM18 11h3v2h-3zM23 9h2v3h-2zM26 10h2v2h-2zM1 9h3v2H1zM5 11h2v2H5zM2 14h2v3H2zM6 15h3v2H6zM10 15h2v2h-2zM14 15h3v3h-3zM19 15h2v2h-2zM23 14h4v2h-4zM9 19h2v3H9zM12 20h3v2h-3zM17 19h2v2h-2zM21 19h3v2h-3zM25 18h2v4h-2zM9 24h4v2H9zM15 23h2v3h-2zM19 24h2v4h-2zM23 23h2v2h-2zM26 25h2v3h-2zM10 27h3v2h-3z" fill="#0D1117"></path>
+          </svg>
+        </div>
+        <span style="align-self: center; color: #C9D1DC; font-size: 13px">http://192.168.1.20/m</span>
+        <div style="border-top: 1px solid #252D38; padding-top: 12px; display: flex; flex-direction: column; gap: 8px; font-size: 13px; color: #C9D1DC">
+          <span style="font-weight: 600; color: #E6EBF1">Як сфотографувати екран</span>
+          <span>1. Тримайте телефон паралельно екрану.</span>
+          <span>2. Весь знімок у кадрі, без країв монітора.</span>
+          <span>3. Без відблисків і муару: вимкніть світло над екраном.</span>
+          <span style="color: #A0AAB8">Якщо фото погане, система попередить і не покаже результат.</span>
+        </div>
+      </aside>
+    </div>
+  </main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const st = (fg, bg) => 'font-size: 13px; color: ' + fg + '; background: ' + bg + '; border-radius: 12px; padding: 3px 10px; white-space: nowrap';
+    return {
+      files: [
+        { name: 'IMG_20261111_0841.jpg', meta: 'фото з телефона · 3.1 МБ · П-0201', status: 'Аналіз…', style: st('#C9D1DC', '#1E252F'), action: '' },
+        { name: 'chest_ap_0812.dcm', meta: 'DICOM · 8.4 МБ · П-0201', status: 'Готово · переглянути', style: st('#F4CF73', '#2C2410'), action: 'Відкрити' },
+        { name: 'scan_film_02.png', meta: 'скан плівки · 1.2 МБ', status: 'Готово · можна відкласти', style: st('#7EE0AE', '#12291C'), action: 'Відкрити' },
+        { name: 'IMG_20261111_0733.jpg', meta: 'фото з телефона · 2.7 МБ · П-0174', status: 'Ненадійний: низький контраст', style: st('#CFC3FF', '#231D38'), action: 'Деталі' }
+      ]
+    };
+  }
+}
+</script>
+</body>
+</html>

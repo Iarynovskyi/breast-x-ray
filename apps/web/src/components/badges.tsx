@@ -1,0 +1,95 @@
+import type { CSSProperties } from 'react';
+
+import type { DynamicsLabel, Level, Risk, StudyStatus } from '../api/types';
+import { LEVEL_UK } from '../lib/format';
+
+type Tone = 'high' | 'mid' | 'low' | 'unrel' | 'neutral' | 'new';
+
+export function tone(t: Tone): CSSProperties {
+  return {
+    color: `var(--ms-${t}-fg)`,
+    background: `var(--ms-${t}-bg)`,
+    borderColor: t === 'new' ? 'transparent' : `var(--ms-${t}-bd)`,
+  };
+}
+
+export const RISK_UK: Record<Risk, string> = {
+  high: 'Першочергово',
+  mid: 'Переглянути',
+  low: 'Можна відкласти',
+};
+
+/** Плашка ризику робочого списку; колір завжди дублюється текстом. */
+export function RiskBadge({ risk, status }: { risk: Risk | null; status: StudyStatus }) {
+  if (status === 'received' || status === 'analyzing') {
+    return (
+      <span className="ms-pill" style={tone('neutral')}>
+        Аналіз…
+      </span>
+    );
+  }
+  if (status === 'unreliable') {
+    return (
+      <span className="ms-pill" style={tone('unrel')}>
+        Ненадійний знімок
+      </span>
+    );
+  }
+  if (status === 'failed' || !risk) {
+    return (
+      <span className="ms-pill" style={tone('neutral')}>
+        Без оцінки
+      </span>
+    );
+  }
+  return (
+    <span className="ms-pill" style={tone(risk)} data-risk={risk}>
+      {RISK_UK[risk]}
+    </span>
+  );
+}
+
+const LEVEL_TONE: Record<Level, Tone> = { likely: 'high', possible: 'mid', unlikely: 'neutral' };
+
+export function LevelBadge({ level }: { level: Level }) {
+  return (
+    <span
+      className="ms-tag"
+      style={{ ...tone(LEVEL_TONE[level]), fontWeight: level === 'unlikely' ? 400 : 600 }}
+    >
+      {LEVEL_UK[level]}
+    </span>
+  );
+}
+
+const STATUS_TONE: Record<StudyStatus, Tone> = {
+  received: 'new',
+  analyzing: 'neutral',
+  done: 'new',
+  unreliable: 'unrel',
+  failed: 'high',
+};
+
+export function StatusBadge({ status, label }: { status: StudyStatus; label: string }) {
+  return (
+    <span className="ms-status" style={tone(STATUS_TONE[status])}>
+      {label}
+    </span>
+  );
+}
+
+const DYN_TONE: Record<DynamicsLabel, Tone> = {
+  new: 'high',
+  increased: 'mid',
+  decreased: 'low',
+  unchanged: 'neutral',
+  not_comparable: 'unrel',
+};
+
+export function DynamicsBadge({ label, text }: { label: DynamicsLabel; text: string }) {
+  return (
+    <span className="ms-tag" style={tone(DYN_TONE[label])} data-label={label}>
+      {text}
+    </span>
+  );
+}

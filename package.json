@@ -11,6 +11,7 @@
     "infra:up": "docker compose up -d orthanc viewer inference postgres redis",
     "infra:down": "docker compose stop orthanc viewer inference postgres redis",
     "dev:api": "pnpm --filter @mediscan/api dev",
+    "dev:web": "pnpm --filter @mediscan/web dev",
     "build": "pnpm -r build",
     "test": "pnpm -r test",
     "lint": "pnpm -r lint",

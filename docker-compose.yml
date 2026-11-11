@@ -1,6 +1,6 @@
 # MediScan: усі сервіси локально (on-premise). Секрети — у .env (шаблон — .env.example), .env у git не потрапляє.
 #
-#   docker compose up -d --build                          # усе
+#   docker compose up -d --build                          # усе; відкрити http://localhost:8080
 #   docker compose up -d orthanc viewer inference postgres redis   # лише інфраструктура (режим розробки)
 #
 # Назовні (у мережу лікарні) відкрито лише DICOM-порт 4242 (прийом знімків з апаратів / PACS).
@@ -126,6 +126,18 @@ services:
       OHIF_PUBLIC_URL: ${OHIF_PUBLIC_URL:-http://localhost:8043/ohif/viewer}
     ports:
       - '127.0.0.1:${API_PORT:-3000}:3000'
+
+  web:
+    # React-застосунок (nginx): статика + проксі /api на api. До входу в систему (фаза 2) — лише з цієї машини.
+    build:
+      context: .
+      dockerfile: apps/web/Dockerfile
+    image: mediscan-web:dev
+    restart: unless-stopped
+    depends_on:
+      - api
+    ports:
+      - '${WEB_BIND:-127.0.0.1}:${WEB_PORT:-8080}:8080'
 
 volumes:
   orthanc-data:

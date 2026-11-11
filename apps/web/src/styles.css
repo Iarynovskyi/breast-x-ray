@@ -1,0 +1,199 @@
+/* Токени з docs/design/mockups/README.md. Темна тема — за замовчуванням; світла — власні значення. */
+:root,
+[data-mantine-color-scheme='dark'] {
+  --ms-bg: #0d1117;
+  --ms-surface: #151a21;
+  --ms-sidebar: #121821;
+  --ms-surface-active: #1e2733;
+  --ms-border: #252d38;
+  --ms-border-strong: #2a323d;
+  --ms-row-border: #1e252f;
+  --ms-text: #e6ebf1;
+  --ms-text-soft: #c9d1dc;
+  --ms-muted: #a0aab8;
+  --ms-faint: #8c96a5;
+  --ms-link: #8ab8ff;
+  --ms-accent: #5b9dff;
+  --ms-viewer-bg: #07090c;
+
+  --ms-high-fg: #ffb3ac;
+  --ms-high-bg: #3a1e22;
+  --ms-high-bd: #6b3035;
+  --ms-high-card: #2a1719;
+  --ms-mid-fg: #f4cf73;
+  --ms-mid-bg: #33290f;
+  --ms-mid-bd: #5e4a18;
+  --ms-low-fg: #7ee0ae;
+  --ms-low-bg: #13301f;
+  --ms-low-bd: #24553a;
+  --ms-unrel-fg: #cfc3ff;
+  --ms-unrel-bg: #251f3d;
+  --ms-unrel-bd: #463c70;
+  --ms-neutral-fg: #c9d1dc;
+  --ms-neutral-bg: #1e252f;
+  --ms-neutral-bd: #2f3946;
+  --ms-new-fg: #b5d2ff;
+  --ms-new-bg: #1b2a42;
+  --ms-ok: #5fd39a;
+}
+
+[data-mantine-color-scheme='light'] {
+  --ms-bg: #f5f7fa;
+  --ms-surface: #ffffff;
+  --ms-sidebar: #eef2f7;
+  --ms-surface-active: #dfe8f5;
+  --ms-border: #d9e0e8;
+  --ms-border-strong: #c6cfda;
+  --ms-row-border: #e6ebf1;
+  --ms-text: #111821;
+  --ms-text-soft: #2c3643;
+  --ms-muted: #5b6676;
+  --ms-faint: #6b7583;
+  --ms-link: #2f6fd6;
+  --ms-accent: #2f6fd6;
+  --ms-viewer-bg: #07090c;
+
+  --ms-high-fg: #a3261d;
+  --ms-high-bg: #fde8e6;
+  --ms-high-bd: #f2b8b2;
+  --ms-high-card: #fdf0ee;
+  --ms-mid-fg: #7a5600;
+  --ms-mid-bg: #fdf3d6;
+  --ms-mid-bd: #ecd28b;
+  --ms-low-fg: #136c3f;
+  --ms-low-bg: #e1f5ea;
+  --ms-low-bd: #a9dcc0;
+  --ms-unrel-fg: #4b3a9c;
+  --ms-unrel-bg: #ece8fb;
+  --ms-unrel-bd: #c7bdf1;
+  --ms-neutral-fg: #3c4654;
+  --ms-neutral-bg: #eef1f5;
+  --ms-neutral-bd: #d5dbe3;
+  --ms-new-fg: #1d4f99;
+  --ms-new-bg: #e2ecfb;
+  --ms-ok: #1f9d5c;
+}
+
+html,
+body,
+#root {
+  min-height: 100%;
+}
+
+body {
+  margin: 0;
+  background: var(--ms-bg);
+  color: var(--ms-text);
+  font-size: 14px;
+  /* робочі місця лікарів — від 1280 px; вужче сторінка не стискається, а прокручується */
+  min-width: 1280px;
+}
+
+a {
+  color: var(--ms-link);
+}
+
+.ms-card {
+  background: var(--ms-surface);
+  border: 1px solid var(--ms-border);
+  border-radius: 12px;
+}
+
+.ms-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  width: max-content;
+  border-radius: 6px;
+  border: 1px solid transparent;
+  padding: 3px 8px;
+  font-size: 13px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.ms-tag {
+  display: inline-block;
+  border-radius: 4px;
+  padding: 1px 6px;
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.ms-status {
+  display: inline-block;
+  border-radius: 12px;
+  padding: 3px 10px;
+  font-size: 13px;
+  white-space: nowrap;
+}
+
+.ms-table {
+  width: 100%;
+  min-width: 1040px;
+  border-collapse: collapse;
+}
+
+.ms-table th {
+  text-align: left;
+  color: var(--ms-muted);
+  font-size: 12px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  padding: 12px 16px;
+  border-bottom: 1px solid var(--ms-border);
+}
+
+.ms-table td {
+  padding: 12px 16px;
+  border-bottom: 1px solid var(--ms-row-border);
+  vertical-align: middle;
+}
+
+.ms-table tbody tr {
+  cursor: pointer;
+}
+
+.ms-table tbody tr:hover {
+  background: var(--ms-surface-active);
+}
+
+.ms-table tbody tr:focus-visible {
+  outline: 2px solid var(--ms-accent);
+  outline-offset: -2px;
+}
+
+.ms-flagged {
+  background: var(--ms-mid-bg);
+  color: var(--ms-mid-fg);
+  border-bottom: 1px dashed var(--ms-mid-fg);
+  border-radius: 3px;
+  padding: 0 2px;
+  cursor: help;
+}
+
+.ms-viewer {
+  position: relative;
+  overflow: hidden;
+  background: var(--ms-viewer-bg);
+  user-select: none;
+  touch-action: none;
+}
+
+.ms-viewer-content {
+  position: absolute;
+  left: 0;
+  top: 0;
+  transform-origin: 0 0;
+}
+
+.ms-viewer-content img,
+.ms-viewer-content canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  image-rendering: auto;
+}

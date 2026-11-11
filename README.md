@@ -17,7 +17,7 @@
 | Тека | Що це |
 |---|---|
 | `apps/api/` | NestJS: прийом досліджень з Orthanc, черга аналізу, БД, REST + SSE ([README](apps/api/README.md)) |
-| `apps/web/` | React + Mantine (фаза 1, частина B — ще немає) |
+| `apps/web/` | React + Vite + Mantine: робочий список і картка дослідження ([README](apps/web/README.md)) |
 | `services/inference/` | Python-сервіс моделі: JPEG / PNG / DICOM -> 14 станів, triage, Grad-CAM ([README](services/inference/README.md)) |
 | `tools/simulator/` | симулятор рентгенівського апарата: PNG / JPEG -> DICOM -> C-STORE ([README](tools/simulator/README.md)) |
 | `infra/orthanc/` | конфіг Orthanc і проксі OHIF ([README](infra/orthanc/README.md)) |
@@ -70,6 +70,7 @@ docker compose ps               # усі сервіси Up / healthy (inference 
 
 | Адреса | Що там |
 |---|---|
+| **http://localhost:8080** | **робочий список лікаря** (web) |
 | http://localhost:3000/api/docs | Swagger API |
 | http://localhost:3000/api/health | стан БД, Redis, Orthanc і моделі |
 | http://localhost:8043/ohif/ | OHIF (лише з цієї машини) |
@@ -80,13 +81,14 @@ docker compose ps               # усі сервіси Up / healthy (inference 
 
 ### Режим розробки
 
-У Docker — лише інфраструктура, `api` — локально з автоперезапуском:
+У Docker — лише інфраструктура, `api` і `web` — локально з автоперезапуском:
 
 ```powershell
 docker compose up -d orthanc viewer inference postgres redis   # або: pnpm infra:up
 pnpm install
 pnpm --filter @mediscan/api exec prisma migrate deploy
 pnpm dev:api                                                   # http://localhost:3000/api
+pnpm dev:web                                                   # http://localhost:5173 (проксі /api -> :3000)
 ```
 
 `api` сам читає кореневий `.env` і підключається до `localhost`-портів сервісів (див. `.env.example`).
@@ -136,6 +138,7 @@ cd tools/simulator; .venv\Scripts\python -m pytest; cd ../..
 # api: unit + e2e (e2e потрібні postgres і redis з compose)
 pnpm --filter @mediscan/api test
 pnpm --filter @mediscan/api test:e2e
+pnpm --filter @mediscan/web test
 pnpm lint; pnpm format:check
 ```
 
@@ -145,4 +148,5 @@ pnpm lint; pnpm format:check
 - Знімки зберігаються лише в Orthanc. У БД — посилання (Orthanc ID, StudyInstanceUID) і результати.
 - PatientID і ім'я пацієнта не зберігаються і не логуються. Пацієнт має внутрішній номер (П-0001) і
   `HMAC-SHA256(PatientID, PATIENT_ID_SECRET)`, за яким зв'язуються його дослідження.
-- Назовні (у мережу лікарні) відкритий лише DICOM-порт 4242. HTTP-порти прив'язані до `127.0.0.1`.
+- Назовні (у мережу лікарні) відкритий лише DICOM-порт 4242. HTTP-порти, зокрема робочий список (8080), прив'язані до
+  `127.0.0.1`: до входу в систему (фаза 2) інтерфейс доступний лише з цієї машини (`WEB_BIND` у `.env`).

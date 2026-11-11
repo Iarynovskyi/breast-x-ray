@@ -1,0 +1,115 @@
+// Схема БД MediScan (фаза 1). Специфікація — docs/product/2026-11-11_product_spec.md, розд. 7.
+// Імен і ідентифікаторів пацієнтів з DICOM тут немає: лише HMAC від PatientID (Patient.idHash).
+
+generator client {
+  provider     = "prisma-client"
+  output       = "../src/generated/prisma"
+  moduleFormat = "cjs"
+  // явно: без tsconfig.json поруч (етап deps у Docker) генератор інакше пише імпорти з розширенням .ts
+  importFileExtension    = ""
+  generatedFileExtension = "ts"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum StudyStatus {
+  received // прийнято з Orthanc, чекає аналізу
+  analyzing
+  done
+  unreliable // аналіз є, але знімок ненадійний (не рентгенограма / погана якість) — окрема черга
+  failed
+}
+
+enum StudySource {
+  dicom
+  manual
+}
+
+enum Risk {
+  high // «першочергово»
+  mid // «переглянути»
+  low // «можна відкласти»
+}
+
+/// Псевдонімізований пацієнт. code — внутрішній номер для UI (П-0001…).
+model Patient {
+  id        String   @id @default(uuid()) @db.Uuid
+  code      String   @unique @default(dbgenerated("'П-' || lpad(nextval('patient_code_seq')::text, 4, '0')"))
+  /// HMAC-SHA256(PatientID, PATIENT_ID_SECRET), hex. Сам PatientID не зберігається.
+  idHash    String   @unique @map("id_hash")
+  createdAt DateTime @default(now()) @map("created_at")
+  studies   Study[]
+
+  @@map("patients")
+}
+
+model Study {
+  id               String      @id @default(uuid()) @db.Uuid
+  /// Внутрішній номер дослідження (у UI — №0001).
+  number           Int         @unique @default(autoincrement())
+  patientId        String      @map("patient_id") @db.Uuid
+  patient          Patient     @relation(fields: [patientId], references: [id])
+  orthancId        String      @unique @map("orthanc_id")
+  studyInstanceUid String      @unique @map("study_instance_uid")
+  /// StudyDate + StudyTime з DICOM (локальний час апарата, без зони), якщо є.
+  studyDate        DateTime?   @map("study_date")
+  receivedAt       DateTime    @default(now()) @map("received_at")
+  source           StudySource @default(dicom)
+  status           StudyStatus @default(received)
+  /// Ризик для сортування (з аналізу); null — ще не проаналізовано або помилка.
+  risk             Risk?
+  /// Ключ сортування робочого списку: 0 — нові / в обробці, 1 — high, 2 — mid і помилки, 3 — low.
+  sortRank         Int         @default(0) @map("sort_rank")
+  previousStudyId  String?     @map("previous_study_id") @db.Uuid
+  previousStudy    Study?      @relation("PreviousStudy", fields: [previousStudyId], references: [id], onDelete: SetNull)
+  nextStudies      Study[]     @relation("PreviousStudy")
+  /// Текст помилки для користувача (українською), без даних пацієнта.
+  error            String?
+  updatedAt        DateTime    @updatedAt @map("updated_at")
+  analysis         Analysis?
+
+  @@index([status, sortRank, receivedAt])
+  @@index([patientId, studyDate])
+  @@map("studies")
+}
+
+model Analysis {
+  id                String   @id @default(uuid()) @db.Uuid
+  studyId           String   @unique @map("study_id") @db.Uuid
+  study             Study    @relation(fields: [studyId], references: [id], onDelete: Cascade)
+  /// Orthanc ID інстанції, яку аналізували (перша фронтальна).
+  instanceOrthancId String   @map("instance_orthanc_id")
+  modelVersion      String   @map("model_version")
+  thresholdMethod   String   @map("threshold_method")
+  /// 14 станів: id, name_en, name_uk, probability, threshold, is_detected, level.
+  predictions       Json
+  triageScore       Float?   @map("triage_score")
+  triageThreshold   Float?   @map("triage_threshold")
+  triageDecision    String?  @map("triage_decision")
+  triageTarget      Float?   @map("triage_target")
+  inputWarnings     Json     @map("input_warnings")
+  unreliable        Boolean
+  oodScore          Float?   @map("ood_score")
+  /// Чернетка висновку моделі (англійською) і вирізані з неї речення.
+  reportText        String   @map("report_text")
+  removedSentences  Json     @map("removed_sentences")
+  imageWidth        Int      @map("image_width")
+  imageHeight       Int      @map("image_height")
+  /// Як DICOM перетворено у 8 біт (inference /v1/analyze-dicom -> dicom).
+  dicomInfo         Json     @map("dicom_info")
+  processingMs      Int      @map("processing_ms")
+  createdAt         DateTime @default(now()) @map("created_at")
+
+  @@map("analyses")
+}
+
+/// Курсор опитування Orthanc /changes: останній оброблений Seq (один рядок, id = 1).
+model OrthancCursor {
+  id        Int      @id @default(1)
+  lastSeq   Int      @map("last_seq")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  @@map("orthanc_cursor")
+}

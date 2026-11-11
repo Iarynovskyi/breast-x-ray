@@ -1,0 +1,113 @@
+import { OnWorkerEvent, Processor, WorkerHost } from '@nestjs/bullmq';
+import { Logger } from '@nestjs/common';
+import { type Job, UnrecoverableError } from 'bullmq';
+
+import { studyLabel } from '../common/format';
+import { EventsService } from '../events/events.service';
+import { Prisma } from '../generated/prisma/client';
+import { InferenceClient, InferenceError } from '../inference/inference.client';
+import { OrthancClient } from '../orthanc/orthanc.client';
+import { PrismaService } from '../prisma/prisma.service';
+import { ANALYSIS_QUEUE, type AnalysisJob } from './analysis.queue';
+import { riskOf, sortRank } from './risk';
+
+/**
+ * Воркер аналізу: 1 одночасне завдання (модель на CPU), 3 спроби з експоненційною паузою (ANALYSIS_ATTEMPTS /
+ * ANALYSIS_BACKOFF_MS). Відмова сервісу моделі через вхід (HTTP 4xx) і дослідження без рентгену не повторюються.
+ */
+@Processor(ANALYSIS_QUEUE, { concurrency: 1 })
+export class AnalysisProcessor extends WorkerHost {
+  private readonly log = new Logger(AnalysisProcessor.name);
+
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly orthanc: OrthancClient,
+    private readonly inference: InferenceClient,
+    private readonly events: EventsService,
+  ) {
+    super();
+  }
+
+  async process(job: Job<AnalysisJob>): Promise<void> {
+    const study = await this.prisma.study.findUnique({ where: { id: job.data.studyId } });
+    if (!study || study.status === 'done' || study.status === 'unreliable') return;
+    await this.prisma.study.update({ where: { id: study.id }, data: { status: 'analyzing', error: null } });
+    const t0 = performance.now();
+    const instanceId = await this.orthanc.firstXrayInstance(study.orthancId);
+    if (!instanceId) throw new UnrecoverableError('У дослідженні немає рентгенограми (Modality CR / DX)');
+    const dicom = await this.orthanc.instanceFile(instanceId);
+    let res;
+    try {
+      res = await this.inference.analyzeDicom(dicom);
+    } catch (e) {
+      if (e instanceof InferenceError && e.client) {
+        throw new UnrecoverableError(`Сервіс моделі відхилив знімок: ${e.message}`);
+      }
+      throw e;
+    }
+    const processingMs = Math.round(performance.now() - t0);
+    const info = await this.inference.modelInfo();
+    const risk = riskOf(res.triage, res.predictions);
+    const status = res.unreliable ? 'unreliable' : 'done';
+    const json = (v: unknown) => v as Prisma.InputJsonValue;
+    const data = {
+      instanceOrthancId: instanceId,
+      modelVersion: info.modelVersion,
+      thresholdMethod: info.thresholdMethod,
+      predictions: json(res.predictions),
+      triageScore: res.triage?.score ?? null,
+      triageThreshold: res.triage?.threshold ?? null,
+      triageDecision: res.triage?.decision ?? null,
+      triageTarget: res.triage?.target_sensitivity ?? null,
+      inputWarnings: json(res.input_warnings),
+      unreliable: res.unreliable,
+      oodScore: res.ood_score,
+      reportText: res.global_report,
+      removedSentences: json(res.removed_sentences),
+      imageWidth: res.image.width,
+      imageHeight: res.image.height,
+      dicomInfo: json(res.dicom),
+      processingMs,
+    };
+    await this.prisma.$transaction([
+      this.prisma.analysis.upsert({
+        where: { studyId: study.id },
+        create: { studyId: study.id, ...data },
+        update: data,
+      }),
+      this.prisma.study.update({
+        where: { id: study.id },
+        data: { status, risk, sortRank: sortRank(status, risk), error: null },
+      }),
+    ]);
+    this.log.log(`${studyLabel(study.number)}: ${status}, ризик ${risk}, ${processingMs} мс`);
+    this.events.emit({ type: 'study.analyzed', studyId: study.id, number: study.number, status, risk });
+  }
+
+  @OnWorkerEvent('failed')
+  async onFailed(job: Job<AnalysisJob> | undefined, err: Error): Promise<void> {
+    if (!job) return;
+    const final = err.name === 'UnrecoverableError' || job.attemptsMade >= (job.opts.attempts ?? 1);
+    const study = await this.prisma.study.findUnique({ where: { id: job.data.studyId } });
+    if (!study) return;
+    if (!final) {
+      this.log.warn(
+        `${studyLabel(study.number)}: спроба ${job.attemptsMade} невдала (${err.message}), повтор`,
+      );
+      return;
+    }
+    const error = err.name === 'UnrecoverableError' ? err.message : `Аналіз не вдався: ${err.message}`;
+    await this.prisma.study.update({
+      where: { id: study.id },
+      data: { status: 'failed', risk: null, sortRank: sortRank('failed', null), error },
+    });
+    this.log.error(`${studyLabel(study.number)}: помилка аналізу — ${error}`);
+    this.events.emit({
+      type: 'study.failed',
+      studyId: study.id,
+      number: study.number,
+      status: 'failed',
+      risk: null,
+    });
+  }
+}

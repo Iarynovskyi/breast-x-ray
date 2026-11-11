@@ -27,3 +27,5 @@ coverage/
 !.env.example
 *.tsbuildinfo
 apps/api/src/generated/
+
+!docs/reports/img/*.png

@@ -63,16 +63,30 @@ export function LevelBadge({ level }: { level: Level }) {
 }
 
 const STATUS_TONE: Record<StudyStatus, Tone> = {
-  received: 'new',
+  received: 'neutral',
   analyzing: 'neutral',
   done: 'new',
   unreliable: 'unrel',
   failed: 'high',
+  reviewed: 'low',
 };
 
-export function StatusBadge({ status, label }: { status: StudyStatus; label: string }) {
+/** Статус (макет Main.dc.html): «Новий», «В роботі · логін» (жовтий), «Переглянуто» (зелений)… */
+export function StatusBadge({
+  status,
+  label,
+  locked,
+}: {
+  status: StudyStatus;
+  label: string;
+  locked?: boolean;
+}) {
   return (
-    <span className="ms-status" style={tone(STATUS_TONE[status])}>
+    <span
+      className="ms-status"
+      style={tone(locked ? 'mid' : STATUS_TONE[status])}
+      data-status={locked ? 'locked' : status}
+    >
       {label}
     </span>
   );

@@ -1,8 +1,12 @@
 import { BrowserRouter, Route, Routes } from 'react-router';
 
 import { useLiveEvents } from './api/events';
+import { RequireAuth } from './auth/RequireAuth';
+import { SessionWatcher } from './auth/SessionWatcher';
 import { Disclaimer } from './components/Disclaimer';
 import { Layout } from './components/Layout';
+import { ChangePasswordPage } from './pages/ChangePasswordPage';
+import { LoginPage } from './pages/LoginPage';
 import { StudyPage } from './pages/StudyPage';
 import { WorklistPage } from './pages/WorklistPage';
 
@@ -16,20 +20,56 @@ function NotFound() {
   );
 }
 
-export function AppRoutes() {
+/** Частина застосунку після входу: живі оновлення (SSE) і стеження за тайм-аутом сесії. */
+function SignedIn() {
   const live = useLiveEvents();
   return (
+    <>
+      <SessionWatcher />
+      <Routes>
+        <Route
+          path="/"
+          element={
+            <Layout live={live}>
+              <WorklistPage live={live} />
+            </Layout>
+          }
+        />
+        <Route
+          path="/studies/:id"
+          element={
+            <RequireAuth roles={['doctor']}>
+              <StudyPage />
+            </RequireAuth>
+          }
+        />
+        <Route path="*" element={<NotFound />} />
+      </Routes>
+    </>
+  );
+}
+
+export function AppRoutes() {
+  return (
     <Routes>
+      <Route path="/login" element={<LoginPage />} />
       <Route
-        path="/"
+        path="/change-password"
         element={
-          <Layout live={live}>
-            <WorklistPage live={live} />
-          </Layout>
+          <RequireAuth allowPendingPassword>
+            <SessionWatcher />
+            <ChangePasswordPage />
+          </RequireAuth>
         }
       />
-      <Route path="/studies/:id" element={<StudyPage />} />
-      <Route path="*" element={<NotFound />} />
+      <Route
+        path="/*"
+        element={
+          <RequireAuth>
+            <SignedIn />
+          </RequireAuth>
+        }
+      />
     </Routes>
   );
 }

@@ -5,7 +5,8 @@ import { useNavigate } from 'react-router';
 
 import { useStudies, useSummary } from '../api/client';
 import type { LiveState } from '../api/events';
-import type { Risk, StudyListItem } from '../api/types';
+import type { Risk, StudiesSummary, StudyListItem } from '../api/types';
+import { useAuth } from '../auth/AuthProvider';
 import { RiskBadge, StatusBadge } from '../components/badges';
 import { Disclaimer } from '../components/Disclaimer';
 import { Later } from '../components/Later';
@@ -14,7 +15,71 @@ import { agoLabel, LEVEL_UK, timeLabel, viewLabel } from '../lib/format';
 type Queue = 'main' | 'unreliable';
 const PAGE_SIZE = 50;
 
-function SummaryCard({ label, value, tone }: { label: string; value: number | string; tone?: 'high' }) {
+/** «7 хв», «1 год 05 хв»; немає даних — «—». */
+export function minutesLabel(min: number | null | undefined): string {
+  if (min === null || min === undefined) return '—';
+  const m = Math.round(min);
+  if (m < 60) return `${m} хв`;
+  return `${Math.floor(m / 60)} год ${String(m % 60).padStart(2, '0')} хв`;
+}
+
+/** «Сховати переглянуті» — зручність одного робочого місця: запам’ятовується в браузері (без даних пацієнтів). */
+const HIDE_KEY = 'mediscan.hideReviewed';
+function readHide(): boolean {
+  try {
+    return window.localStorage.getItem(HIDE_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+function writeHide(v: boolean): void {
+  try {
+    window.localStorage.setItem(HIDE_KEY, v ? '1' : '0');
+  } catch {
+    /* сховище недоступне — лише на цю сесію */
+  }
+}
+
+function SummaryCards({ summary, doctor }: { summary: StudiesSummary | undefined; doctor: boolean }) {
+  if (!doctor) {
+    return (
+      <>
+        <SummaryCard label="Надійшло за 24 год" value={summary?.last24h ?? '—'} />
+        <SummaryCard label="В обробці зараз" value={summary?.pending ?? '—'} />
+        <SummaryCard label="Переглянуто лікарями за 24 год" value={summary?.reviewed24h ?? '—'} />
+        <SummaryCard label="Ненадійні знімки" value={summary?.unreliable ?? '—'} />
+      </>
+    );
+  }
+  return (
+    <>
+      <SummaryCard label="Надійшло за 24 год" value={summary?.last24h ?? '—'} />
+      <SummaryCard label="Першочергово, не переглянуто" value={summary?.byRisk?.high ?? '—'} tone="high" />
+      <SummaryCard
+        label="Медіана до перегляду (першочергові)"
+        value={minutesLabel(summary?.medianToReviewHighMin)}
+        hint={
+          summary?.medianToReviewHighCount
+            ? `від надходження до підтвердження · за 24 год · ${summary.medianToReviewHighCount} досл.`
+            : 'за 24 год першочергових підтверджень ще немає'
+        }
+      />
+      <SummaryCard label="Можна відкласти" value={summary?.byRisk?.low ?? '—'} />
+    </>
+  );
+}
+
+function SummaryCard({
+  label,
+  value,
+  tone,
+  hint,
+}: {
+  label: string;
+  value: number | string;
+  tone?: 'high';
+  hint?: string;
+}) {
   return (
     <div
       className="ms-card"
@@ -34,6 +99,7 @@ function SummaryCard({ label, value, tone }: { label: string; value: number | st
       >
         {value}
       </span>
+      {hint && <span style={{ color: 'var(--ms-faint)', fontSize: 11 }}>{hint}</span>}
     </div>
   );
 }
@@ -59,7 +125,30 @@ export function findingsText(s: StudyListItem): string {
     .join(', ');
 }
 
-function Row({ s, onOpen }: { s: StudyListItem; onOpen: () => void }) {
+function Row({ s, onOpen }: { s: StudyListItem; onOpen?: () => void }) {
+  if (!onOpen) {
+    // без ролі лікаря: лише статуси, без результатів моделі і без переходу в картку
+    return (
+      <tr aria-label={`${s.patientCode} ${s.numberLabel}`} style={{ cursor: 'default' }}>
+        <td>
+          <span style={{ fontWeight: 600 }}>
+            {s.patientCode} · {s.numberLabel}
+          </span>
+        </td>
+        <td style={{ color: 'var(--ms-text-soft)', whiteSpace: 'nowrap' }}>
+          {timeLabel(s.receivedAt)}
+          {agoLabel(s.receivedAt) && (
+            <span style={{ color: 'var(--ms-muted)' }}> · {agoLabel(s.receivedAt)}</span>
+          )}
+        </td>
+        <td style={{ color: 'var(--ms-text-soft)' }}>{s.sourceLabel}</td>
+        <td style={{ color: 'var(--ms-text-soft)' }}>{viewLabel(s.viewPosition)}</td>
+        <td>
+          <StatusBadge status={s.status} label={s.statusLabel} locked={Boolean(s.lock)} />
+        </td>
+      </tr>
+    );
+  }
   return (
     <tr
       tabIndex={0}
@@ -68,6 +157,7 @@ function Row({ s, onOpen }: { s: StudyListItem; onOpen: () => void }) {
         if (e.key === 'Enter') onOpen();
       }}
       aria-label={`${s.patientCode} ${s.numberLabel}`}
+      style={s.reviewed ? { opacity: 0.72 } : undefined}
     >
       <td>
         <div style={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
@@ -100,7 +190,10 @@ function Row({ s, onOpen }: { s: StudyListItem; onOpen: () => void }) {
       <td style={{ color: 'var(--ms-text-soft)' }}>{s.sourceLabel}</td>
       <td style={{ maxWidth: 420 }}>{findingsText(s)}</td>
       <td>
-        <StatusBadge status={s.status} label={s.statusLabel} />
+        <StatusBadge status={s.status} label={s.statusLabel} locked={Boolean(s.lock)} />
+        {s.reviewed && s.reviewedBy && (
+          <div style={{ color: 'var(--ms-muted)', fontSize: 12, marginTop: 3 }}>{s.reviewedBy}</div>
+        )}
       </td>
       <td style={{ textAlign: 'right' }}>
         <a
@@ -121,16 +214,20 @@ function Row({ s, onOpen }: { s: StudyListItem; onOpen: () => void }) {
 
 export function WorklistPage({ live }: { live: LiveState }) {
   const navigate = useNavigate();
+  const { hasRole } = useAuth();
+  const doctor = hasRole('doctor');
   const [queue, setQueue] = useState<Queue>('main');
   const [risk, setRisk] = useState<Risk | undefined>();
   const [search, setSearch] = useState('');
+  const [hideReviewed, setHideReviewed] = useState(readHide);
   const [debounced] = useDebouncedValue(search, 300);
   const [page, setPage] = useState(1);
   const { data: summary } = useSummary();
   const { data, isLoading, isError, error, isFetching } = useStudies({
     queue,
-    risk: queue === 'main' ? risk : undefined,
+    risk: queue === 'main' && doctor ? risk : undefined,
     search: debounced,
+    hideReviewed,
     page,
     pageSize: PAGE_SIZE,
   });
@@ -149,9 +246,9 @@ export function WorklistPage({ live }: { live: LiveState }) {
   });
   const chips: { id: Risk | undefined; label: string; n?: number }[] = [
     { id: undefined, label: 'Усі', n: summary?.main },
-    { id: 'high', label: 'Першочергово', n: summary?.byRisk.high },
-    { id: 'mid', label: 'Переглянути', n: summary?.byRisk.mid },
-    { id: 'low', label: 'Можна відкласти', n: summary?.byRisk.low },
+    { id: 'high', label: 'Першочергово', n: summary?.byRisk?.high },
+    { id: 'mid', label: 'Переглянути', n: summary?.byRisk?.mid },
+    { id: 'low', label: 'Можна відкласти', n: summary?.byRisk?.low },
   ];
   const pages = data ? Math.max(1, Math.ceil(data.total / PAGE_SIZE)) : 1;
 
@@ -202,10 +299,7 @@ export function WorklistPage({ live }: { live: LiveState }) {
         aria-label="Підсумок"
         style={{ display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', gap: 12 }}
       >
-        <SummaryCard label="Надійшло за 24 год" value={summary?.last24h ?? '—'} />
-        <SummaryCard label="Першочергово" value={summary?.byRisk.high ?? '—'} tone="high" />
-        <SummaryCard label="В обробці зараз" value={summary?.pending ?? '—'} />
-        <SummaryCard label="Можна відкласти" value={summary?.byRisk.low ?? '—'} />
+        <SummaryCards summary={summary} doctor={doctor} />
       </section>
 
       <div
@@ -240,7 +334,7 @@ export function WorklistPage({ live }: { live: LiveState }) {
 
       {queue === 'main' ? (
         <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8 }}>
-          {chips.map((c) => {
+          {(doctor ? chips : []).map((c) => {
             const on = c.id === risk;
             return (
               <button
@@ -270,9 +364,16 @@ export function WorklistPage({ live }: { live: LiveState }) {
             );
           })}
           <div style={{ flex: 1 }} />
-          <Later phase={2} what="Рецензії лікаря">
-            <Checkbox label="Сховати переглянуті" disabled />
-          </Later>
+          <Checkbox
+            label="Сховати переглянуті"
+            checked={hideReviewed}
+            onChange={(e) => {
+              const v = e.currentTarget.checked;
+              setHideReviewed(v);
+              writeHide(v);
+              setPage(1);
+            }}
+          />
         </div>
       ) : (
         <div
@@ -299,19 +400,29 @@ export function WorklistPage({ live }: { live: LiveState }) {
       <div className="ms-card" style={{ overflowX: 'auto' }}>
         <table className="ms-table">
           <thead>
-            <tr>
-              <th>Ризик</th>
-              <th>Пацієнт · дослідження</th>
-              <th>Надійшов</th>
-              <th>Джерело</th>
-              <th>Основні знахідки моделі</th>
-              <th>Статус</th>
-              <th aria-label="Дії" />
-            </tr>
+            {doctor ? (
+              <tr>
+                <th>Ризик</th>
+                <th>Пацієнт · дослідження</th>
+                <th>Надійшов</th>
+                <th>Джерело</th>
+                <th>Основні знахідки моделі</th>
+                <th>Статус</th>
+                <th aria-label="Дії" />
+              </tr>
+            ) : (
+              <tr>
+                <th>Пацієнт · дослідження</th>
+                <th>Надійшов</th>
+                <th>Джерело</th>
+                <th>Проєкція</th>
+                <th>Статус</th>
+              </tr>
+            )}
           </thead>
           <tbody>
             {data?.items.map((s) => (
-              <Row key={s.id} s={s} onOpen={() => navigate(`/studies/${s.id}`)} />
+              <Row key={s.id} s={s} onOpen={doctor ? () => navigate(`/studies/${s.id}`) : undefined} />
             ))}
           </tbody>
         </table>
@@ -331,7 +442,13 @@ export function WorklistPage({ live }: { live: LiveState }) {
 
       {pages > 1 && <Pagination total={pages} value={page} onChange={setPage} />}
 
-      <Disclaimer extra="Ризик = 1 − P(без патологій); «можна відкласти» — нижче порогу, підібраного на заданій чутливості." />
+      <Disclaimer
+        extra={
+          doctor
+            ? 'Ризик = 1 − P(без патологій); «можна відкласти» — нижче порогу, підібраного на заданій чутливості.'
+            : 'Результати моделі й висновки бачать лише лікарі.'
+        }
+      />
     </>
   );
 }

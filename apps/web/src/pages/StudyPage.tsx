@@ -3,9 +3,10 @@ import { useCallback, useMemo, useState } from 'react';
 import { Link, useParams } from 'react-router';
 
 import { heatmapUrl, imageUrl, openInOhif, useStudy } from '../api/client';
-import type { StudyDetail } from '../api/types';
+import type { Prediction, StudyDetail } from '../api/types';
 import { Disclaimer } from '../components/Disclaimer';
 import { Conclusion } from '../components/study/Conclusion';
+import { useReview } from '../components/study/useReview';
 import { ConditionsList } from '../components/study/ConditionsList';
 import { DynamicsCard } from '../components/study/DynamicsCard';
 import { TriageCard } from '../components/study/TriageCard';
@@ -97,6 +98,93 @@ function Header({ s }: { s: StudyDetail }) {
         </span>
       </div>
     </header>
+  );
+}
+
+const two = (n: number) => String(n).padStart(2, '0');
+
+/** «В роботі» в іншого лікаря: лише перегляд і кнопка «Взяти на себе» (дія в журналі). */
+function LockBanner({
+  login,
+  until,
+  onTakeOver,
+  busy,
+}: {
+  login: string;
+  until: string;
+  onTakeOver: () => void;
+  busy: boolean;
+}) {
+  const d = new Date(until);
+  return (
+    <div
+      role="status"
+      data-testid="lock-banner"
+      style={{
+        background: 'var(--ms-mid-bg)',
+        border: '1px solid var(--ms-mid-bd)',
+        color: 'var(--ms-mid-fg)',
+        borderRadius: 10,
+        padding: '10px 14px',
+        fontSize: 13,
+        display: 'flex',
+        flexWrap: 'wrap',
+        alignItems: 'center',
+        gap: '8px 12px',
+      }}
+    >
+      <span style={{ flex: '1 1 220px' }}>
+        <b>В роботі · {login}</b> (до {two(d.getHours())}:{two(d.getMinutes())}). Ви бачите картку лише для
+        перегляду.
+      </span>
+      <Button size="xs" variant="outline" color="yellow" loading={busy} onClick={onTakeOver}>
+        Взяти на себе
+      </Button>
+    </div>
+  );
+}
+
+/** Права панель: сортування, динаміка, стани з оцінками лікаря, висновок і дії. */
+function ResultsPanel({
+  s,
+  cls,
+  onSelect,
+  heatmap,
+}: {
+  s: StudyDetail;
+  cls: number | null;
+  onSelect: (id: number) => void;
+  heatmap: Prediction | null;
+}) {
+  const api = useReview(s);
+  const r = api.review;
+  const editable = Boolean(r?.editable);
+  return (
+    <>
+      {r?.lock && !r.lock.mine && (
+        <LockBanner
+          login={r.lock.login}
+          until={r.lock.until}
+          busy={api.busy}
+          onTakeOver={() => void api.takeOver()}
+        />
+      )}
+      {r && !r.editable && !r.confirmed && !(r.lock && !r.lock.mine) && r.readOnlyReason && (
+        <span style={{ color: 'var(--ms-muted)', fontSize: 13 }}>{r.readOnlyReason}</span>
+      )}
+      <TriageCard s={s} />
+      <DynamicsCard s={s} />
+      {s.analysis && (
+        <ConditionsList
+          predictions={s.analysis.predictions}
+          selected={cls}
+          onSelect={onSelect}
+          review={{ verdicts: api.verdicts, editable, onVerdict: api.setVerdict, onComment: api.setComment }}
+        />
+      )}
+      <Conclusion s={s} api={api} heatmap={heatmap} />
+      <Disclaimer />
+    </>
   );
 }
 
@@ -370,17 +458,7 @@ export function StudyPage() {
             overflowY: 'auto',
           }}
         >
-          <TriageCard s={s} />
-          <DynamicsCard s={s} />
-          {s.analysis && (
-            <ConditionsList
-              predictions={s.analysis.predictions}
-              selected={cls}
-              onSelect={(i) => setSelected(i)}
-            />
-          )}
-          <Conclusion s={s} />
-          <Disclaimer />
+          <ResultsPanel s={s} cls={cls} onSelect={(i) => setSelected(i)} heatmap={selectedPred ?? null} />
         </aside>
       </div>
     </div>

@@ -2,7 +2,7 @@
 
 export type Risk = 'high' | 'mid' | 'low';
 export type Level = 'unlikely' | 'possible' | 'likely';
-export type StudyStatus = 'received' | 'analyzing' | 'done' | 'unreliable' | 'failed';
+export type StudyStatus = 'received' | 'analyzing' | 'done' | 'unreliable' | 'failed' | 'reviewed';
 
 export interface Prediction {
   id: number;
@@ -52,6 +52,11 @@ export interface StudyListItem {
   warningsCount: number;
   warnings: InputWarning[];
   reviewed: boolean;
+  reviewedAt: string | null;
+  reviewedBy: string | null;
+  /** «В роботі»: хто з лікарів відкрив картку і до коли (м’яке блокування). */
+  lock: { login: string; until: string } | null;
+  unreliable: boolean;
   hasPrevious: boolean;
   viewPosition: string | null;
 }
@@ -66,10 +71,15 @@ export interface StudyList {
 export interface StudiesSummary {
   main: number;
   unreliable: number;
-  byRisk: { high: number; mid: number; low: number };
+  /** null — для ролей без «лікаря» (результати моделі приховано). */
+  byRisk: { high: number; mid: number; low: number } | null;
   pending: number;
   failed: number;
   last24h: number;
+  reviewed24h: number;
+  /** Медіана хвилин від надходження до підтвердження (першочергові за 24 год); null — немає даних. */
+  medianToReviewHighMin: number | null;
+  medianToReviewHighCount: number;
 }
 
 export type DynamicsLabel = 'new' | 'increased' | 'decreased' | 'unchanged' | 'not_comparable';
@@ -109,7 +119,31 @@ export interface RemovedSentence {
   classes?: string[];
 }
 
+export type VerdictValue = 'agree' | 'disagree';
+
+export interface Verdict {
+  classId: number;
+  className: string;
+  verdict: VerdictValue;
+  comment: string | null;
+}
+
+export interface ReviewState {
+  studyId: string;
+  verdicts: Verdict[];
+  conclusion: string | null;
+  conclusionTemplate: string | null;
+  confirmed: { login: string; at: string } | null;
+  updated: { login: string; at: string } | null;
+  lock: { login: string; until: string; mine: boolean } | null;
+  editable: boolean;
+  readOnlyReason: string | null;
+  canUnconfirm: boolean;
+  unconfirmUntil: string | null;
+}
+
 export interface StudyDetail extends StudyListItem {
+  review: ReviewState | null;
   error: string | null;
   analysis: {
     modelVersion: string;
@@ -163,6 +197,15 @@ export interface StudiesQuery {
   queue: 'main' | 'unreliable';
   risk?: Risk;
   search?: string;
+  hideReviewed?: boolean;
   page: number;
   pageSize?: number;
+}
+
+export type Role = 'doctor' | 'technician' | 'admin';
+
+export interface Me {
+  user: { id: string; login: string; roles: Role[]; rolesUk: string[]; mustChangePassword: boolean };
+  csrfToken: string;
+  session: { idleExpiresAt: string; absoluteExpiresAt: string; idleTimeoutSec: number; warnSec: number };
 }

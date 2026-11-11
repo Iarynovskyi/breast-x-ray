@@ -1,8 +1,10 @@
-import { Button, Textarea, Tooltip } from '@mantine/core';
+import { Alert, Button, Group, Menu, Modal, Text, Textarea, Tooltip } from '@mantine/core';
 import { useState } from 'react';
+import { Link } from 'react-router';
 
-import type { StudyDetail } from '../../api/types';
-import { Later } from '../Later';
+import { ApiError, reportPdfUrl } from '../../api/client';
+import type { Prediction, StudyDetail } from '../../api/types';
+import type { ReviewApi, SaveState } from './useReview';
 
 const REMOVED_REASON: Record<string, string> = {
   comparison: 'порівняння з попереднім знімком',
@@ -42,8 +44,133 @@ export function ModelText({ report }: { report: NonNullable<StudyDetail['reportE
   );
 }
 
-export function Conclusion({ s }: { s: StudyDetail }) {
+const two = (n: number) => String(n).padStart(2, '0');
+const hm = (iso: string | Date) => {
+  const d = new Date(iso);
+  return `${two(d.getHours())}:${two(d.getMinutes())}`;
+};
+
+export function saveLabel(s: SaveState): string {
+  switch (s.kind) {
+    case 'pending':
+      return 'Є незбережені зміни…';
+    case 'saving':
+      return 'Зберігаю…';
+    case 'saved':
+      return `Чернетку збережено о ${hm(s.at)}`;
+    case 'error':
+      return `Не збережено: ${s.message}`;
+    default:
+      return '';
+  }
+}
+
+/** «Скасувати підтвердження»: причина обов’язкова (у журнал дій). */
+function UnconfirmButton({ api }: { api: ReviewApi }) {
+  const [open, setOpen] = useState(false);
+  const [reason, setReason] = useState('');
+  const [error, setError] = useState<string | null>(null);
+  const until = api.review?.unconfirmUntil;
+  return (
+    <>
+      <Button variant="subtle" size="xs" onClick={() => setOpen(true)}>
+        Скасувати підтвердження
+      </Button>
+      <Modal opened={open} onClose={() => setOpen(false)} title="Скасувати підтвердження" centered>
+        <Text size="sm" mb="sm">
+          Дослідження повернеться в роботу, висновок і оцінки збережуться. Причина потрапить у журнал дій.
+          {until && ` Автор може скасувати до ${hm(until)} наступного дня.`}
+        </Text>
+        <Textarea
+          label="Причина"
+          placeholder="Наприклад: уточнюю висновок після консультації"
+          rows={3}
+          value={reason}
+          onChange={(e) => setReason(e.currentTarget.value)}
+          error={error}
+          data-autofocus
+        />
+        <Group justify="flex-end" mt="md">
+          <Button variant="default" onClick={() => setOpen(false)}>
+            Відмінити
+          </Button>
+          <Button
+            color="red"
+            loading={api.busy}
+            onClick={() => {
+              if (reason.trim().length < 5) {
+                setError('Вкажіть причину (щонайменше 5 символів)');
+                return;
+              }
+              api
+                .unconfirm(reason.trim())
+                .then(() => {
+                  setOpen(false);
+                  setReason('');
+                  setError(null);
+                })
+                .catch((e: unknown) => setError(e instanceof ApiError ? e.message : 'Не вдалося скасувати'));
+            }}
+          >
+            Скасувати підтвердження
+          </Button>
+        </Group>
+      </Modal>
+    </>
+  );
+}
+
+/** «Експорт PDF»: лише після підтвердження; за вибором — з тепловою картою вибраного стану. */
+function PdfButton({
+  s,
+  enabled,
+  heatmap,
+}: {
+  s: StudyDetail;
+  enabled: boolean;
+  heatmap: Prediction | null;
+}) {
+  const button = (
+    <Button size="md" variant="default" disabled={!enabled} style={{ flex: '0 1 160px' }}>
+      Експорт PDF
+    </Button>
+  );
+  if (!enabled) {
+    return (
+      <Tooltip label="PDF доступний після підтвердження висновку" withArrow>
+        <span style={{ display: 'inline-flex' }}>{button}</span>
+      </Tooltip>
+    );
+  }
+  return (
+    <Menu position="top-end" withArrow>
+      <Menu.Target>{button}</Menu.Target>
+      <Menu.Dropdown>
+        <Menu.Item component="a" href={reportPdfUrl(s.id)} download>
+          Без теплової карти
+        </Menu.Item>
+        {heatmap && (
+          <Menu.Item component="a" href={reportPdfUrl(s.id, heatmap.id)} download>
+            З тепловою картою: {heatmap.name_uk.toLowerCase()}
+          </Menu.Item>
+        )}
+      </Menu.Dropdown>
+    </Menu>
+  );
+}
+
+export function Conclusion({
+  s,
+  api,
+  heatmap,
+}: {
+  s: StudyDetail;
+  api?: ReviewApi;
+  /** Стан, вибраний для теплової карти (пропонується в PDF). */
+  heatmap?: Prediction | null;
+}) {
   const [tab, setTab] = useState<'ua' | 'en'>('ua');
+  const [error, setError] = useState<string | null>(null);
   const tabStyle = (on: boolean): React.CSSProperties => ({
     height: 32,
     padding: '0 12px',
@@ -59,6 +186,9 @@ export function Conclusion({ s }: { s: StudyDetail }) {
   const report = s.reportEn;
   const nFlagged = report?.flaggedSentences.length ?? 0;
   const nRemoved = report?.removedSentences.length ?? 0;
+  const review = api?.review ?? null;
+  const confirmed = review?.confirmed ?? null;
+  const editable = Boolean(api && review?.editable);
   return (
     <section aria-label="Висновок" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
       <h2 style={{ margin: 0, fontSize: 15, fontWeight: 700 }}>Висновок</h2>
@@ -132,27 +262,95 @@ export function Conclusion({ s }: { s: StudyDetail }) {
           </span>
         </>
       )}
-      <Later phase={2} what="Висновок лікаря">
-        <Textarea
-          label="Висновок лікаря"
-          placeholder="Редагування й підтвердження висновку — у фазі 2"
-          rows={3}
-          disabled
-          style={{ width: '100%' }}
-        />
-      </Later>
-      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
-        <Later phase={2} what="Підтвердження висновку">
-          <Button size="md" disabled style={{ minWidth: 220 }}>
-            Підтвердити висновок
-          </Button>
-        </Later>
-        <Later phase={2} what="Експорт PDF">
-          <Button size="md" variant="default" disabled>
-            Експорт PDF
-          </Button>
-        </Later>
-      </div>
+
+      {api && (
+        <>
+          <Textarea
+            label="Висновок лікаря"
+            description={
+              api.conclusionEdited || review?.conclusion
+                ? undefined
+                : 'Початковий текст — український шаблон; відредагуйте або допишіть'
+            }
+            placeholder="Відредагуйте або допишіть висновок"
+            rows={5}
+            value={api.conclusion}
+            readOnly={!editable}
+            maxLength={4000}
+            onChange={(e) => api.editConclusion(e.currentTarget.value)}
+            styles={{ label: { fontSize: 13, color: 'var(--ms-muted)', fontWeight: 400 } }}
+          />
+          <span
+            data-testid="save-state"
+            role={api.save.kind === 'error' ? 'alert' : undefined}
+            style={{
+              fontSize: 12,
+              minHeight: 16,
+              color: api.save.kind === 'error' ? 'var(--ms-high-fg)' : 'var(--ms-faint)',
+            }}
+          >
+            {saveLabel(api.save) ||
+              (review?.updated ? `Збережено: ${review.updated.login}, ${hm(review.updated.at)}` : '')}
+          </span>
+        </>
+      )}
+
+      {confirmed && (
+        <div
+          role="status"
+          style={{
+            background: 'var(--ms-low-bg)',
+            border: '1px solid var(--ms-low-bd)',
+            borderRadius: 10,
+            padding: '10px 14px',
+            color: 'var(--ms-low-fg)',
+            fontSize: 13,
+            display: 'flex',
+            flexWrap: 'wrap',
+            alignItems: 'center',
+            gap: '8px 14px',
+          }}
+        >
+          <span style={{ flex: '1 1 200px' }}>
+            Підтверджено лікарем {confirmed.login} о {hm(confirmed.at)}. Дослідження лишається в списку зі
+            статусом «Переглянуто».
+          </span>
+          <Link to="/" style={{ color: '#B5F0CF', fontWeight: 600 }}>
+            До робочого списку
+          </Link>
+          {review?.canUnconfirm && api && <UnconfirmButton api={api} />}
+        </div>
+      )}
+
+      {error && (
+        <Alert color="red" variant="light" withCloseButton onClose={() => setError(null)}>
+          {error}
+        </Alert>
+      )}
+
+      {api && (
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+          {!confirmed && (
+            <Button
+              size="md"
+              style={{ flex: '1 1 180px' }}
+              disabled={!editable}
+              loading={api.busy}
+              onClick={() => {
+                setError(null);
+                api
+                  .confirm()
+                  .catch((e: unknown) =>
+                    setError(e instanceof ApiError ? e.message : 'Не вдалося підтвердити'),
+                  );
+              }}
+            >
+              Підтвердити висновок
+            </Button>
+          )}
+          <PdfButton s={s} enabled={Boolean(confirmed)} heatmap={heatmap ?? null} />
+        </div>
+      )}
     </section>
   );
 }

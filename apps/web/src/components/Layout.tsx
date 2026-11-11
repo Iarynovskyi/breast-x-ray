@@ -1,9 +1,11 @@
 import { ActionIcon, Tooltip, useComputedColorScheme, useMantineColorScheme } from '@mantine/core';
 import type { ReactNode } from 'react';
-import { NavLink } from 'react-router';
+import { NavLink, useNavigate } from 'react-router';
 
 import { useHealth, useSummary } from '../api/client';
 import type { LiveState } from '../api/events';
+import { useAuth } from '../auth/AuthProvider';
+import { Logo } from './Logo';
 
 const navItem = (active: boolean, disabled = false): React.CSSProperties => ({
   display: 'flex',
@@ -17,22 +19,6 @@ const navItem = (active: boolean, disabled = false): React.CSSProperties => ({
   color: disabled ? 'var(--ms-faint)' : active ? 'var(--ms-text)' : 'var(--ms-text-soft)',
   cursor: disabled ? 'not-allowed' : 'pointer',
 });
-
-function Logo() {
-  return (
-    <svg width="28" height="28" viewBox="0 0 28 28" aria-hidden="true">
-      <rect x="1" y="1" width="26" height="26" rx="7" fill="none" stroke="#5B9DFF" strokeWidth="2" />
-      <path
-        d="M8 14h4l2-5 3 10 2-5h2"
-        fill="none"
-        stroke="#5B9DFF"
-        strokeWidth="2"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-    </svg>
-  );
-}
 
 function Dot({ ok }: { ok: boolean | undefined }) {
   const color = ok === undefined ? 'var(--ms-faint)' : ok ? 'var(--ms-ok)' : 'var(--ms-high-fg)';
@@ -122,9 +108,69 @@ function ThemeToggle() {
   );
 }
 
-/** Бічне меню + основна область (робочий список). Сторінки фаз 2–4 видно, але вони неактивні. */
+/** «radiolog1» -> «RA»; «ivan.petrenko» -> «IP». */
+export function initials(login: string): string {
+  const parts = login.split(/[._-]+/).filter(Boolean);
+  const s = parts.length > 1 ? parts[0][0] + parts[1][0] : login.slice(0, 2);
+  return s.toUpperCase();
+}
+
+function UserBlock() {
+  const { me, logout } = useAuth();
+  const navigate = useNavigate();
+  if (!me) return null;
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 8, padding: '10px 6px 0' }}>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+        <span
+          aria-hidden
+          style={{
+            width: 34,
+            height: 34,
+            flex: '0 0 34px',
+            borderRadius: 17,
+            background: '#243246',
+            color: '#B5D2FF',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            fontWeight: 700,
+            fontSize: 13,
+          }}
+        >
+          {initials(me.user.login)}
+        </span>
+        <div style={{ display: 'flex', flexDirection: 'column', flex: 1, minWidth: 0 }}>
+          <span
+            data-testid="current-user"
+            style={{ fontWeight: 600, fontSize: 13, overflow: 'hidden', textOverflow: 'ellipsis' }}
+          >
+            {me.user.login}
+          </span>
+          <span style={{ fontSize: 12, color: 'var(--ms-muted)' }}>{me.user.rolesUk.join(', ')}</span>
+        </div>
+        <ThemeToggle />
+      </div>
+      <div style={{ display: 'flex', gap: 14, fontSize: 12, paddingLeft: 44, whiteSpace: 'nowrap' }}>
+        <button type="button" className="ms-linkbtn" onClick={() => navigate('/change-password')}>
+          Змінити пароль
+        </button>
+        <button type="button" className="ms-linkbtn" onClick={() => void logout()}>
+          Вийти
+        </button>
+      </div>
+    </div>
+  );
+}
+
+/**
+ * Бічне меню + основна область (робочий список). Пункти — за роллю: недоступні ролі не показуються; сторінки
+ * фаз 3–4 видно неактивними.
+ */
 export function Layout({ live, children }: { live: LiveState; children: ReactNode }) {
   const { data: summary } = useSummary();
+  const { hasRole } = useAuth();
+  const high = summary?.byRisk?.high ?? 0;
   const disabledItem = (label: string, phase: number, icon: ReactNode) => (
     <Tooltip label={`${label} — у фазі ${phase}`} position="right" withArrow>
       <span style={navItem(false, true)} aria-disabled="true">
@@ -172,9 +218,9 @@ export function Layout({ live, children }: { live: LiveState; children: ReactNod
             <path d="M4 6h16M4 12h16M4 18h10" />
           </svg>
           <span style={{ flex: 1 }}>Робочий список</span>
-          {summary && summary.byRisk.high > 0 && (
+          {high > 0 && (
             <span
-              aria-label={`Першочергових: ${summary.byRisk.high}`}
+              aria-label={`Першочергових, не переглянуто: ${high}`}
               style={{
                 background: 'var(--ms-high-bg)',
                 color: 'var(--ms-high-fg)',
@@ -184,65 +230,65 @@ export function Layout({ live, children }: { live: LiveState; children: ReactNod
                 fontWeight: 700,
               }}
             >
-              {summary.byRisk.high}
+              {high}
             </span>
           )}
         </NavLink>
-        {disabledItem(
-          'Завантаження',
-          3,
-          <svg
-            width="18"
-            height="18"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="2"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            aria-hidden
-          >
-            <path d="M12 16V4M7 9l5-5 5 5M4 20h16" />
-          </svg>,
-        )}
-        {disabledItem(
-          'Статистика',
-          4,
-          <svg
-            width="18"
-            height="18"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="2"
-            strokeLinecap="round"
-            aria-hidden
-          >
-            <path d="M5 20V10M12 20V4M19 20v-7" />
-          </svg>,
-        )}
-        {disabledItem(
-          'Адміністрування',
-          4,
-          <svg
-            width="18"
-            height="18"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="2"
-            aria-hidden
-          >
-            <circle cx="12" cy="12" r="3" />
-            <path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1L7 17M17 7l2.1-2.1" />
-          </svg>,
-        )}
+        {hasRole('doctor', 'technician') &&
+          disabledItem(
+            'Завантаження',
+            3,
+            <svg
+              width="18"
+              height="18"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              aria-hidden
+            >
+              <path d="M12 16V4M7 9l5-5 5 5M4 20h16" />
+            </svg>,
+          )}
+        {hasRole('doctor', 'admin') &&
+          disabledItem(
+            'Статистика',
+            4,
+            <svg
+              width="18"
+              height="18"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2"
+              strokeLinecap="round"
+              aria-hidden
+            >
+              <path d="M5 20V10M12 20V4M19 20v-7" />
+            </svg>,
+          )}
+        {hasRole('admin') &&
+          disabledItem(
+            'Адміністрування',
+            4,
+            <svg
+              width="18"
+              height="18"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2"
+              aria-hidden
+            >
+              <circle cx="12" cy="12" r="3" />
+              <path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1L7 17M17 7l2.1-2.1" />
+            </svg>,
+          )}
         <div style={{ flex: 1, minHeight: 24 }} />
         <SystemStatus live={live} />
-        <div style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '10px 6px 0' }}>
-          <span style={{ flex: 1, fontSize: 12, color: 'var(--ms-faint)' }}>Вхід і ролі — у фазі 2</span>
-          <ThemeToggle />
-        </div>
+        <UserBlock />
       </nav>
       <main
         style={{

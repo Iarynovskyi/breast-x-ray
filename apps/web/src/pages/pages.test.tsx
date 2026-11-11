@@ -6,7 +6,7 @@ import { RiskBadge } from '../components/badges';
 import { ModelText } from '../components/study/Conclusion';
 import { PROBABILITY_HINT } from '../components/study/ConditionsList';
 import { DISCLAIMER } from '../components/Disclaimer';
-import { detail, item, summary } from '../test/fixtures';
+import { detail, item, me, summary } from '../test/fixtures';
 import { mockFetch, renderUi } from '../test/render';
 import { defaultClass, StudyPage } from './StudyPage';
 import { findingsText, WorklistPage } from './WorklistPage';
@@ -99,21 +99,87 @@ describe('WorklistPage', () => {
     expect(screen.getByText(/Ці знімки система не оцінювала/)).toBeInTheDocument();
   });
 
-  it('«Сховати переглянуті» і ручне завантаження — неактивні (фази 2–3)', async () => {
-    mockFetch({
+  it('«Сховати переглянуті» змінює запит; медіана до перегляду; ручне завантаження — у фазі 3', async () => {
+    window.localStorage.clear();
+    const fetch = mockFetch({
       '/api/studies': { items: [], total: 0, page: 1, pageSize: 50 },
       '/api/studies/summary': summary,
     });
     renderUi(<WorklistPage live="live" />);
     expect(await screen.findByText(/Досліджень поки немає/)).toBeInTheDocument();
-    expect(screen.getByLabelText('Сховати переглянуті')).toBeDisabled();
+    expect(screen.getByText('Медіана до перегляду (першочергові)')).toBeInTheDocument();
+    expect(await screen.findByText('7 хв')).toBeInTheDocument();
+    expect(screen.getByText('Першочергово, не переглянуто')).toBeInTheDocument();
+    await userEvent.click(screen.getByLabelText('Сховати переглянуті'));
+    await waitFor(() =>
+      expect(fetch.mock.calls.some(([u]) => String(u).includes('hideReviewed=true'))).toBe(true),
+    );
     expect(screen.getByRole('button', { name: /Завантажити вручну/ })).toBeDisabled();
+  });
+
+  it('статуси «В роботі · логін» і «Переглянуто»', async () => {
+    mockFetch({
+      '/api/studies': {
+        items: [
+          item({
+            lock: { login: 'ivanenko', until: new Date().toISOString() },
+            statusLabel: 'В роботі · ivanenko',
+          }),
+          item({
+            id: 'r',
+            numberLabel: '№0009',
+            status: 'reviewed',
+            statusLabel: 'Переглянуто',
+            reviewed: true,
+            reviewedBy: 'petrenko',
+          }),
+        ],
+        total: 2,
+        page: 1,
+        pageSize: 50,
+      },
+      '/api/studies/summary': summary,
+    });
+    renderUi(<WorklistPage live="live" />);
+    const locked = await screen.findByText('В роботі · ivanenko');
+    expect(locked).toHaveAttribute('data-status', 'locked');
+    expect(screen.getByText('Переглянуто')).toHaveAttribute('data-status', 'reviewed');
+    expect(screen.getByText('petrenko')).toBeInTheDocument();
+  });
+
+  it('лаборант бачить лише статуси: без ризику, знахідок і переходу в картку', async () => {
+    mockFetch(
+      {
+        '/api/studies': {
+          items: [item({ risk: null, riskLabel: null, triage: null, findings: [] })],
+          total: 1,
+          page: 1,
+          pageSize: 50,
+        },
+        '/api/studies/summary': { ...summary, byRisk: null, medianToReviewHighMin: null },
+      },
+      { me: me({ login: 'lab1', roles: ['technician'], rolesUk: ['лаборант'] }) },
+    );
+    renderUi(<WorklistPage live="live" />, {
+      me: me({ login: 'lab1', roles: ['technician'], rolesUk: ['лаборант'] }),
+    });
+    expect(await screen.findByText('П-0003 · №0006')).toBeInTheDocument();
+    expect(screen.queryByText('Ризик')).not.toBeInTheDocument();
+    expect(screen.queryByText('Основні знахідки моделі')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Першочергово/ })).not.toBeInTheDocument();
+    expect(screen.queryByText('Відкрити')).not.toBeInTheDocument();
+    expect(screen.getByText('Переглянуто лікарями за 24 год')).toBeInTheDocument();
+    expect(screen.getByText(/Результати моделі й висновки бачать лише лікарі/)).toBeInTheDocument();
   });
 });
 
 describe('StudyPage', () => {
   function renderStudy(d = detail()) {
-    mockFetch({ [`/api/studies/${d.id}`]: d });
+    mockFetch({
+      [`/api/studies/${d.id}`]: d,
+      [`POST /api/studies/${d.id}/lock`]: d.review,
+      [`DELETE /api/studies/${d.id}/lock`]: () => ({ status: 204 }),
+    });
     return renderUi(
       <Routes>
         <Route path="/studies/:id" element={<StudyPage />} />
@@ -134,7 +200,7 @@ describe('StudyPage', () => {
     expect(within(dyn).getByText('посилилось')).toBeInTheDocument();
     // 4 перших стани + «показати всі 14»
     const states = screen.getByRole('region', { name: 'Стани' });
-    expect(within(states).getAllByRole('button', { pressed: false }).length + 1).toBe(4);
+    expect(within(states).getAllByTestId(/^condition-/)).toHaveLength(4);
     await userEvent.click(within(states).getByText('Показати всі 14 станів'));
     expect(within(states).getAllByRole('button', { name: /%/ })).toHaveLength(14);
     expect(screen.getByText(DISCLAIMER)).toBeInTheDocument();
@@ -148,11 +214,11 @@ describe('StudyPage', () => {
     expect(await screen.findByText(PROBABILITY_HINT)).toBeInTheDocument();
   });
 
-  it('дії лікаря неактивні до фази 2; вкладка EN підсвічує суперечливі речення', async () => {
+  it('до підтвердження PDF неактивний; вкладка EN підсвічує суперечливі речення', async () => {
     renderStudy();
-    expect(await screen.findByRole('button', { name: 'Підтвердити висновок' })).toBeDisabled();
+    expect(await screen.findByRole('button', { name: 'Підтвердити висновок' })).toBeEnabled();
     expect(screen.getByRole('button', { name: 'Експорт PDF' })).toBeDisabled();
-    expect(screen.getAllByRole('button', { name: 'Згоден' })[0]).toBeDisabled();
+    expect(screen.getAllByRole('button', { name: /^Згоден:/ })[0]).toBeEnabled();
     await userEvent.click(screen.getByRole('tab', { name: /Текст моделі \(EN\)/ }));
     const flagged = screen.getByText('No pneumothorax.');
     expect(flagged.tagName).toBe('MARK');

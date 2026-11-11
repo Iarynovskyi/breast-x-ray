@@ -1,4 +1,25 @@
-import type { Prediction, StudiesSummary, StudyDetail, StudyListItem } from '../api/types';
+import type { Me, Prediction, ReviewState, StudiesSummary, StudyDetail, StudyListItem } from '../api/types';
+
+export function me(over: Partial<Me['user']> = {}): Me {
+  const t = Date.now();
+  return {
+    user: {
+      id: 'u1',
+      login: 'radiolog1',
+      roles: ['doctor'],
+      rolesUk: ['лікар'],
+      mustChangePassword: false,
+      ...over,
+    },
+    csrfToken: 'csrf-test-token',
+    session: {
+      idleExpiresAt: new Date(t + 30 * 60_000).toISOString(),
+      absoluteExpiresAt: new Date(t + 12 * 3_600_000).toISOString(),
+      idleTimeoutSec: 1800,
+      warnSec: 120,
+    },
+  };
+}
 
 const NAMES: [string, string][] = [
   ['Atelectasis', 'Ателектаз'],
@@ -36,7 +57,7 @@ export function item(over: Partial<StudyListItem> = {}): StudyListItem {
     source: 'dicom',
     sourceLabel: 'Апарат',
     status: 'done',
-    statusLabel: 'Готово',
+    statusLabel: 'Новий',
     risk: 'high',
     riskLabel: 'Першочергово',
     triage: { score: 0.96, threshold: 0.77, decision: 'review', targetSensitivity: 0.95 },
@@ -44,6 +65,10 @@ export function item(over: Partial<StudyListItem> = {}): StudyListItem {
     warningsCount: 0,
     warnings: [],
     reviewed: false,
+    reviewedAt: null,
+    reviewedBy: null,
+    lock: null,
+    unreliable: false,
     hasPrevious: true,
     viewPosition: 'PA',
     ...over,
@@ -57,7 +82,27 @@ export const summary: StudiesSummary = {
   pending: 1,
   failed: 0,
   last24h: 4,
+  reviewed24h: 2,
+  medianToReviewHighMin: 7.4,
+  medianToReviewHighCount: 2,
 };
+
+export function review(over: Partial<ReviewState> = {}): ReviewState {
+  return {
+    studyId: '11111111-1111-4111-8111-111111111111',
+    verdicts: [],
+    conclusion: null,
+    conclusionTemplate: 'Ймовірні ознаки: пневмоторакс.\nВисновок сформовано автоматично.',
+    confirmed: null,
+    updated: null,
+    lock: { login: 'radiolog1', until: new Date(Date.now() + 600_000).toISOString(), mine: true },
+    editable: true,
+    readOnlyReason: null,
+    canUnconfirm: false,
+    unconfirmUntil: null,
+    ...over,
+  };
+}
 
 export function detail(over: Partial<StudyDetail> = {}): StudyDetail {
   const preds = predictions({
@@ -68,6 +113,7 @@ export function detail(over: Partial<StudyDetail> = {}): StudyDetail {
   });
   return {
     ...item(),
+    review: review(),
     error: null,
     analysis: {
       modelVersion: 'run_test · 01234567',

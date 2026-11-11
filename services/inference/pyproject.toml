@@ -1,0 +1,29 @@
+[project]
+name = "mediscan-inference"
+version = "0.1.0"
+description = "Внутрішній сервіс інференсу MediScan (FastAPI): класифікація, звіт, Grad-CAM, сортування"
+requires-python = ">=3.12"
+# Точні версії — у requirements.txt (на них доведено паритет з еталонами етапу A).
+
+[tool.ruff]
+target-version = "py312"
+line-length = 120
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "UP", "B", "SIM", "RUF"]
+ignore = [
+    "RUF001", "RUF002", "RUF003",  # кирилиця в рядках/коментарях — це нормально
+]
+
+[tool.ruff.lint.per-file-ignores]
+"inference/main.py" = ["B008"]  # FastAPI File()/Form() у дефолтах — штатний патерн
+
+[tool.ruff.lint.isort]
+known-first-party = ["inference", "tests"]
+
+[tool.ruff.format]
+quote-style = "double"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-ra"

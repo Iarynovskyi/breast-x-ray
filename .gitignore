@@ -1,0 +1,20 @@
+model-bundle/
+node_modules/
+.venv/
+__pycache__/
+.env
+.pytest_cache/
+.ruff_cache/
+
+# Ваги, пакет моделі й знімки (MIMIC-CXR / CheXpert DUA) — ніколи не в git
+golden/
+*.onnx
+*.pt
+*.pth
+*.ckpt
+*.npy
+*.npz
+*.dcm
+*.jpg
+*.jpeg
+*.png

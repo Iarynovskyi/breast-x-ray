@@ -3,6 +3,7 @@ import { ApiOperation, ApiTags } from '@nestjs/swagger';
 import type { Response } from 'express';
 
 import { AnalysisQueue } from '../analysis/analysis.queue';
+import { Public } from '../auth/roles';
 import { InferenceClient } from '../inference/inference.client';
 import { OrthancClient } from '../orthanc/orthanc.client';
 import { PrismaService } from '../prisma/prisma.service';
@@ -31,9 +32,27 @@ export class HealthController {
     private readonly inference: InferenceClient,
   ) {}
 
+  /** Без входу: лише загальний статус (healthcheck контейнера, моніторинг) — без версій і адрес. */
+  @Public()
   @Get()
-  @ApiOperation({ summary: 'Стан сервісів: БД, Redis (черга), Orthanc, модель. 503 — якщо щось недоступне' })
-  async health(@Res({ passthrough: true }) res: Response): Promise<Record<string, unknown>> {
+  @ApiOperation({ summary: 'Загальний стан (без входу): ok / degraded. 503 — якщо щось недоступне' })
+  async health(@Res({ passthrough: true }) res: Response): Promise<{ status: string }> {
+    const full = await this.collect();
+    res.status(full.status === 'ok' ? HttpStatus.OK : HttpStatus.SERVICE_UNAVAILABLE);
+    return { status: full.status };
+  }
+
+  @Get('details')
+  @ApiOperation({
+    summary: 'Стан сервісів після входу: БД, Redis (черга), Orthanc, модель. 503 — якщо щось недоступне',
+  })
+  async details(@Res({ passthrough: true }) res: Response): Promise<Record<string, unknown>> {
+    const full = await this.collect();
+    res.status(full.status === 'ok' ? HttpStatus.OK : HttpStatus.SERVICE_UNAVAILABLE);
+    return full;
+  }
+
+  private async collect(): Promise<Record<string, unknown> & { status: string }> {
     const [db, redis, orthanc, inference] = await Promise.all([
       check(async () => {
         await this.prisma.$queryRaw`SELECT 1`;
@@ -50,7 +69,6 @@ export class HealthController {
       }),
     ]);
     const ok = db.ok && redis.ok && orthanc.ok && inference.ok;
-    res.status(ok ? HttpStatus.OK : HttpStatus.SERVICE_UNAVAILABLE);
     return { status: ok ? 'ok' : 'degraded', db, redis, orthanc, inference };
   }
 }

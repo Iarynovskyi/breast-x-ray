@@ -3,6 +3,7 @@ import { Transform, Type } from 'class-transformer';
 import { IsBoolean, IsIn, IsInt, IsOptional, IsString, Max, MaxLength, Min } from 'class-validator';
 
 import type { DynamicsRow } from '../dynamics/dynamics';
+import { ReviewStateDto } from '../reviews/review.dto';
 
 export class StudiesQueryDto {
   @ApiPropertyOptional({
@@ -19,7 +20,7 @@ export class StudiesQueryDto {
   @IsIn(['high', 'mid', 'low'])
   risk?: 'high' | 'mid' | 'low';
 
-  @ApiPropertyOptional({ description: 'Сховати переглянуті (рецензії — у фазі 2; зараз нічого не змінює)' })
+  @ApiPropertyOptional({ description: 'Сховати переглянуті (підтверджені лікарем)' })
   @IsOptional()
   @Transform(({ value }) => value === true || value === 'true' || value === '1')
   @IsBoolean()
@@ -56,6 +57,20 @@ export class HeatmapQueryDto {
   class!: number;
 }
 
+export class ReportPdfQueryDto {
+  @ApiPropertyOptional({
+    description: 'id стану 0..13 — додати теплову карту цього стану',
+    minimum: 0,
+    maximum: 13,
+  })
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(0)
+  @Max(13)
+  heatmap?: number;
+}
+
 export class FindingDto {
   @ApiProperty() name_uk!: string;
   @ApiProperty() name_en!: string;
@@ -79,7 +94,8 @@ export class StudyListItemDto {
   @ApiPropertyOptional() studyDate!: Date | null;
   @ApiProperty({ enum: ['dicom', 'manual'] }) source!: string;
   @ApiProperty({ example: 'Апарат' }) sourceLabel!: string;
-  @ApiProperty({ enum: ['received', 'analyzing', 'done', 'unreliable', 'failed'] }) status!: string;
+  @ApiProperty({ enum: ['received', 'analyzing', 'done', 'unreliable', 'failed', 'reviewed'] })
+  status!: string;
   @ApiProperty({ example: 'Готово' }) statusLabel!: string;
   @ApiPropertyOptional({ enum: ['high', 'mid', 'low'] }) risk!: string | null;
   @ApiPropertyOptional({ example: 'Першочергово' }) riskLabel!: string | null;
@@ -89,7 +105,14 @@ export class StudyListItemDto {
   @ApiProperty() warningsCount!: number;
   @ApiProperty({ description: 'попередження якості входу: code, severity (warning / severe), message' })
   warnings!: { code: string; severity: string; message: string }[];
-  @ApiProperty({ description: 'рецензії — у фазі 2; зараз завжди false' }) reviewed!: boolean;
+  @ApiProperty({ description: 'лікар підтвердив висновок (status = reviewed)' }) reviewed!: boolean;
+  @ApiPropertyOptional({ description: 'коли підтверджено' }) reviewedAt!: Date | null;
+  @ApiPropertyOptional({ description: 'логін лікаря, що підтвердив' }) reviewedBy!: string | null;
+  @ApiPropertyOptional({ description: '«В роботі»: логін лікаря і до коли (м’яке блокування)' }) lock!: {
+    login: string;
+    until: Date;
+  } | null;
+  @ApiProperty({ description: 'черга «Ненадійні знімки»' }) unreliable!: boolean;
   @ApiProperty() hasPrevious!: boolean;
   @ApiPropertyOptional({ description: 'ViewPosition проаналізованої серії (PA / AP / …)' })
   viewPosition!: string | null;
@@ -169,6 +192,11 @@ export class AnalysisDto {
 }
 
 export class StudyDetailDto extends StudyListItemDto {
+  @ApiPropertyOptional({
+    type: ReviewStateDto,
+    description: 'рецензія лікаря (оцінки, висновок, «В роботі»)',
+  })
+  review!: ReviewStateDto | null;
   @ApiPropertyOptional({ description: 'текст помилки аналізу' }) error!: string | null;
   @ApiPropertyOptional({ type: AnalysisDto }) analysis!: AnalysisDto | null;
   @ApiPropertyOptional({ description: 'короткий структурований висновок українською (за шаблоном)' })
@@ -181,14 +209,24 @@ export class StudyDetailDto extends StudyListItemDto {
 export class StudiesSummaryDto {
   @ApiProperty({ description: 'основна черга (усе, крім ненадійних)' }) main!: number;
   @ApiProperty({ description: 'черга «Ненадійні знімки»' }) unreliable!: number;
-  @ApiProperty({ description: 'основна черга за ризиком' }) byRisk!: {
+  @ApiPropertyOptional({
+    description: 'основна черга за ризиком (непереглянуті); null — для ролей без «лікаря»',
+  })
+  byRisk!: {
     high: number;
     mid: number;
     low: number;
-  };
+  } | null;
   @ApiProperty({ description: 'нові й ті, що аналізуються' }) pending!: number;
   @ApiProperty({ description: 'помилки аналізу' }) failed!: number;
   @ApiProperty({ description: 'надійшло за останні 24 год (обидві черги)' }) last24h!: number;
+  @ApiProperty({ description: 'підтверджено лікарями за 24 год' }) reviewed24h!: number;
+  @ApiPropertyOptional({
+    description: 'медіана хвилин від надходження до підтвердження: першочергові, підтверджені за 24 год',
+  })
+  medianToReviewHighMin!: number | null;
+  @ApiProperty({ description: 'скільки першочергових досліджень у медіані' })
+  medianToReviewHighCount!: number;
 }
 
 export class OhifUrlDto {

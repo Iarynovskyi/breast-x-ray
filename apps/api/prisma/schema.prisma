@@ -20,6 +20,7 @@ enum StudyStatus {
   done
   unreliable // аналіз є, але знімок ненадійний (не рентгенограма / погана якість) — окрема черга
   failed
+  reviewed // лікар підтвердив висновок (фаза 2); черга — за полем Study.unreliable
 }
 
 enum StudySource {
@@ -60,9 +61,13 @@ model Study {
   status           StudyStatus @default(received)
   /// ViewPosition проаналізованої серії (PA / AP / LL …); null — не вказано в DICOM або ще не проаналізовано.
   viewPosition     String?     @map("view_position")
+  /// Ненадійний знімок (черга «Ненадійні знімки»). Окремо від status, бо після підтвердження status = reviewed.
+  unreliable       Boolean     @default(false)
+  /// Коли лікар підтвердив висновок (копія Review.confirmedAt для списку й медіани).
+  reviewedAt       DateTime?   @map("reviewed_at")
   /// Ризик для сортування (з аналізу); null — ще не проаналізовано або помилка.
   risk             Risk?
-  /// Ключ сортування робочого списку: 0 — нові / в обробці, 1 — high, 2 — mid і помилки, 3 — low.
+  /// Ключ сортування робочого списку: 0 — нові / в обробці, 1 — high, 2 — mid і помилки, 3 — low, 4 — переглянуті.
   sortRank         Int         @default(0) @map("sort_rank")
   previousStudyId  String?     @map("previous_study_id") @db.Uuid
   previousStudy    Study?      @relation("PreviousStudy", fields: [previousStudyId], references: [id], onDelete: SetNull)
@@ -71,8 +76,10 @@ model Study {
   error            String?
   updatedAt        DateTime    @updatedAt @map("updated_at")
   analysis         Analysis?
+  review           Review?
 
   @@index([status, sortRank, receivedAt])
+  @@index([unreliable, sortRank, receivedAt])
   @@index([patientId, studyDate])
   @@map("studies")
 }
@@ -116,4 +123,130 @@ model OrthancCursor {
   updatedAt DateTime @updatedAt @map("updated_at")
 
   @@map("orthanc_cursor")
+}
+
+// ------------------------------------------------------------------ фаза 2: користувачі, журнал дій
+
+enum Role {
+  doctor // лікар: результати моделі, рецензія, підтвердження, PDF
+  technician // лаборант: завантаження (фаза 3) і статуси досліджень, без результатів і висновків
+  admin // користувачі й налаштування; підтверджувати висновки — лише разом з роллю doctor
+}
+
+/// Локальний обліковий запис. Пароль — лише хеш argon2id.
+model User {
+  id                 String    @id @default(uuid()) @db.Uuid
+  reviewsConfirmed   Review[]  @relation("ReviewConfirmedBy")
+  reviewsUpdated     Review[]  @relation("ReviewUpdatedBy")
+  reviewsLocked      Review[]  @relation("ReviewLockedBy")
+  /// Логін у нижньому регістрі: a-z, 0-9, крапка, дефіс, підкреслення.
+  login              String    @unique
+  passwordHash       String    @map("password_hash")
+  roles              Role[]
+  isActive           Boolean   @default(true) @map("is_active")
+  /// Пароль задав або скинув адміністратор — при вході обов'язкова зміна.
+  mustChangePassword Boolean   @default(false) @map("must_change_password")
+  lastLoginAt        DateTime? @map("last_login_at")
+  /// Невдалі спроби поспіль; після 5 — блокування логіна на 15 хв (lockedUntil).
+  failedLogins       Int       @default(0) @map("failed_logins")
+  lockedUntil        DateTime? @map("locked_until")
+  passwordChangedAt  DateTime  @default(now()) @map("password_changed_at")
+  createdAt          DateTime  @default(now()) @map("created_at")
+  updatedAt          DateTime  @updatedAt @map("updated_at")
+
+  @@map("users")
+}
+
+enum AuditAction {
+  login
+  login_failed
+  logout
+  session_expired
+  password_changed
+  user_created
+  user_disabled
+  user_enabled
+  password_reset
+  study_opened
+  study_taken_over
+  review_saved
+  review_confirmed
+  review_unconfirmed
+  pdf_exported
+  ohif_opened
+}
+
+enum AuditObject {
+  study
+  user
+  settings
+}
+
+/// Журнал дій: лише додавання. UPDATE / DELETE / TRUNCATE заборонені тригером у БД (міграція auth_audit).
+/// userId — без зовнішнього ключа: записи журналу не залежать від подальшої долі облікового запису.
+model AuditLog {
+  id         BigInt       @id @default(autoincrement())
+  at         DateTime     @default(now()) @db.Timestamptz(3)
+  userId     String?      @map("user_id") @db.Uuid
+  /// Логін на момент дії (лише існуючого користувача; невідомий логін при невдалому вході не зберігається).
+  login      String?
+  action     AuditAction
+  objectType AuditObject? @map("object_type")
+  objectId   String?      @map("object_id")
+  /// Подробиці без даних пацієнта (номери досліджень, причини, лічильники).
+  details    Json         @default("{}")
+  ip         String?
+
+  @@index([at])
+  @@index([userId, at])
+  @@index([action, at])
+  @@index([objectType, objectId])
+  @@map("audit_log")
+}
+
+// ------------------------------------------------------------------ фаза 2: рецензія лікаря
+
+enum Verdict {
+  agree
+  disagree
+}
+
+/// Рецензія лікаря: одна на дослідження. Створюється, коли лікар уперше відкриває картку.
+model Review {
+  id            String          @id @default(uuid()) @db.Uuid
+  studyId       String          @unique @map("study_id") @db.Uuid
+  study         Study           @relation(fields: [studyId], references: [id], onDelete: Cascade)
+  /// Висновок лікаря; null — ще не редагував (показується український шаблон з результатів моделі).
+  conclusion    String?
+  confirmedById String?         @map("confirmed_by_id") @db.Uuid
+  confirmedBy   User?           @relation("ReviewConfirmedBy", fields: [confirmedById], references: [id])
+  confirmedAt   DateTime?       @map("confirmed_at")
+  /// Останнє збереження чернетки лікарем (не продовження блокування).
+  updatedById   String?         @map("updated_by_id") @db.Uuid
+  updatedBy     User?           @relation("ReviewUpdatedBy", fields: [updatedById], references: [id])
+  updatedAt     DateTime?       @map("updated_at")
+  /// «В роботі»: м'яке блокування на 10 хв, продовжується, поки картка відкрита.
+  lockedById    String?         @map("locked_by_id") @db.Uuid
+  lockedBy      User?           @relation("ReviewLockedBy", fields: [lockedById], references: [id])
+  lockedUntil   DateTime?       @map("locked_until")
+  createdAt     DateTime        @default(now()) @map("created_at")
+  verdicts      ReviewVerdict[]
+
+  @@index([confirmedAt])
+  @@map("reviews")
+}
+
+/// Оцінка лікаря по стану (0..13, як у predictions). Немає рядка — оцінки ще немає.
+model ReviewVerdict {
+  reviewId  String  @map("review_id") @db.Uuid
+  review    Review  @relation(fields: [reviewId], references: [id], onDelete: Cascade)
+  classId   Int     @map("class_id")
+  /// name_en стану на момент оцінки (для статистики згоди, фаза 4).
+  className String  @map("class_name")
+  verdict   Verdict
+  /// Коментар — лише до «не згоден», необов'язковий.
+  comment   String?
+
+  @@id([reviewId, classId])
+  @@map("review_verdicts")
 }

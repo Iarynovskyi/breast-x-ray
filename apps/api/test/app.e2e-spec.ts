@@ -13,6 +13,7 @@ import { configureApp } from '../src/main';
 import { OrthancPoller } from '../src/orthanc/orthanc.poller';
 import { PrismaService } from '../src/prisma/prisma.service';
 import { testEnv } from './env';
+import { ensureUser, loginAs } from './auth-helpers';
 import { FakeInference, FakeOrthanc } from './mocks';
 
 const REDIS_URL = process.env.E2E_REDIS_URL ?? 'redis://localhost:6379/15';
@@ -22,6 +23,9 @@ let orthanc: FakeOrthanc;
 let inference: FakeInference;
 let app: INestApplication;
 const events: StudyEvent[] = [];
+/** Cookie сесії лікаря: робочий список і картка — лише після входу. */
+let doctorCookie = '';
+const GET = (path: string) => request(app.getHttpServer()).get(path).set('Cookie', doctorCookie);
 
 async function startApp(): Promise<INestApplication> {
   const moduleRef = await Test.createTestingModule({ imports: [AppModule] }).compile();
@@ -79,6 +83,8 @@ beforeAll(async () => {
   await prisma().$executeRawUnsafe(
     'TRUNCATE analyses, studies, patients, orthanc_cursor RESTART IDENTITY CASCADE; ALTER SEQUENCE patient_code_seq RESTART WITH 1',
   );
+  await ensureUser(app, 'e2e-flow-doctor', ['doctor']);
+  doctorCookie = (await loginAs(app, 'e2e-flow-doctor')).cookie;
 });
 
 afterAll(async () => {
@@ -100,7 +106,7 @@ describe('потік Orthanc -> аналіз -> робочий список', ()
     await settled();
     expect(events.filter((e) => e.type === 'study.analyzed')).toHaveLength(3);
 
-    const res = await request(app.getHttpServer()).get('/api/studies').expect(200);
+    const res = await GET('/api/studies').expect(200);
     expect(res.body.total).toBe(3);
     const rows = res.body.items as {
       numberLabel: string;
@@ -124,7 +130,7 @@ describe('потік Orthanc -> аналіз -> робочий список', ()
 
   it('картка: висновок UA, текст моделі, попередній знімок і динаміка', async () => {
     const study = await prisma().study.findUniqueOrThrow({ where: { studyInstanceUid: a2 } });
-    const d = (await request(app.getHttpServer()).get(`/api/studies/${study.id}`).expect(200)).body;
+    const d = (await GET(`/api/studies/${study.id}`).expect(200)).body;
     expect(d.previous.numberLabel).toBe('№0001');
     expect(d.summaryUk.split('\n')[0]).toBe('Ймовірні ознаки: плевральний випіт.');
     expect(d.reportEn.text).toBe(
@@ -164,7 +170,7 @@ describe('потік Orthanc -> аналіз -> робочий список', ()
     expect(eff.labelUk).toBe('без змін');
     expect(eff.delta).toBeCloseTo(0.05);
     const first = await prisma().study.findUniqueOrThrow({ where: { studyInstanceUid: a1 } });
-    const d1 = (await request(app.getHttpServer()).get(`/api/studies/${first.id}`).expect(200)).body;
+    const d1 = (await GET(`/api/studies/${first.id}`).expect(200)).body;
     expect(d1.previous).toBeNull();
     expect(d1.dynamics).toBeNull();
     expect(b1).toBeDefined();
@@ -175,7 +181,7 @@ describe('потік Orthanc -> аналіз -> робочий список', ()
     expect(JSON.stringify(patients)).not.toMatch(/PATIENT-[AB]|ANON/);
     expect(patients.map((p) => p.code).sort()).toEqual(['П-0001', 'П-0002']);
     const study = await prisma().study.findUniqueOrThrow({ where: { studyInstanceUid: a2 } });
-    const d = await request(app.getHttpServer()).get(`/api/studies/${study.id}`).expect(200);
+    const d = await GET(`/api/studies/${study.id}`).expect(200);
     expect(d.text).not.toMatch(/PATIENT-[AB]|ANON/);
   });
 
@@ -196,12 +202,12 @@ describe('потік Orthanc -> аналіз -> робочий список', ()
     await poll();
     await settled();
     expect(await prisma().study.count()).toBe(4);
-    const main = (await request(app.getHttpServer()).get('/api/studies').expect(200)).body;
-    const unrel = (await request(app.getHttpServer()).get('/api/studies?queue=unreliable').expect(200)).body;
+    const main = (await GET('/api/studies').expect(200)).body;
+    const unrel = (await GET('/api/studies?queue=unreliable').expect(200)).body;
     expect(main.total).toBe(3);
     expect(unrel.total).toBe(1);
     expect(unrel.items[0].status).toBe('unreliable');
-    const d = (await request(app.getHttpServer()).get(`/api/studies/${unrel.items[0].id}`).expect(200)).body;
+    const d = (await GET(`/api/studies/${unrel.items[0].id}`).expect(200)).body;
     expect(d.summaryUk).toContain(
       'Знімок ненадійний для автоматичного аналізу: Схоже, це не фронтальна проєкція.',
     );
@@ -217,9 +223,9 @@ describe('потік Orthanc -> аналіз -> робочий список', ()
     const failed = await prisma().study.findFirstOrThrow({ where: { status: 'failed' } });
     expect(failed.error).toContain('Сервіс моделі відхилив знімок: Підтримуються лише рентгенограми');
     expect(events.some((e) => e.type === 'study.failed' && e.studyId === failed.id)).toBe(true);
-    const list = (await request(app.getHttpServer()).get('/api/studies').expect(200)).body;
+    const list = (await GET('/api/studies').expect(200)).body;
     const f = list.items.find((s: { id: string }) => s.id === failed.id);
-    expect(f.statusLabel).toBe('Помилка');
+    expect(f.statusLabel).toBe('Помилка аналізу');
   });
 
   it('deferrable, але патологія «ймовірно» -> «Переглянути»', async () => {
@@ -227,7 +233,7 @@ describe('потік Orthanc -> аналіз -> робочий список', ()
     await poll();
     await settled();
     const st = await prisma().study.findUniqueOrThrow({ where: { studyInstanceUid: uid } });
-    const d = (await request(app.getHttpServer()).get(`/api/studies/${st.id}`).expect(200)).body;
+    const d = (await GET(`/api/studies/${st.id}`).expect(200)).body;
     expect(d.triage.decision).toBe('deferrable');
     expect(d.risk).toBe('mid');
     expect(d.riskLabel).toBe('Переглянути');
@@ -236,57 +242,51 @@ describe('потік Orthanc -> аналіз -> робочий список', ()
   it('PNG знімка й маски: кеш і ETag', async () => {
     const study = await prisma().study.findUniqueOrThrow({ where: { studyInstanceUid: a1 } });
     const before = inference.count('/v1/render');
-    const r1 = await request(app.getHttpServer()).get(`/api/studies/${study.id}/image`).expect(200);
+    const r1 = await GET(`/api/studies/${study.id}/image`).expect(200);
     expect(r1.headers['content-type']).toBe('image/png');
     expect(r1.headers['cache-control']).toBe('private, max-age=3600');
-    await request(app.getHttpServer()).get(`/api/studies/${study.id}/image`).expect(200);
+    await GET(`/api/studies/${study.id}/image`).expect(200);
     expect(inference.count('/v1/render')).toBe(before + 1);
-    await request(app.getHttpServer())
-      .get(`/api/studies/${study.id}/image`)
-      .set('If-None-Match', r1.headers.etag)
-      .expect(304);
-    await request(app.getHttpServer())
-      .get(`/api/studies/${study.id}/heatmap?class=9`)
-      .expect(200)
-      .expect('Content-Type', 'image/png');
-    await request(app.getHttpServer()).get(`/api/studies/${study.id}/heatmap?class=20`).expect(400);
+    await GET(`/api/studies/${study.id}/image`).set('If-None-Match', r1.headers.etag).expect(304);
+    await GET(`/api/studies/${study.id}/heatmap?class=9`).expect(200).expect('Content-Type', 'image/png');
+    await GET(`/api/studies/${study.id}/heatmap?class=20`).expect(400);
   });
 
   it('OHIF, пошук, валідація', async () => {
     const study = await prisma().study.findUniqueOrThrow({ where: { studyInstanceUid: a1 } });
-    const o = (await request(app.getHttpServer()).get(`/api/studies/${study.id}/ohif-url`).expect(200)).body;
+    const o = (await GET(`/api/studies/${study.id}/ohif-url`).expect(200)).body;
     expect(o.url).toBe(`http://localhost:8043/ohif/viewer?StudyInstanceUIDs=${a1}`);
 
-    const byNumber = (await request(app.getHttpServer()).get('/api/studies?search=%E2%84%960001').expect(200))
-      .body;
+    const byNumber = (await GET('/api/studies?search=%E2%84%960001').expect(200)).body;
     expect(byNumber.items.map((s: { numberLabel: string }) => s.numberLabel)).toContain('№0001');
-    const byPatient = (
-      await request(app.getHttpServer()).get(`/api/studies?search=${encodeURIComponent('П-0001')}`)
-    ).body;
+    const byPatient = (await GET(`/api/studies?search=${encodeURIComponent('П-0001')}`)).body;
     expect(byPatient.items.every((s: { patientCode: string }) => s.patientCode === 'П-0001')).toBe(true);
     expect(byPatient.total).toBe(2);
-    const high = (await request(app.getHttpServer()).get('/api/studies?risk=high').expect(200)).body;
+    const high = (await GET('/api/studies?risk=high').expect(200)).body;
     expect(high.items.every((s: { risk: string }) => s.risk === 'high')).toBe(true);
 
-    const sum = (await request(app.getHttpServer()).get('/api/studies/summary').expect(200)).body;
-    const main = (await request(app.getHttpServer()).get('/api/studies').expect(200)).body;
-    const unrel = (await request(app.getHttpServer()).get('/api/studies?queue=unreliable').expect(200)).body;
+    const sum = (await GET('/api/studies/summary').expect(200)).body;
+    const main = (await GET('/api/studies').expect(200)).body;
+    const unrel = (await GET('/api/studies?queue=unreliable').expect(200)).body;
     expect(sum.main).toBe(main.total);
     expect(sum.unreliable).toBe(unrel.total);
     expect(sum.byRisk.high).toBe(high.total);
     expect(sum.failed).toBe(1);
     expect(sum.last24h).toBe(main.total + unrel.total);
 
-    await request(app.getHttpServer()).get('/api/studies?risk=extreme').expect(400);
-    await request(app.getHttpServer()).get('/api/studies/not-a-uuid').expect(400);
-    await request(app.getHttpServer()).get('/api/studies/00000000-0000-4000-8000-000000000000').expect(404);
+    await GET('/api/studies?risk=extreme').expect(400);
+    await GET('/api/studies/not-a-uuid').expect(400);
+    await GET('/api/studies/00000000-0000-4000-8000-000000000000').expect(404);
   });
 
   it('SSE: подія study.received приходить у потік /api/events', async () => {
     const server = app.getHttpServer();
     const { port } = server.address();
     const ctrl = new AbortController();
-    const res = await fetch(`http://127.0.0.1:${port}/api/events`, { signal: ctrl.signal });
+    const res = await fetch(`http://127.0.0.1:${port}/api/events`, {
+      signal: ctrl.signal,
+      headers: { Cookie: doctorCookie },
+    });
     expect(res.headers.get('content-type')).toContain('text/event-stream');
     const reader = res.body!.getReader();
     orthanc.addStudy({ patientId: 'PATIENT-F', scenario: 'low' });
@@ -306,14 +306,18 @@ describe('потік Orthanc -> аналіз -> робочий список', ()
   });
 
   it('health: ok, а без моделі — 503 degraded', async () => {
-    const ok = (await request(app.getHttpServer()).get('/api/health').expect(200)).body;
+    expect((await request(app.getHttpServer()).get('/api/health').expect(200)).body).toEqual({
+      status: 'ok',
+    });
+    const ok = (await GET('/api/health/details').expect(200)).body;
     expect(ok.status).toBe('ok');
     expect(ok.inference.modelVersion).toBe('run_test · 01234567');
     inference.down = true;
     // кеш modelInfo 60 с: health бере його, тож перевіряємо через новий застосунок
     await app.close();
     app = await startApp();
-    const bad = (await request(app.getHttpServer()).get('/api/health').expect(503)).body;
+    await request(app.getHttpServer()).get('/api/health').expect(503);
+    const bad = (await GET('/api/health/details').expect(503)).body;
     expect(bad.status).toBe('degraded');
     expect(bad.inference.ok).toBe(false);
     expect(bad.db.ok && bad.redis.ok && bad.orthanc.ok).toBe(true);

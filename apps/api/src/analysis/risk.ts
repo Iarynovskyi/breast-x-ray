@@ -2,7 +2,7 @@ import type { Prediction, Triage } from '../common/types';
 import { levelOf } from '../common/types';
 
 export type Risk = 'high' | 'mid' | 'low';
-export type StudyStatus = 'received' | 'analyzing' | 'done' | 'unreliable' | 'failed';
+export type StudyStatus = 'received' | 'analyzing' | 'done' | 'unreliable' | 'failed' | 'reviewed';
 
 /**
  * Стани, що не є патологією: «Без патологій» і «Медичні пристрої» (трубки, катетери, дренажі — у реанімації
@@ -33,9 +33,11 @@ export function riskOf(triage: Pick<Triage, 'decision'> | null | undefined, pred
 
 /**
  * Ключ сортування робочого списку (менше — вище): нові й ті, що аналізуються, — нагорі (за секунди отримають
- * ризик), далі high, mid разом з помилками аналізу (їх треба переглянути вручну), low.
+ * ризик), далі high, mid разом з помилками аналізу (їх треба переглянути вручну), low, і в самому кінці — переглянуті
+ * (лишаються в списку, але не заважають черзі).
  */
 export function sortRank(status: StudyStatus, risk: Risk | null): number {
+  if (status === 'reviewed') return 4;
   if (status === 'received' || status === 'analyzing') return 0;
   if (status === 'failed' || risk === null) return 2;
   return { high: 1, mid: 2, low: 3 }[risk];

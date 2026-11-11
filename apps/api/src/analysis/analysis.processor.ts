@@ -30,7 +30,7 @@ export class AnalysisProcessor extends WorkerHost {
 
   async process(job: Job<AnalysisJob>): Promise<void> {
     const study = await this.prisma.study.findUnique({ where: { id: job.data.studyId } });
-    if (!study || study.status === 'done' || study.status === 'unreliable') return;
+    if (!study || ['done', 'unreliable', 'reviewed'].includes(study.status)) return;
     await this.prisma.study.update({ where: { id: study.id }, data: { status: 'analyzing', error: null } });
     const t0 = performance.now();
     const target = await this.orthanc.firstXrayInstance(study.orthancId);
@@ -79,7 +79,14 @@ export class AnalysisProcessor extends WorkerHost {
       }),
       this.prisma.study.update({
         where: { id: study.id },
-        data: { status, risk, viewPosition, sortRank: sortRank(status, risk), error: null },
+        data: {
+          status,
+          risk,
+          viewPosition,
+          unreliable: res.unreliable,
+          sortRank: sortRank(status, risk),
+          error: null,
+        },
       }),
     ]);
     this.log.log(`${studyLabel(study.number)}: ${status}, ризик ${risk}, ${processingMs} мс`);

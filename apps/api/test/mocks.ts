@@ -1,11 +1,18 @@
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
 
-/** Мінімальний PNG 1×1 (валідний файл; вміст для тестів не важливий). */
-export const PNG_1X1 = Buffer.from(
-  '89504e470d0a1a0a0000000d49484452000000010000000108000000003a7e9b550000000a4944415408d763f80f00000101000518d84e0000000049454e44ae426082',
-  'hex',
-);
+import { PNG } from 'pngjs';
+
+/** Справжній PNG 16×16 з градієнтом (PDF зменшує й накладає його через pngjs). */
+function gradientPng(size = 16): Buffer {
+  const png = new PNG({ width: size, height: size });
+  for (let i = 0; i < size * size; i++) {
+    const v = Math.round(((i % size) / (size - 1)) * 255);
+    png.data.set([v, v, v, 255], i * 4);
+  }
+  return PNG.sync.write(png);
+}
+export const PNG_1X1 = gradientPng();
 
 function listen(handler: (req: IncomingMessage, res: ServerResponse, body: Buffer) => void): Promise<Server> {
   const server = createServer((req, res) => {

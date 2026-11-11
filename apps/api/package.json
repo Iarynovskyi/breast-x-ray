@@ -2,7 +2,7 @@
   "name": "@mediscan/api",
   "version": "0.1.0",
   "private": true,
-  "description": "MediScan API (NestJS): прийом досліджень з Orthanc, черга аналізу, результати, SSE",
+  "description": "MediScan API (NestJS): прийом досліджень з Orthanc, черга аналізу, вхід і ролі, рецензія, PDF, журнал дій, SSE",
   "scripts": {
     "build": "nest build",
     "start": "node dist/main.js",
@@ -14,7 +14,13 @@
     "postinstall": "prisma generate",
     "lint": "eslint . && tsc --noEmit -p tsconfig.json",
     "test": "node --experimental-vm-modules node_modules/jest/bin/jest.js",
-    "test:e2e": "node --experimental-vm-modules node_modules/jest/bin/jest.js --config test/jest-e2e.config.js --runInBand"
+    "test:e2e": "node --experimental-vm-modules node_modules/jest/bin/jest.js --config test/jest-e2e.config.js --runInBand",
+    "users": "node dist/cli/users.js",
+    "user:create": "node dist/cli/users.js create",
+    "user:reset-password": "node dist/cli/users.js reset-password",
+    "user:disable": "node dist/cli/users.js disable",
+    "user:enable": "node dist/cli/users.js enable",
+    "user:list": "node dist/cli/users.js list"
   },
   "dependencies": {
     "@nestjs/bullmq": "12.0.1",
@@ -22,15 +28,20 @@
     "@nestjs/core": "12.4.2",
     "@nestjs/platform-express": "12.4.2",
     "@nestjs/swagger": "12.1.1",
+    "@node-rs/argon2": "2.2.2",
     "@prisma/adapter-pg": "7.10.1",
     "@prisma/client": "7.10.1",
     "bullmq": "6.7.4",
     "class-transformer": "0.5.1",
     "class-validator": "0.15.1",
+    "inter-ui": "4.1.1",
     "ioredis": "6.0.0",
+    "pdfmake": "0.3.14",
+    "pngjs": "^7.0.0",
     "prisma": "7.10.1",
     "reflect-metadata": "0.2.2",
     "rxjs": "7.8.2",
+    "wawoff2": "^2.0.1",
     "zod": "4.6.7"
   },
   "devDependencies": {
@@ -40,6 +51,7 @@
     "@types/express": "5.0.6",
     "@types/jest": "30.0.0",
     "@types/node": "26.6.6",
+    "@types/pngjs": "^6.0.5",
     "@types/supertest": "7.2.1",
     "eslint": "10.14.0",
     "eslint-config-prettier": "10.1.8",
@@ -47,7 +59,8 @@
     "supertest": "7.3.2",
     "ts-jest": "29.4.15",
     "typescript": "6.0.3",
-    "typescript-eslint": "8.72.2"
+    "typescript-eslint": "8.72.2",
+    "unpdf": "2.1.0"
   },
   "jest": {
     "rootDir": "src",

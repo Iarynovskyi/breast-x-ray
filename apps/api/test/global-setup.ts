@@ -6,15 +6,16 @@ import { PrismaPg } from '@prisma/adapter-pg';
 import { PrismaClient } from '../src/generated/prisma/client';
 import { testEnv } from './env';
 
-/** Створює БД mediscan_test (якщо немає) і застосовує міграції. */
+/**
+ * Щоразу створює БД mediscan_test заново і застосовує міграції: журнал дій (audit_log) не можна очистити навіть у
+ * тестах — тригер забороняє DELETE / TRUNCATE.
+ */
 export default async function globalSetup(): Promise<void> {
   const { adminUrl, testUrl } = testEnv();
   const admin = new PrismaClient({ adapter: new PrismaPg({ connectionString: adminUrl }) });
   try {
-    const rows = await admin.$queryRaw<
-      { n: number }[]
-    >`SELECT 1 AS n FROM pg_database WHERE datname = 'mediscan_test'`;
-    if (!rows.length) await admin.$executeRawUnsafe('CREATE DATABASE mediscan_test');
+    await admin.$executeRawUnsafe('DROP DATABASE IF EXISTS mediscan_test WITH (FORCE)');
+    await admin.$executeRawUnsafe('CREATE DATABASE mediscan_test');
   } finally {
     await admin.$disconnect();
   }

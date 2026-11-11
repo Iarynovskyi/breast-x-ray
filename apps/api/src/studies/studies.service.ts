@@ -1,13 +1,14 @@
 import { Inject, Injectable, NotFoundException, UnprocessableEntityException } from '@nestjs/common';
 
 import { RISK_LABEL_UK } from '../analysis/risk';
+import { type AuditActor, AuditService } from '../audit/audit.service';
 import { studyLabel } from '../common/format';
 import type { InputWarning, Prediction } from '../common/types';
 import { levelOf } from '../common/types';
 import { APP_CONFIG, type AppConfig } from '../config/config';
 import { compareAnalyses } from '../dynamics/dynamics';
 import { contradictingSentences, sentences } from '../report/contradictions';
-import type { Analysis, Patient, Prisma, Study } from '../generated/prisma/client';
+import type { Analysis, Patient, Prisma, Review, Study, User } from '../generated/prisma/client';
 import { InferenceClient } from '../inference/inference.client';
 import { OrthancClient } from '../orthanc/orthanc.client';
 import { PrismaService } from '../prisma/prisma.service';
@@ -23,17 +24,37 @@ import type {
 } from './dto';
 import { type CachedImage, ImageCache } from './image-cache';
 
+/** Статуси як у макеті Main.dc.html; «В роботі · логін» — поверх статусу, поки лікар має картку відкритою. */
 export const STATUS_LABEL_UK: Record<string, string> = {
-  received: 'Новий',
+  received: 'В обробці',
   analyzing: 'В обробці',
-  done: 'Готово',
-  unreliable: 'Ненадійний знімок',
-  failed: 'Помилка',
+  done: 'Новий',
+  unreliable: 'Потрібен повторний знімок',
+  failed: 'Помилка аналізу',
+  reviewed: 'Переглянуто',
 };
 const SOURCE_LABEL_UK: Record<string, string> = { dicom: 'Апарат', manual: 'Вручну' };
 const NOT_FINDINGS = new Set(['No Finding', 'Support Devices']);
 
-type StudyRow = Study & { patient: Patient; analysis: Analysis | null };
+type StudyRow = Study & {
+  patient: Patient;
+  analysis: Analysis | null;
+  review: (Review & { lockedBy: User | null; confirmedBy: User | null }) | null;
+};
+
+const ROW_INCLUDE = {
+  patient: true,
+  analysis: true,
+  review: { include: { lockedBy: true, confirmedBy: true } },
+} as const;
+
+/** Медіана хвилин від надходження до підтвердження (першочергові, підтверджені за 24 год). */
+export function median(values: number[]): number | null {
+  if (!values.length) return null;
+  const v = [...values].sort((a, b) => a - b);
+  const m = Math.floor(v.length / 2);
+  return v.length % 2 ? v[m] : (v[m - 1] + v[m]) / 2;
+}
 
 /** Номер з пошукового рядка: «431», «№0431», «П-0187», «п0187» -> {study?, patient?}. */
 export function parseSearch(text: string): { studyNumber?: number; patientCode?: string } | null {
@@ -54,15 +75,17 @@ export class StudiesService {
     private readonly prisma: PrismaService,
     private readonly orthanc: OrthancClient,
     private readonly inference: InferenceClient,
+    private readonly audit: AuditService,
   ) {
     this.cache = new ImageCache(config.IMAGE_CACHE_MB * 1024 * 1024);
   }
 
   // ------------------------------------------------------------------ робочий список
-  async list(q: StudiesQueryDto): Promise<StudyListDto> {
-    const where: Prisma.StudyWhereInput =
-      q.queue === 'unreliable' ? { status: 'unreliable' } : { status: { not: 'unreliable' } };
-    if (q.risk) where.risk = q.risk;
+  /** withResults=false — для ролей без «лікаря»: лише статуси, без ризику, знахідок і попереджень моделі. */
+  async list(q: StudiesQueryDto, withResults = true): Promise<StudyListDto> {
+    const where: Prisma.StudyWhereInput = { unreliable: q.queue === 'unreliable' };
+    if (q.hideReviewed) where.status = { not: 'reviewed' };
+    if (q.risk && withResults) where.risk = q.risk;
     if (q.search) {
       const s = parseSearch(q.search);
       if (!s) return { items: [], total: 0, page: q.page, pageSize: q.pageSize };
@@ -71,32 +94,62 @@ export class StudiesService {
       if (s.patientCode) or.push({ patient: { code: s.patientCode } });
       where.OR = or;
     }
-    // hideReviewed: рецензій у фазі 1 немає — фільтр приймається, але нічого не відсіює
-    const [total, rows] = await this.prisma.$transaction([
+    // не в транзакції: вкладені include Prisma в транзакції запускає паралельно на одному з'єднанні (pg це забороняє)
+    const [total, rows] = await Promise.all([
       this.prisma.study.count({ where }),
       this.prisma.study.findMany({
         where,
-        include: { patient: true, analysis: true },
-        orderBy: [{ sortRank: 'asc' }, { receivedAt: 'desc' }, { number: 'desc' }],
+        include: ROW_INCLUDE,
+        // порядок за ризиком — теж результат моделі: без ролі лікаря — лише за часом
+        orderBy: withResults
+          ? [{ sortRank: 'asc' }, { receivedAt: 'desc' }, { number: 'desc' }]
+          : [{ receivedAt: 'desc' }, { number: 'desc' }],
         skip: (q.page - 1) * q.pageSize,
         take: q.pageSize,
       }),
     ]);
-    return { items: rows.map((r) => this.listItem(r)), total, page: q.page, pageSize: q.pageSize };
+    return {
+      items: rows.map((r) => (withResults ? this.listItem(r) : this.statusOnly(this.listItem(r)))),
+      total,
+      page: q.page,
+      pageSize: q.pageSize,
+    };
   }
 
-  async summary(): Promise<StudiesSummaryDto> {
+  private statusOnly(item: StudyListItemDto): StudyListItemDto {
+    return {
+      ...item,
+      risk: null,
+      riskLabel: null,
+      triage: null,
+      findings: [],
+      warnings: [],
+      warningsCount: 0,
+    };
+  }
+
+  async summary(withResults = true): Promise<StudiesSummaryDto> {
     const since = new Date(Date.now() - 24 * 3600 * 1000);
-    const [byStatus, byRisk, last24h] = await this.prisma.$transaction([
-      this.prisma.study.groupBy({ by: ['status'], _count: { _all: true }, orderBy: { status: 'asc' } }),
-      this.prisma.study.groupBy({
-        by: ['risk'],
-        where: { status: { not: 'unreliable' } },
-        _count: { _all: true },
-        orderBy: { risk: 'asc' },
-      }),
-      this.prisma.study.count({ where: { receivedAt: { gte: since } } }),
-    ]);
+    const [byStatus, byRisk, last24h, unreliable, reviewedHigh, reviewed24h] = await this.prisma.$transaction(
+      [
+        this.prisma.study.groupBy({ by: ['status'], _count: { _all: true }, orderBy: { status: 'asc' } }),
+        // лічильники ризику — лише непереглянуті в основній черзі
+        this.prisma.study.groupBy({
+          by: ['risk'],
+          where: { unreliable: false, status: { not: 'reviewed' } },
+          _count: { _all: true },
+          orderBy: { risk: 'asc' },
+        }),
+        this.prisma.study.count({ where: { receivedAt: { gte: since } } }),
+        this.prisma.study.count({ where: { unreliable: true } }),
+        this.prisma.study.findMany({
+          where: { risk: 'high', status: 'reviewed', reviewedAt: { gte: since } },
+          select: { receivedAt: true, reviewedAt: true },
+        }),
+        this.prisma.study.count({ where: { status: 'reviewed', reviewedAt: { gte: since } } }),
+      ],
+    );
+    const minutes = reviewedHigh.map((r) => (r.reviewedAt!.getTime() - r.receivedAt.getTime()) / 60_000);
     const st = (s: string) => {
       const row = byStatus.find((r) => r.status === s);
       return typeof row?._count === 'object' ? (row._count._all ?? 0) : 0;
@@ -106,17 +159,26 @@ export class StudiesService {
       return typeof row?._count === 'object' ? (row._count._all ?? 0) : 0;
     };
     const all = byStatus.reduce((n, r) => n + (typeof r._count === 'object' ? (r._count._all ?? 0) : 0), 0);
+    const med = median(minutes);
     return {
-      main: all - st('unreliable'),
-      unreliable: st('unreliable'),
-      byRisk: { high: rk('high'), mid: rk('mid'), low: rk('low') },
+      main: all - unreliable,
+      unreliable,
+      byRisk: withResults ? { high: rk('high'), mid: rk('mid'), low: rk('low') } : null,
       pending: st('received') + st('analyzing'),
       failed: st('failed'),
       last24h,
+      reviewed24h,
+      medianToReviewHighMin: withResults && med !== null ? Math.round(med * 10) / 10 : null,
+      medianToReviewHighCount: withResults ? minutes.length : 0,
     };
   }
 
   private listItem(r: StudyRow): StudyListItemDto {
+    const rv = r.review;
+    const lock =
+      rv?.lockedById && rv.lockedUntil && rv.lockedUntil.getTime() > Date.now() && !rv.confirmedAt
+        ? { login: rv.lockedBy?.login ?? '—', until: rv.lockedUntil }
+        : null;
     const preds = (r.analysis?.predictions ?? []) as unknown as Prediction[];
     const findings: FindingDto[] = preds
       .filter((p) => !NOT_FINDINGS.has(p.name_en) && levelOf(p) !== 'unlikely')
@@ -142,14 +204,18 @@ export class StudiesService {
       source: r.source,
       sourceLabel: SOURCE_LABEL_UK[r.source] ?? r.source,
       status: r.status,
-      statusLabel: STATUS_LABEL_UK[r.status] ?? r.status,
+      statusLabel: lock ? `В роботі · ${lock.login}` : (STATUS_LABEL_UK[r.status] ?? r.status),
       risk: r.risk,
       riskLabel: r.risk ? RISK_LABEL_UK[r.risk] : null,
       triage: this.triage(r.analysis),
       findings,
       warningsCount: ((r.analysis?.inputWarnings ?? []) as unknown as InputWarning[]).length,
       warnings: (r.analysis?.inputWarnings ?? []) as unknown as InputWarning[],
-      reviewed: false,
+      reviewed: r.status === 'reviewed',
+      reviewedAt: r.reviewedAt,
+      reviewedBy: r.status === 'reviewed' ? (rv?.confirmedBy?.login ?? null) : null,
+      lock,
+      unreliable: r.unreliable,
       hasPrevious: r.previousStudyId !== null,
       viewPosition: r.viewPosition,
     };
@@ -167,10 +233,7 @@ export class StudiesService {
 
   // ------------------------------------------------------------------ картка
   private async row(id: string): Promise<StudyRow> {
-    const r = await this.prisma.study.findUnique({
-      where: { id },
-      include: { patient: true, analysis: true },
-    });
+    const r = await this.prisma.study.findUnique({ where: { id }, include: ROW_INCLUDE });
     if (!r) throw new NotFoundException('Дослідження не знайдено');
     return r;
   }
@@ -195,6 +258,7 @@ export class StudiesService {
     }
     return {
       ...this.listItem(r),
+      review: null,
       error: r.error,
       analysis: a
         ? {
@@ -244,10 +308,18 @@ export class StudiesService {
     };
   }
 
-  async ohifUrl(id: string): Promise<{ url: string }> {
+  async ohifUrl(id: string, by: AuditActor, ip: string | null): Promise<{ url: string }> {
     const r = await this.row(id);
     const url = new URL(this.config.OHIF_PUBLIC_URL);
     url.searchParams.set('StudyInstanceUIDs', r.studyInstanceUid);
+    await this.audit.record({
+      action: 'ohif_opened',
+      user: by,
+      objectType: 'study',
+      objectId: r.id,
+      details: { number: r.number },
+      ip,
+    });
     return { url: url.toString() };
   }
 

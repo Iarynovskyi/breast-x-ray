@@ -5,10 +5,12 @@ import { databaseUrl, loadEnvFiles } from './env-files';
 
 export const APP_CONFIG = Symbol('APP_CONFIG');
 
-const bool = z
-  .enum(['true', 'false', '1', '0'])
-  .transform((v) => v === 'true' || v === '1')
-  .default(true);
+const flag = (def: boolean) =>
+  z
+    .enum(['true', 'false', '1', '0'])
+    .transform((v) => v === 'true' || v === '1')
+    .default(def);
+const bool = flag(true);
 
 export const envSchema = z.object({
   NODE_ENV: z.enum(['development', 'production', 'test']).default('development'),
@@ -42,6 +44,29 @@ export const envSchema = z.object({
   ANALYSIS_BACKOFF_MS: z.coerce.number().int().min(0).default(5000),
   /** Кеш PNG знімків і масок у пам'яті (МБ). На диск не пишеться: знімки живуть лише в Orthanc. */
   IMAGE_CACHE_MB: z.coerce.number().int().min(0).default(256),
+
+  // ---------------------------------------------------------------- фаза 2: вхід, сесії, PDF
+  /** Адреса веб-застосунку, яку бачить браузер (https://сервер:порт). Для посилань і перевірки Origin. */
+  PUBLIC_URL: z.url().default('http://localhost:8080'),
+  /** Тайм-аут неактивності сесії, хв (дробові значення — для тестів). */
+  SESSION_IDLE_MIN: z.coerce.number().positive().default(30),
+  /** Абсолютна тривалість сесії, год. */
+  SESSION_ABSOLUTE_HOURS: z.coerce.number().positive().default(12),
+  /** За скільки секунд до завершення сесії UI показує попередження. */
+  SESSION_WARN_SEC: z.coerce.number().int().positive().default(120),
+  /** Як часто шукати й закривати прострочені сесії (мс) — для запису session_expired у журнал. */
+  SESSION_SWEEP_MS: z.coerce.number().int().min(1000).default(30_000),
+  /** Cookie Secure: auto — за протоколом запиту (X-Forwarded-Proto від nginx), true / false — примусово. */
+  COOKIE_SECURE: z.enum(['auto', 'true', 'false']).default('auto'),
+  /** Невдалих спроб входу поспіль до блокування логіна і тривалість блокування, хв. */
+  LOGIN_MAX_ATTEMPTS: z.coerce.number().int().min(1).default(5),
+  LOGIN_LOCK_MIN: z.coerce.number().positive().default(15),
+  /** Express «trust proxy»: від яких адрес приймати X-Forwarded-For / -Proto (nginx у мережі compose). */
+  TRUST_PROXY: z.string().default('loopback, linklocal, uniquelocal'),
+  /** Назва закладу / відділення в шапці PDF. */
+  FACILITY_NAME: z.string().min(1).default('Медичний заклад'),
+  /** true — у PDF ім'я та PatientID пацієнта (читаються з Orthanc у момент генерації, ніде не зберігаються). */
+  PDF_PATIENT_DETAILS: flag(false),
 });
 
 export type AppConfig = z.infer<typeof envSchema>;

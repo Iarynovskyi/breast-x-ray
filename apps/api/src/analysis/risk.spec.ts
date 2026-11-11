@@ -54,5 +54,6 @@ describe('sortRank', () => {
     expect(sortRank('failed', null)).toBe(2);
     expect(sortRank('unreliable', 'mid')).toBe(2);
     expect(sortRank('done', 'low')).toBe(3);
+    expect(sortRank('reviewed', 'high')).toBe(4); // переглянуті — в кінці списку
   });
 });

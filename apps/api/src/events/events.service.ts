@@ -1,7 +1,8 @@
 import { Injectable, type MessageEvent } from '@nestjs/common';
 import { interval, map, merge, type Observable, Subject } from 'rxjs';
 
-export type StudyEventType = 'study.received' | 'study.analyzed' | 'study.failed';
+/** study.updated — рецензія: «В роботі», збережено, підтверджено / скасовано. */
+export type StudyEventType = 'study.received' | 'study.analyzed' | 'study.failed' | 'study.updated';
 
 export interface StudyEvent {
   type: StudyEventType;
@@ -26,8 +27,11 @@ export class EventsService {
     return this.subject.asObservable();
   }
 
-  stream(): Observable<MessageEvent> {
-    const events = this.subject.pipe(map((e): MessageEvent => ({ type: e.type, data: e })));
+  /** withResults=false (лаборант, адміністратор без ролі лікаря) — без ризику: лише статуси. */
+  stream(withResults = true): Observable<MessageEvent> {
+    const events = this.subject.pipe(
+      map((e): MessageEvent => ({ type: e.type, data: withResults ? e : { ...e, risk: null } })),
+    );
     const ping = interval(EventsService.heartbeatMs).pipe(
       map((): MessageEvent => ({ type: 'ping', data: {} })),
     );

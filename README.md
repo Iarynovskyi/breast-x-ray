@@ -1,12 +1,15 @@
 # MediScan — ШІ-асистент для рентгенограм грудної клітки
 
 Локальна (on-premise) система для лікарні: знімки з апарата (DICOM) автоматично аналізуються моделлю.
-Лікар бачить робочий список, відсортований за ризиком, і картку дослідження з тепловою картою та висновком.
+Лікар входить у систему, бачить робочий список, відсортований за ризиком, і картку дослідження з тепловою картою.
+По кожному стану він ставить «згоден / не згоден», редагує й підтверджує висновок, експортує PDF. Усі дії
+записуються в журнал.
 
 **Не є медичним виробом. Рішення приймає лікар.**
 
 Специфікація — [docs/product/2026-11-11_product_spec.md](docs/product/2026-11-11_product_spec.md),
-поточна фаза — [docs/tasks/2026-11-11_phase1_task.md](docs/tasks/2026-11-11_phase1_task.md).
+поточна фаза — [docs/tasks/2026-11-12_phase2_task.md](docs/tasks/2026-11-12_phase2_task.md)
+(звіт — [docs/reports/2026-11-12_phase2.md](docs/reports/2026-11-12_phase2.md)).
 
 ```
 Апарат / PACS / симулятор ──DICOM C-STORE :4242──▶ Orthanc ──/changes──▶ api (NestJS) ──черга──▶ inference (модель)
@@ -16,11 +19,13 @@
 
 | Тека | Що це |
 |---|---|
-| `apps/api/` | NestJS: прийом досліджень з Orthanc, черга аналізу, БД, REST + SSE ([README](apps/api/README.md)) |
-| `apps/web/` | React + Vite + Mantine: робочий список і картка дослідження ([README](apps/web/README.md)) |
+| `apps/api/` | NestJS: прийом з Orthanc, черга аналізу, вхід і ролі, рецензія, PDF, журнал дій, REST + SSE ([README](apps/api/README.md)) |
+| `apps/web/` | React + Vite + Mantine: вхід, робочий список, картка з рецензією ([README](apps/web/README.md)) |
+| `e2e/` | браузерні e2e (Playwright) на запущеному compose ([README](e2e/README.md)) |
 | `services/inference/` | Python-сервіс моделі: JPEG / PNG / DICOM -> 14 станів, triage, Grad-CAM ([README](services/inference/README.md)) |
 | `tools/simulator/` | симулятор рентгенівського апарата: PNG / JPEG -> DICOM -> C-STORE ([README](tools/simulator/README.md)) |
-| `infra/orthanc/` | конфіг Orthanc і проксі OHIF ([README](infra/orthanc/README.md)) |
+| `infra/orthanc/` | конфіг Orthanc і проксі OHIF з перевіркою входу ([README](infra/orthanc/README.md)) |
+| `infra/tls/` | сертифікат HTTPS — **не в git**; як створити й довірити ([README](infra/tls/README.md)) |
 | `model-bundle/` | пакет моделі (ваги) — **не в git**, кладеться вручну |
 
 ## Вимоги
@@ -64,6 +69,9 @@ Copy-Item .env.example .env      # Linux / macOS: cp .env.example .env
   знімків з патологією (на валідації). `0.95` — більше знімків «можна відкласти», але й більше пропусків.
 - `HOSPITAL_TZ=Europe/Kyiv` — часовий пояс лікарні. Апарати записують дату й час дослідження місцевим часом без поясу,
   тож API тлумачить їх саме в цьому поясі.
+- `SESSION_IDLE_MIN=30`, `SESSION_ABSOLUTE_HOURS=12`, `SESSION_WARN_SEC=120` — сесії (див. «Вхід і безпека»).
+- `FACILITY_NAME` — назва закладу / відділення в шапці PDF; `PDF_PATIENT_DETAILS=false` — див. «PDF».
+- `WEB_BIND`, `VIEWER_BIND`, `PUBLIC_URL`, `OHIF_PUBLIC_URL` — доступ з мережі (лише з HTTPS, [infra/tls/README.md](infra/tls/README.md)).
 
 ## 3. Запуск
 
@@ -76,14 +84,32 @@ docker compose ps               # усі сервіси Up / healthy (inference 
 
 | Адреса | Що там |
 |---|---|
-| **http://localhost:8080** | **робочий список лікаря** (web) |
-| http://localhost:3000/api/docs | Swagger API |
-| http://localhost:3000/api/health | стан БД, Redis, Orthanc і моделі |
-| http://localhost:8043/ohif/ | OHIF (лише з цієї машини) |
+| **http://localhost:8080** | **MediScan** (web): вхід, робочий список, картка |
+| http://localhost:3000/api/docs | Swagger API (опис; самі запити — лише після входу) |
+| http://localhost:8080/api/health | загальний стан `ok` / `degraded` (без входу); деталі — `/api/health/details` після входу |
+| http://localhost:8043/ohif/ | OHIF — лише лікарю, що увійшов |
 | `<IP машини>:4242`, AE Title `MEDISCAN` | DICOM-вузол для апаратів / PACS |
 
 Міграції БД застосовуються автоматично на старті `api`. Дані зберігаються в томах Docker: `orthanc-data` (знімки),
 `postgres-data`, `redis-data`. Скинути все: `docker compose down -v`.
+
+### Перший адміністратор і користувачі
+
+Паролів за замовчуванням немає: першого адміністратора створює CLI.
+
+```powershell
+docker compose exec api node dist/cli/users.js create --login admin --role admin --role doctor
+# пароль вводиться двічі без відлуння; з --generate — генерується й друкується один раз (зміна при першому вході)
+docker compose exec api node dist/cli/users.js create --login radiolog1 --role doctor --generate
+docker compose exec api node dist/cli/users.js create --login lab1 --role technician --generate
+docker compose exec api node dist/cli/users.js reset-password --login radiolog1   # тимчасовий пароль, зміна при вході
+docker compose exec api node dist/cli/users.js disable --login radiolog1          # вхід неможливий, сесії закрито
+docker compose exec api node dist/cli/users.js list
+```
+
+Те саме локально (режим розробки, після `pnpm --filter @mediscan/api build`):
+`pnpm --filter @mediscan/api user:create --login admin --role admin`. Адміністратор може керувати користувачами й
+через API (`/api/users`, Swagger). Сторінка адміністрування з'явиться у фазі 4.
 
 ### Режим розробки
 
@@ -130,11 +156,53 @@ rule) рентгенограм грудної клітки (CR / DX) на цей
 
 ## 6. OHIF
 
-Кнопка «Відкрити в OHIF» у картці (`GET /api/studies/:id/ohif-url`) веде на `http://localhost:8043/ohif/viewer?...`.
-Цей порт відкритий лише на `127.0.0.1`. Проксі сам додає пароль Orthanc і пропускає лише читання. Чому так і як
-відкрити OHIF для інших машин у фазі 2 — [infra/orthanc/README.md](infra/orthanc/README.md).
+Кнопка «Відкрити в OHIF» у картці (`GET /api/studies/:id/ohif-url`, відкриття — у журнал дій) веде на
+`OHIF_PUBLIC_URL`. Проксі `viewer` перевіряє сесію лікаря (`auth_request` до `/api/auth/check?role=doctor`), сам
+додає пароль Orthanc і пропускає лише читання. Без входу — переадресація на сторінку входу, без ролі лікаря — 403.
+Деталі — [infra/orthanc/README.md](infra/orthanc/README.md).
 
-## 7. Тести
+## 7. Вхід і безпека
+
+| Роль | Що може |
+|---|---|
+| `doctor` (лікар) | робочий список з ризиком і знахідками, картка, оцінки ✓ / ✗, висновок, підтвердження, PDF, OHIF |
+| `technician` (лаборант) | робочий список лише зі статусами (без ризику, знахідок, висновків); завантаження — у фазі 3 |
+| `admin` (адміністратор) | користувачі (`/api/users`), журнал дій (`/api/audit`), статуси; підтверджувати висновки — лише з роллю `doctor` |
+
+- **Паролі:** argon2id (19 МіБ, 2 проходи), щонайменше 10 символів. Після 5 невдалих спроб поспіль логін блокується
+  на 15 хв (саме логін, а не IP). Повідомлення однакове для невідомого логіна й неправильного пароля.
+- **Сесії:** серверні, у Redis; у браузері — лише випадковий токен у cookie `ms_session` (`HttpOnly`,
+  `SameSite=Strict`, `Secure` по HTTPS, без строку — зникає при закритті браузера). Тайм-аут неактивності — 30 хв:
+  його продовжують лише дії користувача (рух миші, клавіатура, збереження), а не фонові оновлення списку. За 2 хв до
+  виходу з'являється попередження. Абсолютний строк — 12 год. Прострочені сесії закриваються і записуються в журнал
+  (`session_expired`), навіть якщо користувач не повернувся.
+- **CSRF:** токен синхронізації. Він зберігається в серверній сесії, фронт отримує його з `/api/auth/me` (або з відповіді
+  входу) і надсилає в заголовку `X-CSRF-Token` у кожному `POST` / `PUT` / `PATCH` / `DELETE`. Без токена — 403.
+  Додатково: cookie `SameSite=Strict`, перевірка `Origin` (чужий сайт — 403), вхід приймає лише `application/json`
+  (форма з іншого сайту не може його надіслати).
+- **Доступ:** глобальний guard — усе під `/api` лише з сесією, крім `POST /api/auth/login` і `GET /api/health`.
+  SSE `/api/events` — теж із сесією (для ролей без «лікаря» — без ризику), після виходу чи тайм-ауту потік закривається.
+- **HTTPS і мережа:** без сертифіката web і OHIF працюють лише на `127.0.0.1` по HTTP; з сертифікатом у `infra/tls/` —
+  по HTTPS і їх можна відкрити з мережі ([infra/tls/README.md](infra/tls/README.md)). Вхід із паролем по HTTP у мережу
+  не відкривається.
+- **Журнал дій** (`audit_log`): лише додавання. API не має оновлення чи видалення, у БД `UPDATE` / `DELETE` /
+  `TRUNCATE` забороняє тригер. Дії: вхід / вихід / невдалий вхід / тайм-аут, зміна й скидання пароля, створення й
+  вимкнення користувачів, відкриття дослідження, перехоплення, збереження (агреговано), підтвердження і скасування,
+  експорт PDF, відкриття OHIF. Даних пацієнта в журналі немає.
+
+## 8. PDF
+
+`GET /api/studies/:id/report.pdf` — лише для підтвердженого дослідження і лише лікарю, кожен експорт — у журнал.
+Генерується на сервері (pdfmake, вбудований шрифт Inter з кирилицею, без інтернету). У звіті: заклад
+(`FACILITY_NAME`), внутрішні номери пацієнта й дослідження, дата знімка і проєкція, зменшений знімок і за вибором
+лікаря теплова карта одного стану, 14 станів (рівень моделі + оцінка лікаря), висновок лікаря, ризик сортування, хто
+й коли підтвердив, версія моделі, унікальний ID звіту, дисклеймер.
+
+**Імені пацієнта й PatientID у PDF за замовчуванням немає.** Для реального розгортання є `PDF_PATIENT_DETAILS=true`:
+тоді ім'я та ID читаються з Orthanc у момент генерації PDF, потрапляють лише у файл, що завантажує лікар, і ніде не
+зберігаються (ні в БД, ні в журналі, ні в логах).
+
+## 9. Тести
 
 ```powershell
 # сервіс моделі (паритет з еталонами — лише локально, GOLDEN_DIR не в git)
@@ -146,7 +214,11 @@ pnpm --filter @mediscan/api test
 pnpm --filter @mediscan/api test:e2e
 pnpm --filter @mediscan/web test
 pnpm lint; pnpm format:check
+# браузерні e2e на запущеному compose (Playwright; браузер — у PLAYWRIGHT_BROWSERS_PATH)
+pnpm --filter @mediscan/e2e test
 ```
+
+Деталі браузерних тестів (скорочена сесія для тесту тайм-ауту, скріншоти) — [e2e/README.md](e2e/README.md).
 
 ## Дані й безпека
 
@@ -154,5 +226,6 @@ pnpm lint; pnpm format:check
 - Знімки зберігаються лише в Orthanc. У БД — посилання (Orthanc ID, StudyInstanceUID) і результати.
 - PatientID і ім'я пацієнта не зберігаються і не логуються. Пацієнт має внутрішній номер (П-0001) і
   `HMAC-SHA256(PatientID, PATIENT_ID_SECRET)`, за яким зв'язуються його дослідження.
-- Назовні (у мережу лікарні) відкритий лише DICOM-порт 4242. HTTP-порти, зокрема робочий список (8080), прив'язані до
-  `127.0.0.1`: до входу в систему (фаза 2) інтерфейс доступний лише з цієї машини (`WEB_BIND` у `.env`).
+- Назовні (у мережу лікарні) за замовчуванням відкритий лише DICOM-порт 4242. Web (8080) і OHIF (8043) — на
+  `127.0.0.1`, поки не ввімкнено HTTPS (`WEB_BIND` / `VIEWER_BIND` у `.env`, [infra/tls/README.md](infra/tls/README.md)).
+- У логах nginx немає рядка запиту (OHIF шукає дослідження за PatientID у параметрах URL).

@@ -1,10 +1,12 @@
 # MediScan: усі сервіси локально (on-premise). Секрети — у .env (шаблон — .env.example), .env у git не потрапляє.
 #
 #   docker compose up -d --build                          # усе; відкрити http://localhost:8080
+#   docker compose exec api node dist/cli/users.js create --login admin --role admin   # перший адміністратор
 #   docker compose up -d orthanc viewer inference postgres redis   # лише інфраструктура (режим розробки)
 #
-# Назовні (у мережу лікарні) відкрито лише DICOM-порт 4242 (прийом знімків з апаратів / PACS).
-# Решта портів прив'язана до 127.0.0.1: доступна лише з цієї машини.
+# Назовні (у мережу лікарні) за замовчуванням відкрито лише DICOM-порт 4242 (прийом знімків з апаратів / PACS).
+# web і viewer без сертифіката працюють по HTTP лише на 127.0.0.1. З сертифікатом у infra/tls/ вони переходять на
+# HTTPS, і тоді WEB_BIND / VIEWER_BIND=0.0.0.0 відкриває їх у мережу (infra/tls/README.md).
 
 name: mediscan
 
@@ -31,27 +33,35 @@ services:
       start_period: 20s
 
   viewer:
-    # Проксі OHIF: лише читання, лише з цієї машини, пароль Orthanc підставляє сам (infra/orthanc/viewer.nginx.conf)
+    # Проксі OHIF: лише читання, лише після входу лікаря (auth_request до api), пароль Orthanc підставляє сам.
+    # HTTPS — якщо є сертифікат у infra/tls/ (infra/orthanc/viewer/, infra/tls/README.md).
     image: nginx:1.30.6-alpine
     restart: unless-stopped
     depends_on:
       orthanc:
         condition: service_healthy
+      api:
+        condition: service_started
     environment:
       ORTHANC_USER: ${ORTHANC_USER:-mediscan}
       ORTHANC_PASSWORD: ${ORTHANC_PASSWORD:?задайте ORTHANC_PASSWORD у .env}
+      PUBLIC_URL: ${PUBLIC_URL:-http://localhost:8080}
     command:
-      - /bin/sh
-      - -c
-      - >-
-        printf 'proxy_set_header Authorization "Basic %s";\n'
-        "$$(printf '%s:%s' "$$ORTHANC_USER" "$$ORTHANC_PASSWORD" | base64 | tr -d '\n')"
-        > /etc/nginx/orthanc-auth.inc
-        && exec /docker-entrypoint.sh nginx -g 'daemon off;'
+      [
+        '/bin/sh',
+        '-c',
+        "sh /etc/nginx/mediscan-viewer-src/setup.sh && exec /docker-entrypoint.sh nginx -g 'daemon off;'",
+      ]
     volumes:
-      - ./infra/orthanc/viewer.nginx.conf:/etc/nginx/conf.d/default.conf:ro
+      - ./infra/orthanc/viewer:/etc/nginx/mediscan-viewer-src:ro
+      - ./infra/tls:/etc/nginx/tls:ro
     ports:
-      - '127.0.0.1:${VIEWER_PORT:-8043}:8043'
+      - '${VIEWER_BIND:-127.0.0.1}:${VIEWER_PORT:-8043}:8043'
+    healthcheck:
+      test: ['CMD', 'wget', '-qO-', 'http://127.0.0.1:8044/healthz']
+      interval: 30s
+      timeout: 5s
+      retries: 3
 
   inference:
     build: ./services/inference
@@ -125,11 +135,18 @@ services:
       PATIENT_ID_SECRET: ${PATIENT_ID_SECRET:?задайте PATIENT_ID_SECRET у .env}
       HOSPITAL_TZ: ${HOSPITAL_TZ:-Europe/Kyiv}
       OHIF_PUBLIC_URL: ${OHIF_PUBLIC_URL:-http://localhost:8043/ohif/viewer}
+      PUBLIC_URL: ${PUBLIC_URL:-http://localhost:8080}
+      SESSION_IDLE_MIN: ${SESSION_IDLE_MIN:-30}
+      SESSION_ABSOLUTE_HOURS: ${SESSION_ABSOLUTE_HOURS:-12}
+      SESSION_WARN_SEC: ${SESSION_WARN_SEC:-120}
+      FACILITY_NAME: ${FACILITY_NAME:-Медичний заклад}
+      PDF_PATIENT_DETAILS: ${PDF_PATIENT_DETAILS:-false}
     ports:
       - '127.0.0.1:${API_PORT:-3000}:3000'
 
   web:
-    # React-застосунок (nginx): статика + проксі /api на api. До входу в систему (фаза 2) — лише з цієї машини.
+    # React-застосунок (nginx): статика + проксі /api на api. Без сертифіката — HTTP лише для localhost,
+    # з сертифікатом у infra/tls/ — HTTPS (apps/web/nginx/).
     build:
       context: .
       dockerfile: apps/web/Dockerfile
@@ -137,6 +154,8 @@ services:
     restart: unless-stopped
     depends_on:
       - api
+    volumes:
+      - ./infra/tls:/etc/nginx/tls:ro
     ports:
       - '${WEB_BIND:-127.0.0.1}:${WEB_PORT:-8080}:8080'
 

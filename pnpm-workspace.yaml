@@ -1,5 +1,6 @@
 packages:
   - apps/*
+  - e2e
 minimumReleaseAgeExclude:
   - bullmq@6.7.4
   - prettier@3.10.0

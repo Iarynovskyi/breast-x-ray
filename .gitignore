@@ -29,3 +29,14 @@ coverage/
 apps/api/src/generated/
 
 !docs/reports/img/*.png
+
+# Сертифікати й ключі TLS — лише локально (у git — README і .gitkeep)
+infra/tls/*
+!infra/tls/README.md
+!infra/tls/.gitkeep
+*.key
+*.pem
+
+# Playwright: результати, трасування, облікові дані прогону
+e2e/test-results/
+e2e/playwright-report/

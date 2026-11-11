@@ -87,8 +87,12 @@ export class StudyListItemDto {
   @ApiProperty({ type: [FindingDto], description: 'до 3 патологій з рівнем «ймовірно» / «можливо»' })
   findings!: FindingDto[];
   @ApiProperty() warningsCount!: number;
+  @ApiProperty({ description: 'попередження якості входу: code, severity (warning / severe), message' })
+  warnings!: { code: string; severity: string; message: string }[];
   @ApiProperty({ description: 'рецензії — у фазі 2; зараз завжди false' }) reviewed!: boolean;
   @ApiProperty() hasPrevious!: boolean;
+  @ApiPropertyOptional({ description: 'ViewPosition проаналізованої серії (PA / AP / …)' })
+  viewPosition!: string | null;
 }
 
 export class StudyListDto {
@@ -111,14 +115,38 @@ export class PreviousStudyDto {
 export class DynamicsDto {
   @ApiProperty({ description: 'попередній знімок ненадійний — порівняння лише довідкове' })
   previousUnreliable!: boolean;
+  @ApiPropertyOptional({
+    description: 'попередження до всього порівняння, напр. «Різні проєкції (AP/PA): …»; null — немає',
+  })
+  warning!: string | null;
+  @ApiPropertyOptional({ description: 'ViewPosition попереднього знімка (PA / AP / …)' }) previousView!:
+    string | null;
+  @ApiPropertyOptional({ description: 'ViewPosition поточного знімка' }) currentView!: string | null;
   @ApiProperty({
-    description: 'рядки по станах: previous, current, delta, label (new / increased / decreased / unchanged)',
+    description:
+      'рядки по станах: previous, current, delta, label (new / increased / decreased / unchanged / not_comparable)',
   })
   rows!: DynamicsRow[];
 }
 
+export class FlaggedSentenceDto {
+  @ApiProperty({ description: 'номер речення в sentences' }) index!: number;
+  @ApiProperty() sentence!: string;
+  @ApiProperty({ description: 'стани (name_en) з рівнем «ймовірно», які речення заперечує' })
+  classes!: string[];
+  @ApiProperty() classesUk!: string[];
+  @ApiProperty({ enum: ['contradicts_likely'] }) reason!: string;
+}
+
 export class ReportEnDto {
   @ApiProperty({ description: 'чернетка висновку моделі англійською' }) text!: string;
+  @ApiProperty({ description: 'текст, розбитий на речення (індекси для flaggedSentences)' })
+  sentences!: string[];
+  @ApiProperty({
+    type: [FlaggedSentenceDto],
+    description: 'речення, що заперечують стан з рівнем «ймовірно» (не видаляються — для підсвічування)',
+  })
+  flaggedSentences!: FlaggedSentenceDto[];
   @ApiProperty({ description: 'речення, вирізані з тексту моделі (порівняння з попереднім, суперечності)' })
   removedSentences!: unknown[];
   @ApiProperty({ example: 'Згенеровано моделлю, потребує перевірки' }) note!: string;
@@ -136,6 +164,7 @@ export class AnalysisDto {
   @ApiProperty() unreliable!: boolean;
   @ApiPropertyOptional() oodScore!: number | null;
   @ApiProperty() image!: { width: number; height: number };
+  @ApiPropertyOptional({ description: 'ViewPosition проаналізованої серії' }) viewPosition!: string | null;
   @ApiProperty({ description: 'як DICOM перетворено у 8 біт' }) dicom!: unknown;
 }
 
@@ -147,6 +176,19 @@ export class StudyDetailDto extends StudyListItemDto {
   @ApiPropertyOptional({ type: ReportEnDto }) reportEn!: ReportEnDto | null;
   @ApiPropertyOptional({ type: PreviousStudyDto }) previous!: PreviousStudyDto | null;
   @ApiPropertyOptional({ type: DynamicsDto }) dynamics!: DynamicsDto | null;
+}
+
+export class StudiesSummaryDto {
+  @ApiProperty({ description: 'основна черга (усе, крім ненадійних)' }) main!: number;
+  @ApiProperty({ description: 'черга «Ненадійні знімки»' }) unreliable!: number;
+  @ApiProperty({ description: 'основна черга за ризиком' }) byRisk!: {
+    high: number;
+    mid: number;
+    low: number;
+  };
+  @ApiProperty({ description: 'нові й ті, що аналізуються' }) pending!: number;
+  @ApiProperty({ description: 'помилки аналізу' }) failed!: number;
+  @ApiProperty({ description: 'надійшло за останні 24 год (обидві черги)' }) last24h!: number;
 }
 
 export class OhifUrlDto {

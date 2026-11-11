@@ -6,6 +6,7 @@ import type { InputWarning, Prediction } from '../common/types';
 import { levelOf } from '../common/types';
 import { APP_CONFIG, type AppConfig } from '../config/config';
 import { compareAnalyses } from '../dynamics/dynamics';
+import { contradictingSentences, sentences } from '../report/contradictions';
 import type { Analysis, Patient, Prisma, Study } from '../generated/prisma/client';
 import { InferenceClient } from '../inference/inference.client';
 import { OrthancClient } from '../orthanc/orthanc.client';
@@ -14,6 +15,7 @@ import { buildSummaryUk } from '../summary/summary';
 import type {
   FindingDto,
   StudiesQueryDto,
+  StudiesSummaryDto,
   StudyDetailDto,
   StudyListDto,
   StudyListItemDto,
@@ -83,6 +85,37 @@ export class StudiesService {
     return { items: rows.map((r) => this.listItem(r)), total, page: q.page, pageSize: q.pageSize };
   }
 
+  async summary(): Promise<StudiesSummaryDto> {
+    const since = new Date(Date.now() - 24 * 3600 * 1000);
+    const [byStatus, byRisk, last24h] = await this.prisma.$transaction([
+      this.prisma.study.groupBy({ by: ['status'], _count: { _all: true }, orderBy: { status: 'asc' } }),
+      this.prisma.study.groupBy({
+        by: ['risk'],
+        where: { status: { not: 'unreliable' } },
+        _count: { _all: true },
+        orderBy: { risk: 'asc' },
+      }),
+      this.prisma.study.count({ where: { receivedAt: { gte: since } } }),
+    ]);
+    const st = (s: string) => {
+      const row = byStatus.find((r) => r.status === s);
+      return typeof row?._count === 'object' ? (row._count._all ?? 0) : 0;
+    };
+    const rk = (r: string) => {
+      const row = byRisk.find((x) => x.risk === r);
+      return typeof row?._count === 'object' ? (row._count._all ?? 0) : 0;
+    };
+    const all = byStatus.reduce((n, r) => n + (typeof r._count === 'object' ? (r._count._all ?? 0) : 0), 0);
+    return {
+      main: all - st('unreliable'),
+      unreliable: st('unreliable'),
+      byRisk: { high: rk('high'), mid: rk('mid'), low: rk('low') },
+      pending: st('received') + st('analyzing'),
+      failed: st('failed'),
+      last24h,
+    };
+  }
+
   private listItem(r: StudyRow): StudyListItemDto {
     const preds = (r.analysis?.predictions ?? []) as unknown as Prediction[];
     const findings: FindingDto[] = preds
@@ -115,8 +148,10 @@ export class StudiesService {
       triage: this.triage(r.analysis),
       findings,
       warningsCount: ((r.analysis?.inputWarnings ?? []) as unknown as InputWarning[]).length,
+      warnings: (r.analysis?.inputWarnings ?? []) as unknown as InputWarning[],
       reviewed: false,
       hasPrevious: r.previousStudyId !== null,
+      viewPosition: r.viewPosition,
     };
   }
 
@@ -152,7 +187,10 @@ export class StudiesService {
     if (a && prev?.analysis) {
       dynamics = {
         previousUnreliable: prev.analysis.unreliable,
-        rows: compareAnalyses(preds, prev.analysis.predictions as unknown as Prediction[]),
+        ...compareAnalyses(preds, prev.analysis.predictions as unknown as Prediction[], {
+          previousView: prev.analysis.viewPosition,
+          currentView: a.viewPosition,
+        }),
       };
     }
     return {
@@ -170,6 +208,7 @@ export class StudiesService {
             unreliable: a.unreliable,
             oodScore: a.oodScore,
             image: { width: a.imageWidth, height: a.imageHeight },
+            viewPosition: a.viewPosition,
             dicom: a.dicomInfo,
           }
         : null,
@@ -179,6 +218,8 @@ export class StudiesService {
       reportEn: a
         ? {
             text: a.reportText,
+            sentences: sentences(a.reportText),
+            flaggedSentences: a.unreliable ? [] : contradictingSentences(a.reportText, preds),
             removedSentences: a.removedSentences as unknown[],
             note: 'Згенеровано моделлю, потребує перевірки',
           }
@@ -211,7 +252,7 @@ export class StudiesService {
     if (r.analysis) return r.analysis.instanceOrthancId;
     const inst = await this.orthanc.firstXrayInstance(r.orthancId);
     if (!inst) throw new UnprocessableEntityException('У дослідженні немає рентгенограми');
-    return inst;
+    return inst.instanceId;
   }
 
   async image(id: string): Promise<CachedImage> {

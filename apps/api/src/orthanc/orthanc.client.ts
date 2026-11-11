@@ -107,15 +107,20 @@ export class OrthancClient {
 
   /**
    * Інстанція для аналізу й показу: перша (за InstanceNumber) у найкращій рентгенівській серії
-   * (PA > AP > невідома > бічна, див. frontal.ts). null — у дослідженні немає рентгенограми.
+   * (PA > AP > невідома > бічна, див. frontal.ts) + ViewPosition цієї серії (null — не вказано).
+   * null — у дослідженні немає рентгенограми.
    */
-  async firstXrayInstance(studyId: string): Promise<string | null> {
+  async firstXrayInstance(
+    studyId: string,
+  ): Promise<{ instanceId: string; viewPosition: string | null } | null> {
     const series = pickSeries(await this.seriesOfStudy(studyId));
     if (!series) return null;
     const instances = await this.instancesOfSeries(series.ID);
     const num = (i: OrthancInstance) => Number(i.MainDicomTags.InstanceNumber ?? i.IndexInSeries ?? 0);
     instances.sort((a, b) => num(a) - num(b));
-    return instances[0]?.ID ?? null;
+    if (!instances.length) return null;
+    const view = (series.MainDicomTags.ViewPosition ?? '').trim().toUpperCase();
+    return { instanceId: instances[0].ID, viewPosition: view || null };
   }
 
   system(): Promise<{ Version: string; DicomAet: string; DicomPort: number }> {

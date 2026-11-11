@@ -26,9 +26,10 @@
 |---|---|
 | `config/config.ts` | змінні середовища + валідація (zod), повідомлення українською |
 | `patients/pseudonym.ts` | `HMAC-SHA256(PatientID, PATIENT_ID_SECRET)`; PatientID і ім'я не зберігаються |
-| `analysis/risk.ts` | ризик для UI: першочергово / переглянути / можна відкласти; порядок сортування |
+| `analysis/risk.ts` | ризик для UI: першочергово / переглянути / можна відкласти (deferrable з патологією «ймовірно» -> «переглянути»); порядок сортування |
 | `summary/summary.ts` + `templates.uk.json` | український висновок за шаблоном (тексти — у JSON) |
-| `dynamics/dynamics.ts` | порівняння з попереднім аналізом: нове / посилилось / зменшилось / без змін (±0.15 — евристика) |
+| `dynamics/dynamics.ts` | порівняння з попереднім аналізом: нове / посилилось / зменшилось / без змін (±0.15 — евристика); різні проєкції (AP/PA) -> попередження, серце й середостіння «не порівнюється» |
+| `report/contradictions.ts` | речення тексту моделі EN, що заперечують стан з рівнем «ймовірно» (не видаляються — `reportEn.flaggedSentences`) |
 | `orthanc/frontal.ts` | вибір серії для аналізу: PA > AP > невідома > бічна |
 | `studies/image-cache.ts` | LRU-кеш PNG у пам'яті (`IMAGE_CACHE_MB`), на диск не пише |
 
@@ -37,7 +38,8 @@
 | Метод | Шлях | Що повертає |
 |---|---|---|
 | GET | `/api/studies?queue=main\|unreliable&risk=high\|mid\|low&hideReviewed=&search=&page=&pageSize=` | робочий список |
-| GET | `/api/studies/:id` | аналіз, висновок UA, текст моделі EN, вирізані речення, попередній знімок, динаміка |
+| GET | `/api/studies/summary` | лічильники: черги, ризики, в обробці, помилки, за 24 год |
+| GET | `/api/studies/:id` | аналіз (з ViewPosition), висновок UA, текст моделі EN по реченнях + позначені суперечливі, вирізані речення, попередній знімок, динаміка |
 | GET | `/api/studies/:id/image` | PNG: 8-бітне зображення, яке бачить модель (кеш, ETag) |
 | GET | `/api/studies/:id/heatmap?class=<0..13>` | сіра маска Grad-CAM у розмірі `image` (кеш, ETag) |
 | GET | `/api/studies/:id/ohif-url` | посилання на OHIF |

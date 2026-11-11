@@ -145,8 +145,9 @@ function response(scenario: string, call: number) {
   const predictions = NAMES.map(([en, uk], id) => {
     let probability = 0.05;
     if (en === 'Pleural Effusion') probability = effusion;
-    if (en === 'No Finding') probability = scenario === 'low' ? 0.8 : 0.2;
+    if (en === 'No Finding') probability = scenario === 'low' || scenario === 'deferlikely' ? 0.8 : 0.2;
     if (en === 'Support Devices') probability = 0.9;
+    if (en === 'Fracture' && scenario === 'deferlikely') probability = 0.9;
     const level = probability > 0.8 ? 'likely' : probability > 0.5 ? 'possible' : 'unlikely';
     return {
       id,
@@ -161,7 +162,10 @@ function response(scenario: string, call: number) {
   const unreliable = scenario === 'unreliable';
   return {
     status: 'success',
-    global_report: unreliable ? '' : 'Small left pleural effusion.',
+    // друге речення суперечить «ймовірному» плевральному випоту (сценарій high) — API має його позначити
+    global_report: unreliable
+      ? ''
+      : 'Small left pleural effusion.\nThere is no pleural effusion or pneumothorax.',
     predictions,
     removed_sentences: [],
     input_warnings: unreliable
@@ -172,7 +176,7 @@ function response(scenario: string, call: number) {
     triage: {
       score: 1 - predictions[8].probability,
       threshold: 0.7657,
-      decision: scenario === 'low' ? 'deferrable' : 'review',
+      decision: scenario === 'low' || scenario === 'deferlikely' ? 'deferrable' : 'review',
       target_sensitivity: 0.95,
     },
     image: { width: 1024, height: 900 },

@@ -19,12 +19,15 @@ export const RISK_LABEL_UK: Record<Risk, string> = {
 /**
  * Ризик для робочого списку (таск фази 1, розд. 4 «Ризик для UI»):
  *  - high «першочергово» — triage = review і є патологія з рівнем «ймовірно»;
- *  - mid «переглянути» — інший review (зокрема ненадійний знімок і пакет без triage);
- *  - low «можна відкласти» — triage = deferrable (сервіс моделі ніколи не відкладає ненадійні знімки).
+ *  - mid «переглянути» — інший review (зокрема ненадійний знімок і пакет без triage), а також deferrable, якщо є
+ *    патологія з рівнем «ймовірно» (triage рахується лише з P(Без патологій) і може «відкласти» такий знімок —
+ *    рішення користувача від 11.11.2026, звіт phase1_backend, розд. 9.3);
+ *  - low «можна відкласти» — triage = deferrable і жодної патології з «ймовірно» (сервіс моделі ніколи не відкладає
+ *    ненадійні знімки).
  */
 export function riskOf(triage: Pick<Triage, 'decision'> | null | undefined, predictions: Prediction[]): Risk {
-  if (triage?.decision === 'deferrable') return 'low';
   const likely = predictions.some((p) => !NON_PATHOLOGY.has(p.name_en) && levelOf(p) === 'likely');
+  if (triage?.decision === 'deferrable') return likely ? 'mid' : 'low';
   return likely ? 'high' : 'mid';
 }
 

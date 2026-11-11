@@ -6,8 +6,19 @@ function pred(name_en: string, level: Prediction['level'], is_detected = level !
 }
 
 describe('riskOf', () => {
-  it('deferrable -> «можна відкласти» навіть із «ймовірно»', () => {
-    expect(riskOf({ decision: 'deferrable' }, [pred('Pneumothorax', 'likely')])).toBe('low');
+  it('deferrable без патологій «ймовірно» -> «можна відкласти»', () => {
+    expect(
+      riskOf({ decision: 'deferrable' }, [pred('Pneumothorax', 'possible'), pred('Edema', 'unlikely')]),
+    ).toBe('low');
+  });
+
+  it('deferrable, але є патологія «ймовірно» -> «переглянути», не «можна відкласти»', () => {
+    expect(riskOf({ decision: 'deferrable' }, [pred('Fracture', 'likely')])).toBe('mid');
+  });
+
+  it('deferrable з «ймовірно» лише для пристроїв / «Без патологій» -> «можна відкласти»', () => {
+    const preds = [pred('Support Devices', 'likely'), pred('No Finding', 'likely')];
+    expect(riskOf({ decision: 'deferrable' }, preds)).toBe('low');
   });
 
   it('review + патологія «ймовірно» -> «першочергово»', () => {

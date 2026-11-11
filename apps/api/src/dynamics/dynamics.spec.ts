@@ -1,5 +1,5 @@
 import type { Prediction } from '../common/types';
-import { compareAnalyses, labelOf } from './dynamics';
+import { compareAnalyses, DIFFERENT_VIEWS_WARNING, labelOf, viewsDiffer } from './dynamics';
 
 function p(id: number, name_en: string, probability: number, level: Prediction['level']): Prediction {
   return {
@@ -65,7 +65,8 @@ describe('compareAnalyses', () => {
       p(3, 'D', 0.12, 'unlikely'),
       p(4, 'E', 0.6, 'possible'),
     ];
-    const rows = compareAnalyses(curr, prev);
+    const { rows, warning } = compareAnalyses(curr, prev);
+    expect(warning).toBeNull();
     expect(rows.map((r) => [r.name_en, r.label])).toEqual([
       ['B', 'new'],
       ['E', 'increased'],
@@ -78,6 +79,48 @@ describe('compareAnalyses', () => {
   });
 
   it('пропускає стани, яких немає в попередньому аналізі', () => {
-    expect(compareAnalyses([p(0, 'A', 0.5, 'possible')], [])).toEqual([]);
+    expect(compareAnalyses([p(0, 'A', 0.5, 'possible')], []).rows).toEqual([]);
+  });
+
+  describe('різні проєкції', () => {
+    const prev = [
+      p(1, 'Cardiomegaly', 0.9, 'likely'),
+      p(4, 'Enlarged Cardiomediastinum', 0.2, 'unlikely'),
+      p(3, 'Edema', 0.6, 'possible'),
+    ];
+    const curr = [
+      p(1, 'Cardiomegaly', 0.3, 'unlikely'),
+      p(4, 'Enlarged Cardiomediastinum', 0.7, 'possible'),
+      p(3, 'Edema', 0.3, 'unlikely'),
+    ];
+
+    it('AP -> PA: попередження, серце й середостіння «не порівнюється», решта — як завжди', () => {
+      const d = compareAnalyses(curr, prev, { previousView: 'AP', currentView: 'pa' });
+      expect(d.warning).toBe(DIFFERENT_VIEWS_WARNING);
+      expect(d.warning).toBe('Різні проєкції (AP/PA): порівняння розміру серця і середостіння некоректне');
+      expect(d.previousView).toBe('AP');
+      expect(d.currentView).toBe('PA');
+      expect(d.rows.map((r) => [r.name_en, r.label, r.labelUk])).toEqual([
+        ['Edema', 'decreased', 'зменшилось'],
+        ['Cardiomegaly', 'not_comparable', 'не порівнюється'],
+        ['Enlarged Cardiomediastinum', 'not_comparable', 'не порівнюється'],
+      ]);
+      expect(d.rows[1].delta).toBeCloseTo(-0.6); // Δ лишається довідково
+    });
+
+    it('однакові проєкції — без попередження, мітки звичайні', () => {
+      const d = compareAnalyses(curr, prev, { previousView: 'PA', currentView: 'PA' });
+      expect(d.warning).toBeNull();
+      expect(d.rows.find((r) => r.name_en === 'Cardiomegaly')?.label).toBe('decreased');
+      expect(d.rows.find((r) => r.name_en === 'Enlarged Cardiomediastinum')?.label).toBe('new');
+    });
+
+    it('невідома проєкція не вважається різною', () => {
+      expect(viewsDiffer(null, 'PA')).toBe(false);
+      expect(viewsDiffer('AP', '')).toBe(false);
+      expect(viewsDiffer(' ap ', 'AP')).toBe(false);
+      expect(viewsDiffer('AP', 'PA')).toBe(true);
+      expect(compareAnalyses(curr, prev, { previousView: null, currentView: 'PA' }).warning).toBeNull();
+    });
   });
 });

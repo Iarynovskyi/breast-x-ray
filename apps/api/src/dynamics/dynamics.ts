@@ -9,14 +9,24 @@ import { levelOf } from '../common/types';
 export const DELTA_INCREASED = 0.15;
 export const DELTA_DECREASED = -0.15;
 
-export type DynamicsLabel = 'new' | 'increased' | 'decreased' | 'unchanged';
+export type DynamicsLabel = 'new' | 'increased' | 'decreased' | 'unchanged' | 'not_comparable';
 
 export const DYNAMICS_LABEL_UK: Record<DynamicsLabel, string> = {
   new: 'нове',
   increased: 'посилилось',
   decreased: 'зменшилось',
   unchanged: 'без змін',
+  not_comparable: 'не порівнюється',
 };
+
+/**
+ * Стани, які залежать від розміру серця / середостіння на знімку. На AP серце й середостіння виглядають більшими,
+ * ніж на PA (геометричне збільшення), тож між різними проєкціями їх не порівнюємо.
+ */
+export const VIEW_DEPENDENT = new Set(['Cardiomegaly', 'Enlarged Cardiomediastinum']);
+
+export const DIFFERENT_VIEWS_WARNING =
+  'Різні проєкції (AP/PA): порівняння розміру серця і середостіння некоректне';
 
 export interface DynamicsRow {
   id: number;
@@ -31,7 +41,21 @@ export interface DynamicsRow {
   labelUk: string;
 }
 
-const ORDER: Record<DynamicsLabel, number> = { new: 0, increased: 1, decreased: 2, unchanged: 3 };
+export interface Dynamics {
+  /** Попередження для всього порівняння (різні проєкції) або null. */
+  warning: string | null;
+  previousView: string | null;
+  currentView: string | null;
+  rows: DynamicsRow[];
+}
+
+const ORDER: Record<DynamicsLabel, number> = {
+  new: 0,
+  increased: 1,
+  decreased: 2,
+  unchanged: 3,
+  not_comparable: 4,
+};
 
 /** «Без патологій» не буває «новим»: поява цього стану означає покращення, а не нову знахідку. */
 const NEVER_NEW = new Set(['No Finding']);
@@ -46,14 +70,36 @@ export function labelOf(prev: Prediction, curr: Prediction): DynamicsLabel {
   return 'unchanged';
 }
 
-/** Порівняння з попереднім аналізом того самого пацієнта: спершу нові, посилені, зменшені; далі за |Δ|. */
-export function compareAnalyses(current: Prediction[], previous: Prediction[]): DynamicsRow[] {
+function normView(v: string | null | undefined): string | null {
+  const s = (v ?? '').trim().toUpperCase();
+  return s || null;
+}
+
+/** Проєкції різні, лише якщо обидві відомі (з DICOM) і не збігаються. Невідома проєкція — не різниця. */
+export function viewsDiffer(previousView?: string | null, currentView?: string | null): boolean {
+  const a = normView(previousView);
+  const b = normView(currentView);
+  return a !== null && b !== null && a !== b;
+}
+
+/**
+ * Порівняння з попереднім аналізом того самого пацієнта: спершу нові, посилені, зменшені, без змін; далі — стани,
+ * що не порівнюються; усередині групи — за |Δ|. Якщо проєкції різні — попередження, а для кардіомегалії й
+ * розширення середостіння мітка «не порівнюється» (Δ лишається довідково).
+ */
+export function compareAnalyses(
+  current: Prediction[],
+  previous: Prediction[],
+  views: { previousView?: string | null; currentView?: string | null } = {},
+): Dynamics {
+  const differ = viewsDiffer(views.previousView, views.currentView);
   const prevById = new Map(previous.map((p) => [p.id, p]));
   const rows: DynamicsRow[] = [];
   for (const curr of current) {
     const prev = prevById.get(curr.id);
     if (!prev) continue;
-    const label = labelOf(prev, curr);
+    const label: DynamicsLabel =
+      differ && VIEW_DEPENDENT.has(curr.name_en) ? 'not_comparable' : labelOf(prev, curr);
     rows.push({
       id: curr.id,
       name_en: curr.name_en,
@@ -67,5 +113,11 @@ export function compareAnalyses(current: Prediction[], previous: Prediction[]): 
       labelUk: DYNAMICS_LABEL_UK[label],
     });
   }
-  return rows.sort((a, b) => ORDER[a.label] - ORDER[b.label] || Math.abs(b.delta) - Math.abs(a.delta));
+  rows.sort((a, b) => ORDER[a.label] - ORDER[b.label] || Math.abs(b.delta) - Math.abs(a.delta));
+  return {
+    warning: differ ? DIFFERENT_VIEWS_WARNING : null,
+    previousView: normView(views.previousView),
+    currentView: normView(views.currentView),
+    rows,
+  };
 }

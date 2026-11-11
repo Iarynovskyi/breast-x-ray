@@ -58,6 +58,8 @@ model Study {
   receivedAt       DateTime    @default(now()) @map("received_at")
   source           StudySource @default(dicom)
   status           StudyStatus @default(received)
+  /// ViewPosition проаналізованої серії (PA / AP / LL …); null — не вказано в DICOM або ще не проаналізовано.
+  viewPosition     String?     @map("view_position")
   /// Ризик для сортування (з аналізу); null — ще не проаналізовано або помилка.
   risk             Risk?
   /// Ключ сортування робочого списку: 0 — нові / в обробці, 1 — high, 2 — mid і помилки, 3 — low.
@@ -81,6 +83,8 @@ model Analysis {
   study             Study    @relation(fields: [studyId], references: [id], onDelete: Cascade)
   /// Orthanc ID інстанції, яку аналізували (перша фронтальна).
   instanceOrthancId String   @map("instance_orthanc_id")
+  /// ViewPosition серії цієї інстанції (з DICOM); null — не вказано.
+  viewPosition      String?  @map("view_position")
   modelVersion      String   @map("model_version")
   thresholdMethod   String   @map("threshold_method")
   /// 14 станів: id, name_en, name_uk, probability, threshold, is_detected, level.

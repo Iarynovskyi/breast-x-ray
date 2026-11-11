@@ -2,7 +2,14 @@ import { Controller, Get, Headers, Param, ParseUUIDPipe, Query, Res } from '@nes
 import { ApiOkResponse, ApiOperation, ApiParam, ApiProduces, ApiQuery, ApiTags } from '@nestjs/swagger';
 import type { Response } from 'express';
 
-import { HeatmapQueryDto, OhifUrlDto, StudiesQueryDto, StudyDetailDto, StudyListDto } from './dto';
+import {
+  HeatmapQueryDto,
+  OhifUrlDto,
+  StudiesQueryDto,
+  StudiesSummaryDto,
+  StudyDetailDto,
+  StudyListDto,
+} from './dto';
 import type { CachedImage } from './image-cache';
 import { StudiesService } from './studies.service';
 
@@ -31,6 +38,13 @@ export class StudiesController {
   @ApiOkResponse({ type: StudyListDto })
   list(@Query() q: StudiesQueryDto): Promise<StudyListDto> {
     return this.studies.list(q);
+  }
+
+  @Get('summary')
+  @ApiOperation({ summary: 'Лічильники для робочого списку: черги, ризики, в обробці, за 24 год' })
+  @ApiOkResponse({ type: StudiesSummaryDto })
+  summary(): Promise<StudiesSummaryDto> {
+    return this.studies.summary();
   }
 
   @Get(':id')

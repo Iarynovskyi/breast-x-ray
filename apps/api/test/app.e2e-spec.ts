@@ -91,9 +91,9 @@ describe('потік Orthanc -> аналіз -> робочий список', ()
   let a1: string, b1: string, a2: string;
 
   it('приймає нові дослідження, аналізує і сортує за ризиком', async () => {
-    a1 = orthanc.addStudy({ patientId: 'PATIENT-A', scenario: 'high', date: '20261101' }).uid;
+    a1 = orthanc.addStudy({ patientId: 'PATIENT-A', scenario: 'high', date: '20261101', view: 'AP' }).uid;
     b1 = orthanc.addStudy({ patientId: 'PATIENT-B', scenario: 'low', date: '20261102' }).uid;
-    a2 = orthanc.addStudy({ patientId: 'PATIENT-A', scenario: 'high', date: '20261105' }).uid;
+    a2 = orthanc.addStudy({ patientId: 'PATIENT-A', scenario: 'high', date: '20261105', view: 'PA' }).uid;
     await poll();
     expect(await prisma().study.count()).toBe(3);
     expect(events.filter((e) => e.type === 'study.received')).toHaveLength(3);
@@ -127,7 +127,34 @@ describe('потік Orthanc -> аналіз -> робочий список', ()
     const d = (await request(app.getHttpServer()).get(`/api/studies/${study.id}`).expect(200)).body;
     expect(d.previous.numberLabel).toBe('№0001');
     expect(d.summaryUk.split('\n')[0]).toBe('Ймовірні ознаки: плевральний випіт.');
-    expect(d.reportEn.text).toBe('Small left pleural effusion.');
+    expect(d.reportEn.text).toBe(
+      'Small left pleural effusion.\nThere is no pleural effusion or pneumothorax.',
+    );
+    expect(d.reportEn.sentences).toEqual([
+      'Small left pleural effusion.',
+      'There is no pleural effusion or pneumothorax.',
+    ]);
+    // речення не видаляється, а позначається: заперечує «ймовірний» плевральний випіт
+    expect(d.reportEn.flaggedSentences).toEqual([
+      {
+        index: 1,
+        sentence: 'There is no pleural effusion or pneumothorax.',
+        classes: ['Pleural Effusion'],
+        classesUk: ['Плевральний випіт'],
+        reason: 'contradicts_likely',
+      },
+    ]);
+    expect(d.viewPosition).toBe('PA');
+    expect(d.analysis.viewPosition).toBe('PA');
+    // AP -> PA: попередження, серце й середостіння не порівнюються
+    expect(d.dynamics.warning).toBe(
+      'Різні проєкції (AP/PA): порівняння розміру серця і середостіння некоректне',
+    );
+    expect(d.dynamics.previousView).toBe('AP');
+    expect(d.dynamics.currentView).toBe('PA');
+    const cardio = d.dynamics.rows.find((r: { name_en: string }) => r.name_en === 'Cardiomegaly');
+    expect(cardio.label).toBe('not_comparable');
+    expect(cardio.labelUk).toBe('не порівнюється');
     expect(d.analysis.modelVersion).toBe('run_test · 01234567');
     expect(d.analysis.predictions).toHaveLength(14);
     expect(d.dynamics.rows).toHaveLength(14);
@@ -193,6 +220,17 @@ describe('потік Orthanc -> аналіз -> робочий список', ()
     expect(f.statusLabel).toBe('Помилка');
   });
 
+  it('deferrable, але патологія «ймовірно» -> «Переглянути»', async () => {
+    const { uid } = orthanc.addStudy({ patientId: 'PATIENT-G', scenario: 'deferlikely' });
+    await poll();
+    await settled();
+    const st = await prisma().study.findUniqueOrThrow({ where: { studyInstanceUid: uid } });
+    const d = (await request(app.getHttpServer()).get(`/api/studies/${st.id}`).expect(200)).body;
+    expect(d.triage.decision).toBe('deferrable');
+    expect(d.risk).toBe('mid');
+    expect(d.riskLabel).toBe('Переглянути');
+  });
+
   it('PNG знімка й маски: кеш і ETag', async () => {
     const study = await prisma().study.findUniqueOrThrow({ where: { studyInstanceUid: a1 } });
     const before = inference.count('/v1/render');
@@ -227,6 +265,15 @@ describe('потік Orthanc -> аналіз -> робочий список', ()
     expect(byPatient.total).toBe(2);
     const high = (await request(app.getHttpServer()).get('/api/studies?risk=high').expect(200)).body;
     expect(high.items.every((s: { risk: string }) => s.risk === 'high')).toBe(true);
+
+    const sum = (await request(app.getHttpServer()).get('/api/studies/summary').expect(200)).body;
+    const main = (await request(app.getHttpServer()).get('/api/studies').expect(200)).body;
+    const unrel = (await request(app.getHttpServer()).get('/api/studies?queue=unreliable').expect(200)).body;
+    expect(sum.main).toBe(main.total);
+    expect(sum.unreliable).toBe(unrel.total);
+    expect(sum.byRisk.high).toBe(high.total);
+    expect(sum.failed).toBe(1);
+    expect(sum.last24h).toBe(main.total + unrel.total);
 
     await request(app.getHttpServer()).get('/api/studies?risk=extreme').expect(400);
     await request(app.getHttpServer()).get('/api/studies/not-a-uuid').expect(400);

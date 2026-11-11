@@ -33,8 +33,9 @@ export class AnalysisProcessor extends WorkerHost {
     if (!study || study.status === 'done' || study.status === 'unreliable') return;
     await this.prisma.study.update({ where: { id: study.id }, data: { status: 'analyzing', error: null } });
     const t0 = performance.now();
-    const instanceId = await this.orthanc.firstXrayInstance(study.orthancId);
-    if (!instanceId) throw new UnrecoverableError('У дослідженні немає рентгенограми (Modality CR / DX)');
+    const target = await this.orthanc.firstXrayInstance(study.orthancId);
+    if (!target) throw new UnrecoverableError('У дослідженні немає рентгенограми (Modality CR / DX)');
+    const { instanceId, viewPosition } = target;
     const dicom = await this.orthanc.instanceFile(instanceId);
     let res;
     try {
@@ -52,6 +53,7 @@ export class AnalysisProcessor extends WorkerHost {
     const json = (v: unknown) => v as Prisma.InputJsonValue;
     const data = {
       instanceOrthancId: instanceId,
+      viewPosition,
       modelVersion: info.modelVersion,
       thresholdMethod: info.thresholdMethod,
       predictions: json(res.predictions),
@@ -77,7 +79,7 @@ export class AnalysisProcessor extends WorkerHost {
       }),
       this.prisma.study.update({
         where: { id: study.id },
-        data: { status, risk, sortRank: sortRank(status, risk), error: null },
+        data: { status, risk, viewPosition, sortRank: sortRank(status, risk), error: null },
       }),
     ]);
     this.log.log(`${studyLabel(study.number)}: ${status}, ризик ${risk}, ${processingMs} мс`);

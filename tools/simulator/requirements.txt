@@ -1,0 +1,5 @@
+# Симулятор апарата: збирає DICOM і надсилає C-STORE.
+numpy==2.5.4
+pillow==13.0.0
+pydicom==3.0.2
+pynetdicom==3.0.4

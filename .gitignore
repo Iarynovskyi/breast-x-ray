@@ -18,3 +18,12 @@ golden/
 *.jpg
 *.jpeg
 *.png
+
+# Node / збірки / локальні файли
+dist/
+coverage/
+*.log
+.env.*
+!.env.example
+*.tsbuildinfo
+apps/api/src/generated/

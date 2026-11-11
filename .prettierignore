@@ -1,0 +1,10 @@
+node_modules
+dist
+coverage
+pnpm-lock.yaml
+apps/api/src/generated
+services
+tools
+docs
+model-bundle
+*.md

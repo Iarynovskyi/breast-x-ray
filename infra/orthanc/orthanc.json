@@ -1,0 +1,35 @@
+{
+  "Name": "MEDISCAN",
+
+  "DicomAet": "MEDISCAN",
+  "DicomPort": 4242,
+  "DicomCheckCalledAet": false,
+  "DicomAlwaysAllowStore": true,
+  "DicomAlwaysAllowEcho": true,
+  "DicomAlwaysAllowFind": false,
+  "DicomAlwaysAllowGet": false,
+  "DicomAlwaysAllowMove": false,
+  "DicomCheckModalityHost": false,
+
+  "StableAge": 3,
+  "OverwriteInstances": false,
+  "DeidentifyLogs": true,
+
+  "RemoteAccessAllowed": true,
+  "AuthenticationEnabled": true,
+
+  "ExtraMainDicomTags": {
+    "Series": ["ViewPosition", "BodyPartExamined"]
+  },
+
+  "DicomWeb": {
+    "Enable": true,
+    "Root": "/dicom-web/",
+    "EnableWado": true,
+    "WadoRoot": "/wado"
+  },
+
+  "OHIF": {
+    "DataSource": "dicom-web"
+  }
+}

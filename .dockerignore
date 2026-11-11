@@ -1,0 +1,15 @@
+# Контекст збірки apps/api (корінь репо): лише потрібне, без ваг, знімків і секретів
+**/node_modules
+**/dist
+**/.venv
+**/__pycache__
+.git
+.env
+.env.*
+model-bundle
+services
+tools
+docs
+infra
+apps/api/src/generated
+**/*.log

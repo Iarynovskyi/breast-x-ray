@@ -1,0 +1,20 @@
+[project]
+name = "mediscan-simulator"
+version = "0.1.0"
+description = "Симулятор рентгенівського апарата: PNG / JPEG -> DICOM DX -> C-STORE"
+requires-python = ">=3.12"
+
+[tool.ruff]
+target-version = "py312"
+line-length = 120
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "UP", "B", "SIM", "RUF"]
+ignore = ["RUF001", "RUF002", "RUF003"]
+
+[tool.ruff.lint.isort]
+known-first-party = ["simulator", "tests"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-ra"

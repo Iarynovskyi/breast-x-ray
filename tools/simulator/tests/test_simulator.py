@@ -1,0 +1,173 @@
+"""Симулятор на синтетиці (без знімків пацієнтів): вибір знімків, DICOM, C-STORE на тестовий приймач."""
+
+from __future__ import annotations
+
+import io
+from datetime import datetime
+
+import numpy as np
+import pydicom
+import pytest
+from PIL import Image
+from pynetdicom import AE, evt
+from pynetdicom.sop_class import DigitalXRayImageStorageForPresentation, Verification
+
+from simulator.build import build, load_gray, sim_patient_id, to_bytes
+from simulator.cli import main, parse_rate
+from simulator.source import select
+
+HEADER = (
+    "Image Index,Finding Labels,Follow-up #,Patient ID,Patient Age,Patient Gender,View Position,"
+    "OriginalImage[Width,Height],OriginalImagePixelSpacing[x,y],\n"
+)
+
+
+@pytest.fixture
+def nih_like(tmp_path):
+    """Мініатюрна копія структури NIH: images_001/images/*.png + Data_Entry_2017.csv."""
+    img_dir = tmp_path / "images_001" / "images"
+    img_dir.mkdir(parents=True)
+    rows = []
+    rng = np.random.default_rng(0)
+    plan = {"1": 3, "2": 1, "3": 2, "4": 1, "5": 2}  # пацієнт -> кількість знімків
+    for pid, n in plan.items():
+        for k in range(n):
+            name = f"{int(pid):08d}_{k:03d}.png"
+            Image.fromarray(rng.integers(0, 256, (40, 32), dtype=np.uint8)).save(img_dir / name)
+            view = "AP" if pid == "3" else "PA"
+            rows.append(f"{name},No Finding,{k},{pid},50,M,{view},32,40,0.143,0.139\n")
+    (tmp_path / "Data_Entry_2017.csv").write_text(HEADER + "".join(rows), encoding="utf-8")
+    return tmp_path
+
+
+def test_parse_rate():
+    assert parse_rate("10s") == 10 and parse_rate("500ms") == 0.5 and parse_rate("2m") == 120 and parse_rate("3") == 3
+
+
+def test_select_followups_interleaves_patients(nih_like):
+    shots = select(nih_like, count=5, followups=True, per_patient=2, seed=1)
+    assert len(shots) == 5
+    keys = [s.patient_key for s in shots]
+    assert all(k in ("1", "3", "5") for k in keys)  # лише пацієнти з ≥ 2 знімками
+    # чергування: спершу перші знімки всіх пацієнтів, потім другі
+    assert [s.followup for s in shots] == [0, 0, 0, 1, 1]
+    assert len(set(keys[:3])) == 3 and keys[3:] == keys[:2]
+
+
+def test_select_singles_one_per_patient(nih_like):
+    shots = select(nih_like, count=10, followups=False, per_patient=2, seed=1)
+    assert len(shots) == 5 and len({s.patient_key for s in shots}) == 5
+    assert {s.view for s in shots} == {"PA", "AP"}
+
+
+def test_select_is_deterministic(nih_like):
+    a = select(nih_like, 4, True, 2, seed=7)
+    b = select(nih_like, 4, True, 2, seed=7)
+    assert a == b
+
+
+def test_select_without_csv(tmp_path):
+    for i in range(3):
+        Image.fromarray(np.full((8, 8), i * 50, np.uint8)).save(tmp_path / f"x{i}.jpg")
+    shots = select(tmp_path, 5, followups=False, per_patient=2, seed=0)
+    assert len(shots) == 3 and all(s.view == "PA" for s in shots)
+    with pytest.raises(SystemExit):
+        select(tmp_path, 5, followups=True, per_patient=2, seed=0)
+
+
+def test_sim_patient_id():
+    assert sim_patient_id("1") == "SIM-00001"
+    assert sim_patient_id("abc.png") == sim_patient_id("abc.png") and sim_patient_id("abc.png").startswith("SIM-F")
+
+
+@pytest.mark.parametrize("bits", [8, 16])
+def test_build_dicom(bits):
+    px = np.random.default_rng(1).integers(0, 256, (50, 40), dtype=np.uint8)
+    ds = build(
+        px, patient_id="SIM-00042", view="AP", spacing=(0.14, 0.15), bits=bits, now=datetime(2026, 11, 11, 9, 30)
+    )
+    back = pydicom.dcmread(io.BytesIO(to_bytes(ds)))
+    assert back.Modality == "DX" and back.PhotometricInterpretation == "MONOCHROME2"
+    assert back.PatientID == "SIM-00042" and str(back.PatientName) == "ANON^SIM"
+    assert back.ViewPosition == "AP" and back.StudyDate == "20261111" and back.StudyTime == "093000"
+    assert back.BitsStored == bits
+    expected = px if bits == 8 else px.astype(np.uint16) * 257
+    assert (back.pixel_array == expected).all()
+    assert back.file_meta.TransferSyntaxUID == pydicom.uid.ExplicitVRLittleEndian
+
+
+def test_new_uids_every_time():
+    px = np.zeros((4, 4), np.uint8)
+    a, b = build(px, patient_id="SIM-1"), build(px, patient_id="SIM-1")
+    assert a.StudyInstanceUID != b.StudyInstanceUID and a.SOPInstanceUID != b.SOPInstanceUID
+
+
+def test_load_gray_rgba(tmp_path):
+    rgba = np.zeros((6, 5, 4), np.uint8)
+    rgba[..., :3] = 100
+    rgba[..., 3] = 255
+    Image.fromarray(rgba, "RGBA").save(tmp_path / "a.png")
+    g = load_gray(tmp_path / "a.png")
+    assert g.shape == (6, 5) and (g == 100).all()
+
+
+@pytest.fixture
+def scp():
+    """Тестовий приймач DICOM (Storage SCP) на випадковому порту."""
+    received: list[pydicom.Dataset] = []
+
+    def on_store(event):
+        ds = event.dataset
+        ds.file_meta = event.file_meta
+        received.append(ds)
+        return 0x0000
+
+    ae = AE(ae_title="MEDISCAN")
+    ae.add_supported_context(DigitalXRayImageStorageForPresentation)
+    ae.add_supported_context(Verification)
+    server = ae.start_server(("127.0.0.1", 0), block=False, evt_handlers=[(evt.EVT_C_STORE, on_store)])
+    port = server.server_address[1]
+    yield port, received
+    server.shutdown()
+
+
+def test_send_end_to_end(nih_like, scp):
+    port, received = scp
+    code = main(
+        [
+            "send",
+            "--source",
+            str(nih_like),
+            "--count",
+            "4",
+            "--followups",
+            "--rate",
+            "0",
+            "--port",
+            str(port),
+            "--host",
+            "127.0.0.1",
+            "--bits",
+            "16",
+        ]
+    )
+    assert code == 0
+    assert len(received) == 4
+    ids = [ds.PatientID for ds in received]
+    assert ids[0] == ids[2] and ids[1] == ids[3] and ids[0] != ids[1]  # 2 пацієнти по 2 знімки
+    assert all(ds.Modality == "DX" and ds.BitsStored == 16 for ds in received)
+    assert len({ds.StudyInstanceUID for ds in received}) == 4
+
+
+def test_send_unreachable_node(nih_like):
+    assert main(["send", "--source", str(nih_like), "--count", "1", "--rate", "0", "--port", "1"]) == 2
+
+
+def test_dry_run_no_network(nih_like, tmp_path):
+    out = tmp_path / "out"
+    assert (
+        main(["send", "--source", str(nih_like), "--count", "2", "--rate", "0", "--dry-run", "--save-dir", str(out)])
+        == 0
+    )
+    files = sorted(out.glob("*.dcm"))
+    assert len(files) == 2 and pydicom.dcmread(files[0]).Modality == "DX"

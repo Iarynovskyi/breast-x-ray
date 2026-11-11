@@ -1,8 +1,11 @@
 """FastAPI-застосунок сервісу інференсу (внутрішній; публічні маршрути — у apps/api).
 
-    POST /v1/analyze  (multipart: file)              -> AnalysisResponseDTO (+ triage)
-    POST /v1/heatmap  (multipart: file, disease_id)  -> image/png
-    GET  /v1/health                                  -> HealthDTO
+    POST /v1/analyze        (multipart: file JPEG/PNG)                   -> AnalysisResponseDTO (+ triage)
+    POST /v1/analyze-dicom  (multipart: file DICOM)                      -> те саме + image {width, height} + dicom
+    POST /v1/render         (multipart: file JPEG/PNG/DICOM)             -> image/png, 8 біт, як бачить модель
+    POST /v1/heatmap        (multipart: file, disease_id, format)        -> image/png: overlay 256×256 | mask
+    POST /v1/heatmap-dicom  (multipart: file DICOM, disease_id, format)  -> image/png: mask (за замовч.) | overlay
+    GET  /v1/health                                                      -> HealthDTO
 
 Запуск: uvicorn inference.main:app --host 127.0.0.1 --port 8001
 """
@@ -11,12 +14,13 @@ from __future__ import annotations
 
 import logging
 from contextlib import asynccontextmanager
+from typing import Literal
 
 from fastapi import FastAPI, File, Form, HTTPException, Response, UploadFile
 
 from . import __version__
 from .config import Settings
-from .schemas import AnalysisResponseDTO, HealthDTO
+from .schemas import AnalysisDicomResponseDTO, AnalysisResponseDTO, HealthDTO
 from .service import BadInput, InferenceService
 
 log = logging.getLogger("inference")
@@ -59,16 +63,53 @@ def create_app(settings: Settings | None = None, service: InferenceService | Non
             log.exception("analyze: внутрішня помилка")
             raise HTTPException(status_code=500, detail="Внутрішня помилка аналізу") from e
 
-    @app.post("/v1/heatmap", response_class=Response, responses={200: {"content": {"image/png": {}}}})
-    def heatmap(file: UploadFile = File(...), disease_id: int = Form(...)):
-        s = svc()
+    def run(name: str, fn, *args):
         try:
-            return Response(content=s.heatmap_png(read(file, s.max_bytes), disease_id), media_type="image/png")
+            return fn(*args)
         except BadInput as e:
             raise HTTPException(status_code=400, detail=str(e)) from e
         except Exception as e:
-            log.exception("heatmap: внутрішня помилка")
-            raise HTTPException(status_code=500, detail="Внутрішня помилка Grad-CAM") from e
+            log.exception("%s: внутрішня помилка", name)
+            raise HTTPException(status_code=500, detail="Внутрішня помилка сервісу інференсу") from e
+
+    def png(content: bytes) -> Response:
+        return Response(content=content, media_type="image/png")
+
+    png_doc = {200: {"content": {"image/png": {}}}}
+
+    @app.post("/v1/analyze-dicom", response_model=AnalysisDicomResponseDTO)
+    def analyze_dicom(file: UploadFile = File(...)):
+        s = svc()
+        return run("analyze-dicom", s.analyze_dicom, read(file, s.max_bytes))
+
+    @app.post("/v1/render", response_class=Response, responses=png_doc)
+    def render(file: UploadFile = File(...)):
+        s = svc()
+        return png(run("render", s.render_png, read(file, s.max_bytes)))
+
+    def heatmap_impl(file: UploadFile, disease_id: int, fmt: str, kind: str) -> Response:
+        s = svc()
+        fn = s.heatmap_mask_png if fmt == "mask" else s.heatmap_png
+        return png(run("heatmap", fn, read(file, s.max_bytes), disease_id, kind))
+
+    @app.post("/v1/heatmap", response_class=Response, responses=png_doc)
+    def heatmap(
+        file: UploadFile = File(...),
+        disease_id: int = Form(...),
+        format: Literal["overlay", "mask"] = Form("overlay"),
+    ):
+        """Вхід — JPEG / PNG (або DICOM з преамбулою). overlay — готове накладання 256×256 (формат кроку 1);
+        mask — сіра маска 0..255 у розмірі /v1/render (без pad)."""
+        return heatmap_impl(file, disease_id, format, "auto")
+
+    @app.post("/v1/heatmap-dicom", response_class=Response, responses=png_doc)
+    def heatmap_dicom(
+        file: UploadFile = File(...),
+        disease_id: int = Form(...),
+        format: Literal["overlay", "mask"] = Form("mask"),
+    ):
+        """Вхід — DICOM. За замовчуванням — маска в розмірі /v1/render."""
+        return heatmap_impl(file, disease_id, format, "dicom")
 
     @app.get("/v1/health", response_model=HealthDTO)
     def health():

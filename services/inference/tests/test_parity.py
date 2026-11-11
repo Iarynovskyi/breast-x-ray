@@ -9,6 +9,9 @@ probs.npy, cam_<id>.npy, heatmap_<id>.jpg). Не задано — тест пр�
 Додатково (суворіше за таск, з manifest.tolerances_suggested): logits ≤ 1e-4, ood_score ≤ 1e-4, unreliable — точно,
 порядок predictions — точно.
 
+Синтетичні еталони (synthetic_*): guard v2 (крок 1b) робить їх unreliable, тож звіт, input_warnings,
+unreliable і ood_score для них звіряються з tests/golden_v2/; решта — з v1. Реальні знімки val — повністю з v1.
+
 Heatmap перевіряється двічі: маска CAM проти cam_<id>.npy (числа) і PNG з /v1/heatmap проти heatmap_<id>.jpg
 (готове зображення; JPEG еталона стиснений із втратами, тож тут лише кореляція).
 """
@@ -33,6 +36,8 @@ TOL_OOD = 1e-4
 MIN_CORR = 0.99
 
 GOLDEN = os.environ.get("GOLDEN_DIR")
+V2 = Path(__file__).parent / "golden_v2"
+V2_FIELDS = ("global_report", "removed_sentences", "input_warnings", "unreliable", "ood_score")
 
 
 def _items():
@@ -62,8 +67,14 @@ def test_parity(item, service, client):
     path = _input_file(gdir)
     data = path.read_bytes()
     ref = json.loads((gdir / "response.json").read_text(encoding="utf-8"))
-    fails: list[str] = []
     row = {"id": item["id"]}
+    # Guard v2 (крок 1b) свідомо змінив відповідь на синтетичних входах: поля захисту й звіт беруться з
+    # очікуваної відповіді v2, усе інше (тензор, logits, probs, рішення, CAM) — як і раніше, з v1.
+    v2 = V2 / f"{item['id']}.json"
+    if v2.exists():
+        ref_v2 = json.loads(v2.read_text(encoding="utf-8"))
+        ref.update({k: ref_v2[k] for k in V2_FIELDS})
+        row["id"] += " (v2)"
 
     # ---- тензор, logits, ймовірності (кроки сервісу без HTTP)
     b = service.bundle

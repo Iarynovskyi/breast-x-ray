@@ -10,3 +10,10 @@ fastapi==0.162.4
 uvicorn==0.54.0
 pydantic==2.14.3
 python-multipart==0.0.33  # потрібен FastAPI для multipart (File / Form)
+# DICOM (крок фази 1): читання + декодери стиснення JPEG / JPEG-LS / JPEG 2000 / RLE (див. inference/dicom.py)
+pydicom==3.0.2
+pylibjpeg==2.1.0
+pylibjpeg-libjpeg==2.5.0
+pylibjpeg-openjpeg==2.6.0
+pylibjpeg-rle==2.2.0
+pyjpegls==1.5.1

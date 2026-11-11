@@ -1,0 +1,70 @@
+{
+  "created_at": "2026-11-11T13:26:40",
+  "service_version": "0.1.0",
+  "input_guard_version": 2,
+  "settings": {
+    "device": "cpu",
+    "threshold_method": "f1",
+    "triage_target": 0.95,
+    "backend": "onnx"
+  },
+  "bundle": {
+    "classifier_run": "run_059_convnext_small_photoaug_ft055",
+    "created_at": "2026-11-11T12:50:00"
+  },
+  "items": [
+    {
+      "id": "synthetic_gray",
+      "why": "однотонне сіре 512x512 (128); вхід еталона етапу A",
+      "codes": [
+        "uniform"
+      ]
+    },
+    {
+      "id": "synthetic_rot_noise",
+      "why": "градієнт + гаусів шум (σ 25), повернуте на 90°, 384x512; вхід еталона етапу A",
+      "codes": [
+        "no_structure"
+      ]
+    },
+    {
+      "id": "synthetic_black",
+      "why": "чорне 512x512",
+      "codes": [
+        "uniform"
+      ]
+    },
+    {
+      "id": "synthetic_white",
+      "why": "біле 512x512",
+      "codes": [
+        "uniform"
+      ]
+    },
+    {
+      "id": "synthetic_noise",
+      "why": "рівномірний шум 0..255 без градієнта, 512x512",
+      "codes": [
+        "no_structure",
+        "unusual_image"
+      ]
+    },
+    {
+      "id": "synthetic_color_photo",
+      "why": "кольорове фото не-рентгену (пейзаж з будинком), 640x480",
+      "codes": [
+        "not_xray_color",
+        "unusual_image"
+      ]
+    },
+    {
+      "id": "synthetic_tiny",
+      "why": "дуже маленьке зображення 40x48 з розмитими плямами",
+      "codes": [
+        "too_small",
+        "not_frontal"
+      ]
+    }
+  ],
+  "note": "синтетика без даних пацієнтів; synthetic_gray і synthetic_rot_noise — ті самі входи, що в еталонах етапу A (v1), відповіді змінено guard v2"
+}

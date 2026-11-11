@@ -15,7 +15,7 @@ from typing import Any
 import cv2
 import numpy as np
 
-from . import __version__
+from . import __version__, dicom, guard
 from .config import Settings
 from .runtime import (
     SOURCE_MD5,
@@ -105,36 +105,70 @@ class InferenceService:
             _ = b.decoder
 
     # ------------------------------------------------------------------ вхід
-    def decode(self, data: bytes) -> np.ndarray:
+    def _check_size(self, data: bytes) -> None:
         if not data:
             raise BadInput("Порожній файл")
         if len(data) > self.max_bytes:
             raise BadInput(f"Файл більший за {self.settings.max_upload_mb} MB")
+
+    def decode(self, data: bytes) -> np.ndarray:
+        """JPEG / PNG -> RGB uint8."""
+        self._check_size(data)
         try:
             return decode_image(data)
         except ValueError as e:
             raise BadInput(str(e)) from e
 
+    def decode_dicom(self, data: bytes) -> dicom.DicomImage:
+        """DICOM -> RGB uint8 + опис перетворення (inference/dicom.py)."""
+        self._check_size(data)
+        try:
+            return dicom.dicom_to_image(data, histeq=self.settings.dicom_histeq, voi=self.settings.dicom_voi)
+        except dicom.DicomError as e:
+            raise BadInput(str(e)) from e
+
+    def load(self, data: bytes, kind: str = "auto") -> np.ndarray:
+        """kind=auto: JPEG / PNG або DICOM (за сигнатурою Part 10 'DICM'); kind=dicom: лише DICOM. -> RGB uint8."""
+        self._check_size(data)
+        if kind == "dicom" or dicom.is_dicom(data):
+            return self.decode_dicom(data).rgb
+        return self.decode(data)
+
     # ------------------------------------------------------------------ операції
     def analyze(self, data: bytes, debug: bool = False) -> dict[str, Any]:
-        rgb = self.decode(data)
+        return self.analyze_rgb(self.decode(data), debug)
+
+    def analyze_dicom(self, data: bytes, debug: bool = False) -> dict[str, Any]:
+        """Те саме, що analyze, плюс розміри зображення (як у render) і опис перетворення DICOM."""
+        img = self.decode_dicom(data)
+        res = self.analyze_rgb(img.rgb, debug)
+        h, w = img.rgb.shape[:2]
+        res["image"] = {"width": int(w), "height": int(h)}
+        res["dicom"] = img.info
+        return res
+
+    def analyze_rgb(self, rgb: np.ndarray, debug: bool = False) -> dict[str, Any]:
         b = self.bundle
+        warnings = quality_warnings(rgb, b.guard) if b.guard.get("enabled", True) else []
+        warnings = guard.apply(warnings, rgb)
         with self._lock:
             x = preprocess(rgb, b.spec)
             out = b.classify(x)
             probs = calibrate(out["logits"], b.calib, b.names)[0]
             rows = decide(probs, b.thr, b.labels)
-            levels = {r["name_en"]: r["level"] for r in rows}
-            text, removed, raw = b.report(out, levels)
-        warnings = quality_warnings(rgb, b.guard) if b.guard.get("enabled", True) else []
-        ood = b.view_detector.scores(out["pooled"][0]) if b.view_detector is not None else None
+            ood = b.view_detector.scores(out["pooled"][0]) if b.view_detector is not None else None
+            verdict = guard_verdict(warnings, ood, b.guard)
+            # Ненадійний вхід: звіт не генеруємо (декодер на такому вході пише впевнений, але вигаданий текст).
+            text, removed, raw = "", [], ""
+            if not verdict["unreliable"]:
+                text, removed, raw = b.report(out, {r["name_en"]: r["level"] for r in rows})
         res: dict[str, Any] = {
             "status": "success",
             "global_report": text,
             "predictions": rows,
             "removed_sentences": removed,
         }
-        res.update(guard_verdict(warnings, ood, b.guard))
+        res.update(verdict)
         res["triage"] = self.triage(probs, unreliable=res["unreliable"])
         if debug:
             res["_debug"] = {"x": x, "logits": out["logits"][0], "probs": probs, "raw_report": raw, "ood": ood}
@@ -153,23 +187,38 @@ class InferenceService:
             "target_sensitivity": float(self.settings.triage_target),
         }
 
-    def cam(self, data: bytes, disease_id: int) -> tuple[np.ndarray, np.ndarray]:
-        """-> (вхідний тензор [1, 3, S, S], CAM [S, S] у [0, 1])."""
+    def cam(self, data: bytes, disease_id: int, kind: str = "auto") -> tuple[np.ndarray, np.ndarray]:
+        """-> (вхідний тензор [1, 3, S, S], CAM [S, S] у [0, 1]). Вхід — JPEG / PNG або DICOM."""
+        x, cam, _ = self._cam(data, disease_id, kind)
+        return x, cam
+
+    def _cam(self, data: bytes, disease_id: int, kind: str) -> tuple[np.ndarray, np.ndarray, tuple[int, int]]:
         n = len(self.bundle.names)
         if not 0 <= int(disease_id) < n:
             raise BadInput(f"disease_id має бути в межах 0..{n - 1}")
-        rgb = self.decode(data)
+        rgb = self.load(data, kind)
         with self._lock:
             x = preprocess(rgb, self.bundle.spec)
-            return x, self.bundle.gradcam(x, int(disease_id))
+            return x, self.bundle.gradcam(x, int(disease_id)), rgb.shape[:2]
 
-    def heatmap_png(self, data: bytes, disease_id: int) -> bytes:
-        x, cam = self.cam(data, disease_id)
+    def heatmap_png(self, data: bytes, disease_id: int, kind: str = "auto") -> bytes:
+        """Готове накладання CAM на знімок 256×256 (формат кроку 1, для сумісності)."""
+        x, cam = self.cam(data, disease_id, kind)
         vis = show_cam_on_image(denormalize(x, self.bundle.spec), cam)
-        ok, buf = cv2.imencode(".png", cv2.cvtColor(vis, cv2.COLOR_RGB2BGR))
-        if not ok:
-            raise RuntimeError("Не вдалося закодувати PNG")
-        return buf.tobytes()
+        return _png(cv2.cvtColor(vis, cv2.COLOR_RGB2BGR))
+
+    def heatmap_mask_png(self, data: bytes, disease_id: int, kind: str = "auto") -> bytes:
+        """Маска CAM: сіра 8-бітна PNG (0..255 = CAM 0..1), без pad і в розмірі render (H×W оригіналу).
+        Фронт накладає її поверх render з власною палітрою й прозорістю."""
+        _, cam, (h, w) = self._cam(data, disease_id, kind)
+        return _png(cam_to_mask(cam, h, w, int(self.bundle.spec["img_size"])))
+
+    def render_png(self, data: bytes) -> bytes:
+        """8-бітне зображення, яке бачить модель, до resize і pad (сіре, якщо R = G = B)."""
+        rgb = self.load(data)
+        if (rgb[..., 0] == rgb[..., 1]).all() and (rgb[..., 1] == rgb[..., 2]).all():
+            return _png(rgb[..., 0])
+        return _png(cv2.cvtColor(rgb, cv2.COLOR_RGB2BGR))
 
     def health(self) -> dict[str, Any]:
         b = self.bundle
@@ -181,6 +230,32 @@ class InferenceService:
             "threshold_method": b.thr["active"],
             "triage_target": float(self.settings.triage_target) if self.triage_key else None,
             "nlp_loaded": b.nlp is not None,
+            "input_guard_version": guard.GUARD_VERSION,
+            "dicom": {"histeq": self.settings.dicom_histeq, "voi": self.settings.dicom_voi},
             "runtime_in_sync": self.runtime_in_sync,
             "model_card": strip_paths(b.card),
         }
+
+
+def resized_box(h: int, w: int, size: int) -> tuple[int, int, int, int]:
+    """Геометрія preprocess: (top, left, new_h, new_w) зображення всередині квадрата size×size."""
+    scale = size / max(h, w)
+    nh, nw = max(1, round(h * scale)), max(1, round(w * scale))
+    top = int((size - nh) / 2.0) if nh < size else 0
+    left = int((size - nw) / 2.0) if nw < size else 0
+    return top, left, nh, nw
+
+
+def cam_to_mask(cam: np.ndarray, h: int, w: int, size: int) -> np.ndarray:
+    """CAM [S, S] на квадраті з pad -> uint8 [h, w]: обрізати pad, масштабувати до оригіналу."""
+    top, left, nh, nw = resized_box(h, w, size)
+    crop = cam[top : top + nh, left : left + nw].astype(np.float32)
+    up = cv2.resize(crop, (w, h), interpolation=cv2.INTER_LINEAR)
+    return np.clip(np.rint(up * 255.0), 0, 255).astype(np.uint8)
+
+
+def _png(img: np.ndarray) -> bytes:
+    ok, buf = cv2.imencode(".png", img)
+    if not ok:
+        raise RuntimeError("Не вдалося закодувати PNG")
+    return buf.tobytes()

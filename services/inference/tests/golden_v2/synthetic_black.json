@@ -1,0 +1,148 @@
+{
+  "status": "success",
+  "global_report": "",
+  "predictions": [
+    {
+      "id": 13,
+      "name_en": "Support Devices",
+      "name_uk": "Медичні пристрої",
+      "probability": 0.2736869156360626,
+      "threshold": 0.294628,
+      "is_detected": false,
+      "level": "unlikely"
+    },
+    {
+      "id": 9,
+      "name_en": "Pleural Effusion",
+      "name_uk": "Плевральний випіт",
+      "probability": 0.26799124479293823,
+      "threshold": 0.341104,
+      "is_detected": false,
+      "level": "unlikely"
+    },
+    {
+      "id": 0,
+      "name_en": "Atelectasis",
+      "name_uk": "Ателектаз",
+      "probability": 0.2631235122680664,
+      "threshold": 0.298779,
+      "is_detected": false,
+      "level": "unlikely"
+    },
+    {
+      "id": 7,
+      "name_en": "Lung Opacity",
+      "name_uk": "Затемнення в легенях",
+      "probability": 0.1929658055305481,
+      "threshold": 0.28257,
+      "is_detected": false,
+      "level": "unlikely"
+    },
+    {
+      "id": 8,
+      "name_en": "No Finding",
+      "name_uk": "Без патологій",
+      "probability": 0.18344932794570923,
+      "threshold": 0.224763,
+      "is_detected": false,
+      "level": "possible"
+    },
+    {
+      "id": 1,
+      "name_en": "Cardiomegaly",
+      "name_uk": "Кардіомегалія",
+      "probability": 0.1785174310207367,
+      "threshold": 0.297656,
+      "is_detected": false,
+      "level": "unlikely"
+    },
+    {
+      "id": 3,
+      "name_en": "Edema",
+      "name_uk": "Набряк легень",
+      "probability": 0.15256334841251373,
+      "threshold": 0.234959,
+      "is_detected": false,
+      "level": "unlikely"
+    },
+    {
+      "id": 5,
+      "name_en": "Fracture",
+      "name_uk": "Перелом",
+      "probability": 0.1399497091770172,
+      "threshold": 0.180537,
+      "is_detected": false,
+      "level": "unlikely"
+    },
+    {
+      "id": 11,
+      "name_en": "Pneumonia",
+      "name_uk": "Пневмонія",
+      "probability": 0.07233471423387527,
+      "threshold": 0.170496,
+      "is_detected": false,
+      "level": "unlikely"
+    },
+    {
+      "id": 12,
+      "name_en": "Pneumothorax",
+      "name_uk": "Пневмоторакс",
+      "probability": 0.07125887274742126,
+      "threshold": 0.242116,
+      "is_detected": false,
+      "level": "unlikely"
+    },
+    {
+      "id": 4,
+      "name_en": "Enlarged Cardiomediastinum",
+      "name_uk": "Розширення середостіння",
+      "probability": 0.057768549770116806,
+      "threshold": 0.135959,
+      "is_detected": false,
+      "level": "unlikely"
+    },
+    {
+      "id": 2,
+      "name_en": "Consolidation",
+      "name_uk": "Консолідація",
+      "probability": 0.043704330921173096,
+      "threshold": 0.150253,
+      "is_detected": false,
+      "level": "unlikely"
+    },
+    {
+      "id": 6,
+      "name_en": "Lung Lesion",
+      "name_uk": "Ураження легень",
+      "probability": 0.0364363007247448,
+      "threshold": 0.152642,
+      "is_detected": false,
+      "level": "unlikely"
+    },
+    {
+      "id": 10,
+      "name_en": "Pleural Other",
+      "name_uk": "Інші плевральні патології",
+      "probability": 0.008392262272536755,
+      "threshold": 0.163698,
+      "is_detected": false,
+      "level": "unlikely"
+    }
+  ],
+  "removed_sentences": [],
+  "input_warnings": [
+    {
+      "code": "uniform",
+      "severity": "severe",
+      "message": "Зображення однотонне (розмах яскравості 0 з 255): на ньому немає знімка."
+    }
+  ],
+  "ood_score": 0.1949544670339356,
+  "unreliable": true,
+  "triage": {
+    "score": 0.8165506720542908,
+    "threshold": 0.7657348439097404,
+    "decision": "review",
+    "target_sensitivity": 0.95
+  }
+}

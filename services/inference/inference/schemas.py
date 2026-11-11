@@ -52,6 +52,36 @@ class AnalysisResponseDTO(BaseModel):
     triage: TriageDTO | None = None
 
 
+class ImageSizeDTO(BaseModel):
+    width: int
+    height: int
+
+
+class DicomInfoDTO(BaseModel):
+    """Як DICOM перетворено у 8 біт (без даних пацієнта)."""
+
+    modality: str
+    photometric: str
+    bits_stored: int
+    frames: int
+    transfer_syntax: str
+    modality_lut: bool
+    voi_lut: bool
+    normalized: bool = Field(description="min-max до 0..255 (як MIMIC-CXR-JPG); false для 8-бітних даних")
+    inverted: bool = Field(description="MONOCHROME1 -> інвертовано")
+    histeq: bool = Field(description="вирівнювання гістограми (як MIMIC-CXR-JPG)")
+
+
+class AnalysisDicomResponseDTO(AnalysisResponseDTO):
+    image: ImageSizeDTO = Field(description="розмір 8-бітного зображення (як у /v1/render)")
+    dicom: DicomInfoDTO
+
+
+class DicomSettingsDTO(BaseModel):
+    histeq: Literal["auto", "always", "never"]
+    voi: Literal["none", "apply"]
+
+
 class HealthDTO(BaseModel):
     status: str
     version: str
@@ -60,6 +90,8 @@ class HealthDTO(BaseModel):
     threshold_method: str
     triage_target: float | None
     nlp_loaded: bool
+    input_guard_version: int = Field(description="2 — захист пакета + однотонні входи і входи без структури")
+    dicom: DicomSettingsDTO
     runtime_in_sync: bool = Field(
         description="копія bundle_runtime у сервісі зроблена з того самого файлу, що в пакеті"
     )

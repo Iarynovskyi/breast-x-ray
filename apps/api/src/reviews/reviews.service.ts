@@ -17,6 +17,8 @@ import { EventsService } from '../events/events.service';
 import type { Analysis, Prisma, Review, ReviewVerdict, Study, User } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { RedisService } from '../redis/redis.service';
+import { ResultsQueue } from '../results/results.queue';
+import { IngestService } from '../studies/ingest.service';
 import { buildSummaryUk } from '../summary/summary';
 import type { ReviewStateDto, SaveReviewDto, VerdictInputDto } from './review.dto';
 
@@ -80,6 +82,8 @@ export class ReviewsService {
     private readonly redis: RedisService,
     private readonly audit: AuditService,
     private readonly events: EventsService,
+    private readonly results: ResultsQueue,
+    private readonly ingest: IngestService,
   ) {}
 
   private async load(studyId: string, db: Prisma.TransactionClient = this.prisma): Promise<StudyFull> {
@@ -134,6 +138,7 @@ export class ReviewsService {
       })),
       conclusion: r?.conclusion ?? null,
       conclusionTemplate: templateConclusion(s),
+      pacsHeatmapClass: r?.pacsHeatmapClass ?? null,
       confirmed: confirmedAt ? { login: r!.confirmedBy?.login ?? '—', at: confirmedAt } : null,
       updated: r?.updatedAt ? { login: r.updatedBy?.login ?? '—', at: r.updatedAt } : null,
       lock,
@@ -317,6 +322,7 @@ export class ReviewsService {
           confirmedAt: now,
           lockedById: null,
           lockedUntil: null,
+          ...(dto.pacsHeatmapClass !== undefined ? { pacsHeatmapClass: dto.pacsHeatmapClass } : {}),
         },
       });
       await tx.study.update({
@@ -340,6 +346,7 @@ export class ReviewsService {
       ip,
     });
     this.emit(after, 'reviewed');
+    if (this.config.RESULTS_TO_PACS === 'confirmed') await this.results.enqueue(studyId, 'confirmed');
     return this.state(after, me);
   }
 
@@ -388,8 +395,21 @@ export class ReviewsService {
       },
       ip,
     });
+    // після підтвердження надійшли нові знімки: тепер лікар вирішив переглянути — краща проєкція йде на повторний аналіз
+    await this.ingest.reconsiderAfterUnconfirm(studyId);
     const after = await this.load(studyId);
-    this.emit(after, status);
+    this.emit(after, after.status);
+    // у PACS уже є підтверджений висновок — нова версія SR з позначкою «скасовано» (стару не видаляємо)
+    if (this.config.RESULTS_TO_PACS === 'confirmed') {
+      const sent = await this.prisma.pacsExport.count({ where: { studyId, kind: 'confirmed' } });
+      if (sent) {
+        await this.results.enqueue(studyId, 'revoked', {
+          by: me.login,
+          at: new Date().toISOString(),
+          reason: reason.trim(),
+        });
+      }
+    }
     return this.state(after, me);
   }
 }

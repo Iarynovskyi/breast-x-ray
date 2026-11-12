@@ -53,6 +53,19 @@ export class SaveReviewDto {
   @IsString()
   @MaxLength(CONCLUSION_MAX)
   conclusion?: string | null;
+
+  @ApiPropertyOptional({
+    nullable: true,
+    minimum: 0,
+    maximum: 13,
+    description:
+      'лише для підтвердження: стан для теплової карти в Secondary Capture для PACS; null — найімовірніший',
+  })
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  @Max(13)
+  pacsHeatmapClass?: number | null;
 }
 
 export class LockDto {
@@ -102,6 +115,10 @@ export class ReviewStateDto {
   @ApiPropertyOptional({ description: 'висновок лікаря; null — ще не редагував' }) conclusion!: string | null;
   @ApiPropertyOptional({ description: 'шаблонний висновок українською — початкове значення' })
   conclusionTemplate!: string | null;
+  @ApiPropertyOptional({
+    description: 'стан для теплової карти в PACS (вибір лікаря); null — найімовірніший',
+  })
+  pacsHeatmapClass!: number | null;
   @ApiPropertyOptional({ type: UserStampDto }) confirmed!: UserStampDto | null;
   @ApiPropertyOptional({ type: UserStampDto, description: 'останнє збереження чернетки' })
   updated!: UserStampDto | null;

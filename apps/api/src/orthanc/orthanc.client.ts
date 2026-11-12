@@ -36,6 +36,14 @@ export interface OrthancInstance {
   IndexInSeries?: number;
 }
 
+export interface OrthancUploadResult {
+  ID: string;
+  ParentStudy: string;
+  ParentSeries: string;
+  ParentPatient?: string;
+  Status: string;
+}
+
 export class OrthancError extends Error {
   constructor(
     message: string,
@@ -57,11 +65,12 @@ export class OrthancClient {
     this.auth = `Basic ${Buffer.from(`${config.ORTHANC_USER}:${config.ORTHANC_PASSWORD}`).toString('base64')}`;
   }
 
-  private async request(path: string, timeoutMs = 15_000): Promise<Response> {
+  private async request(path: string, timeoutMs = 15_000, init: RequestInit = {}): Promise<Response> {
     let res: Response;
     try {
       res = await fetch(`${this.base}${path}`, {
-        headers: { Authorization: this.auth },
+        ...init,
+        headers: { Authorization: this.auth, ...(init.headers as Record<string, string> | undefined) },
         signal: AbortSignal.timeout(timeoutMs),
       });
     } catch (e) {
@@ -112,8 +121,9 @@ export class OrthancClient {
    */
   async firstXrayInstance(
     studyId: string,
+    seriesList?: OrthancSeries[],
   ): Promise<{ instanceId: string; viewPosition: string | null } | null> {
-    const series = pickSeries(await this.seriesOfStudy(studyId));
+    const series = pickSeries(seriesList ?? (await this.seriesOfStudy(studyId)));
     if (!series) return null;
     const instances = await this.instancesOfSeries(series.ID);
     const num = (i: OrthancInstance) => Number(i.MainDicomTags.InstanceNumber ?? i.IndexInSeries ?? 0);
@@ -121,6 +131,34 @@ export class OrthancClient {
     if (!instances.length) return null;
     const view = (series.MainDicomTags.ViewPosition ?? '').trim().toUpperCase();
     return { instanceId: instances[0].ID, viewPosition: view || null };
+  }
+
+  /** Завантажити інстанцію (REST POST /instances). Status: Success | AlreadyStored. */
+  async uploadInstance(dicom: Buffer): Promise<OrthancUploadResult> {
+    const res = await this.request('/instances', 120_000, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/dicom' },
+      body: new Uint8Array(dicom),
+    });
+    return (await res.json()) as OrthancUploadResult;
+  }
+
+  /** Зареєструвати / оновити DICOM-модальність (зовнішній PACS) — до перезапуску Orthanc, тому перед кожним C-STORE. */
+  async putModality(name: string, m: { aet: string; host: string; port: number }): Promise<void> {
+    await this.request(`/modalities/${encodeURIComponent(name)}`, 15_000, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ AET: m.aet, Host: m.host, Port: m.port }),
+    });
+  }
+
+  /** C-STORE ресурсів (Orthanc ID) у модальність. */
+  async storeToModality(name: string, resources: string[]): Promise<void> {
+    await this.request(`/modalities/${encodeURIComponent(name)}/store`, 120_000, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ Resources: resources, Synchronous: true }),
+    });
   }
 
   system(): Promise<{ Version: string; DicomAet: string; DicomPort: number }> {

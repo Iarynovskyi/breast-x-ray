@@ -1,5 +1,5 @@
 import type { Prediction } from '../common/types';
-import { buildSummaryUk } from './summary';
+import { buildSummaryUk, SUMMARY_NOTE_UK } from './summary';
 import templates from './templates.uk.json';
 
 function p(name_en: string, name_uk: string, probability: number, level: Prediction['level']): Prediction {
@@ -22,7 +22,9 @@ describe('buildSummaryUk', () => {
     expect(lines[0]).toBe('Ймовірні ознаки: кардіомегалія, плевральний випіт.');
     expect(lines[1]).toBe('Можливі ознаки: набряк легень.');
     expect(lines[2]).toBe(templates.devices);
-    expect(lines.at(-1)).toBe(templates.footer);
+    expect(lines.at(-1)).toBe(templates.devices);
+    expect(text).not.toContain(SUMMARY_NOTE_UK); // службове речення — не частина висновку
+    expect(text).not.toContain('сформовано автоматично');
     expect(text).not.toContain('пневмоторакс');
     expect(text).not.toContain('Без патологій');
   });
@@ -33,7 +35,7 @@ describe('buildSummaryUk', () => {
       p('Edema', 'Набряк легень', 0.1, 'unlikely'),
     ];
     const text = buildSummaryUk({ predictions: preds, unreliable: false, inputWarnings: [] });
-    expect(text.split('\n')).toEqual([templates.noFindings, templates.footer]);
+    expect(text.split('\n')).toEqual([templates.noFindings]);
   });
 
   it('«переглянути» без знахідок — норма не підтверджена (а не «не виявлено»)', () => {
@@ -56,7 +58,7 @@ describe('buildSummaryUk', () => {
     expect(text).toContain('Зауваження щодо якості: Низький контраст.');
   });
 
-  it('ненадійний знімок: лише причини (severe) і застереження, без переліку станів', () => {
+  it('ненадійний знімок: лише причини (severe), без переліку станів', () => {
     const text = buildSummaryUk({
       predictions: BASE,
       unreliable: true,
@@ -67,7 +69,7 @@ describe('buildSummaryUk', () => {
     });
     expect(text).toBe(
       `Знімок ненадійний для автоматичного аналізу: Схоже, це не фронтальна проєкція. Структурований висновок ` +
-        `не сформовано, знімок потребує перегляду лікарем.\n${templates.footer}`,
+        `не сформовано, знімок потребує перегляду лікарем.`,
     );
     expect(text).not.toContain('кардіомегалія');
   });
@@ -82,6 +84,11 @@ describe('buildSummaryUk', () => {
     expect(buildSummaryUk({ predictions: preds, unreliable: false, inputWarnings: [] })).toContain(
       'Можливі ознаки: набряк легень.',
     );
+  });
+
+  it('службове речення — окремо (примітка картки й колонтитул PDF)', () => {
+    expect(SUMMARY_NOTE_UK).toBe(templates.note);
+    expect(SUMMARY_NOTE_UK).toMatch(/^Шаблон висновку сформовано автоматично.*перевірки лікарем\.$/);
   });
 
   it('шаблони можна підмінити', () => {

@@ -21,6 +21,7 @@ import { APP_CONFIG, type AppConfig } from '../config/config';
 import { OrthancClient } from '../orthanc/orthanc.client';
 import { PrismaService } from '../prisma/prisma.service';
 import { StudiesService } from '../studies/studies.service';
+import { SUMMARY_NOTE_UK } from '../summary/summary';
 import { reportImage, reportOverlay } from './pdf-images';
 
 export const PDF_DISCLAIMER = 'Не є медичним виробом. Остаточне рішення приймає лікар.';
@@ -234,6 +235,7 @@ export class ReportPdfService {
             margin: [0, 4, 0, 0],
           },
           { text: `ID звіту: ${reportId}`, fontSize: 7.5, color: C.muted },
+          { text: SUMMARY_NOTE_UK, fontSize: 7.5, color: C.muted },
           { text: PDF_DISCLAIMER, fontSize: 8, bold: true, color: C.text, margin: [0, 2, 0, 0] },
         ],
       }),

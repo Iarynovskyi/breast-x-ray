@@ -61,12 +61,30 @@ export const envSchema = z.object({
   /** Невдалих спроб входу поспіль до блокування логіна і тривалість блокування, хв. */
   LOGIN_MAX_ATTEMPTS: z.coerce.number().int().min(1).default(5),
   LOGIN_LOCK_MIN: z.coerce.number().positive().default(15),
+  /** М'яке обмеження за IP: понад LOGIN_IP_MAX_FAILS невдалих входів за LOGIN_IP_WINDOW_MIN хв -> 429 на LOGIN_IP_BLOCK_MIN хв. */
+  LOGIN_IP_MAX_FAILS: z.coerce.number().int().min(1).default(30),
+  LOGIN_IP_WINDOW_MIN: z.coerce.number().positive().default(15),
+  LOGIN_IP_BLOCK_MIN: z.coerce.number().positive().default(15),
   /** Express «trust proxy»: від яких адрес приймати X-Forwarded-For / -Proto (nginx у мережі compose). */
   TRUST_PROXY: z.string().default('loopback, linklocal, uniquelocal'),
   /** Назва закладу / відділення в шапці PDF. */
   FACILITY_NAME: z.string().min(1).default('Медичний заклад'),
   /** true — у PDF ім'я та PatientID пацієнта (читаються з Orthanc у момент генерації, ніде не зберігаються). */
   PDF_PATIENT_DETAILS: flag(false),
+
+  // ---------------------------------------------------------------- фаза 3: завантаження, результати в PACS
+  /** Максимальний розмір одного завантаженого файлу, МБ. */
+  MAX_UPLOAD_MB: z.coerce.number().positive().max(200).default(20),
+  /** Результати в Orthanc / PACS: off — ні; ai — після аналізу моделі; confirmed — після підтвердження лікарем. */
+  RESULTS_TO_PACS: z.enum(['off', 'ai', 'confirmed']).default('confirmed'),
+  /** Зовнішній PACS для пересилання серій MediScan AI (C-STORE з Orthanc): AE@host:port; порожньо — не пересилати. */
+  PACS_DESTINATION: z
+    .string()
+    .default('')
+    .refine(
+      (v) => v === '' || /^[A-Za-z0-9 ._-]{1,16}@[A-Za-z0-9.-]+:\d{1,5}$/.test(v),
+      'очікується AE@host:port, напр. PACS@192.168.1.10:104',
+    ),
 });
 
 export type AppConfig = z.infer<typeof envSchema>;

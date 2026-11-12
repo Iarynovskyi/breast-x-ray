@@ -41,6 +41,13 @@ export const ROUTES: RouteCase[] = [
     roles: ['doctor'],
     body: { reason: 'перевірка ролей' },
   },
+  // фаза 3: ручне завантаження (лаборант і лікар)
+  { method: 'get', path: '/api/uploads/config', roles: ['technician', 'doctor'] },
+  { method: 'get', path: '/api/patients?search=1', roles: ['technician', 'doctor'] },
+  { method: 'get', path: '/api/uploads', roles: ['technician', 'doctor'] },
+  { method: 'post', path: '/api/uploads', roles: ['technician', 'doctor'], body: {} },
+  { method: 'get', path: `/api/uploads/${STUDY}`, roles: ['technician', 'doctor'] },
+  { method: 'get', path: `/api/uploads/${STUDY}/image`, roles: ['technician', 'doctor'] },
   { method: 'get', path: '/api/users', roles: ['admin'] },
   { method: 'post', path: '/api/users', roles: ['admin'], body: { login: 'rt-new', roles: ['doctor'] } },
   { method: 'post', path: '/api/users/:user/reset-password', roles: ['admin'] },

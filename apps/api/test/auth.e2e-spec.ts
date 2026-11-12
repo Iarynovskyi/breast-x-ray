@@ -14,6 +14,7 @@ import { EventsService } from '../src/events/events.service';
 import { configureApp } from '../src/main';
 import { PrismaService } from '../src/prisma/prisma.service';
 import { type Client, ensureUser, loginAs, PASSWORD } from './auth-helpers';
+import { dbAs } from './db';
 import { testEnv } from './env';
 import { FakeInference, FakeOrthanc } from './mocks';
 import { ROUTES, type RouteCase } from './route-table';
@@ -64,11 +65,11 @@ let admin: Client;
 let adminDoctor: Client;
 
 beforeAll(async () => {
-  const { testUrl } = testEnv();
+  const { appUrl } = testEnv();
   orthanc = await new FakeOrthanc(`Basic ${Buffer.from('e2e:orthanc-secret').toString('base64')}`).start();
   inference = await new FakeInference().start();
   Object.assign(process.env, {
-    DATABASE_URL: testUrl,
+    DATABASE_URL: appUrl,
     ORTHANC_URL: orthanc.url,
     INFERENCE_URL: inference.url,
   });
@@ -487,13 +488,39 @@ describe('журнал дій', () => {
     await admin.agent.patch('/api/audit/1').set('X-CSRF-Token', admin.csrf).send({}).expect(404);
   });
 
-  it('у БД UPDATE / DELETE / TRUNCATE заборонені тригером', async () => {
-    await expect(prisma().$executeRawUnsafe(`UPDATE audit_log SET login = 'x'`)).rejects.toThrow(
-      /лише для додавання/,
-    );
-    await expect(prisma().$executeRawUnsafe('DELETE FROM audit_log')).rejects.toThrow(/лише для додавання/);
-    await expect(prisma().$executeRawUnsafe('TRUNCATE audit_log')).rejects.toThrow(/лише для додавання/);
+  it('роль api (mediscan_app): лише SELECT / INSERT на журнал, тригер не зняти', async () => {
+    // api в тестах працює саме під mediscan_app
+    const [{ current_user: who }] =
+      await prisma().$queryRawUnsafe<{ current_user: string }[]>('SELECT current_user');
+    expect(who).toBe('mediscan_app');
+    const denied = /permission denied|must be owner|недостатньо прав|має бути власником/i;
+    await expect(prisma().$executeRawUnsafe(`UPDATE audit_log SET login = 'x'`)).rejects.toThrow(denied);
+    await expect(prisma().$executeRawUnsafe('DELETE FROM audit_log')).rejects.toThrow(denied);
+    await expect(prisma().$executeRawUnsafe('TRUNCATE audit_log')).rejects.toThrow(denied);
     await expect(prisma().auditLog.deleteMany({})).rejects.toThrow();
+    await expect(
+      prisma().$executeRawUnsafe('DROP TRIGGER audit_log_no_update_delete ON audit_log'),
+    ).rejects.toThrow(denied);
+    await expect(
+      prisma().$executeRawUnsafe('ALTER TABLE audit_log DISABLE TRIGGER audit_log_no_update_delete'),
+    ).rejects.toThrow(denied);
+    await expect(prisma().$executeRawUnsafe('DROP FUNCTION audit_log_append_only() CASCADE')).rejects.toThrow(
+      denied,
+    );
+    await expect(prisma().$executeRawUnsafe('ALTER ROLE mediscan_app SUPERUSER')).rejects.toThrow(denied);
+    // інші таблиці — звичайна робота api
+    await expect(prisma().$queryRawUnsafe('SELECT count(*) FROM audit_log')).resolves.toBeDefined();
+    await expect(prisma().$queryRawUnsafe('SELECT * FROM "_prisma_migrations"')).rejects.toThrow(denied);
+    // тригер діє й для власника: навіть міграція не змінить записи мовчки
+    const owner = dbAs('owner');
+    try {
+      await expect(owner.$executeRawUnsafe(`UPDATE audit_log SET login = 'x'`)).rejects.toThrow(
+        /лише для додавання/,
+      );
+      await expect(owner.$executeRawUnsafe('TRUNCATE audit_log')).rejects.toThrow(/лише для додавання/);
+    } finally {
+      await owner.$disconnect();
+    }
   });
 
   it('у журналі немає паролів і токенів', async () => {
@@ -547,6 +574,31 @@ describe('тайм-аут сесії', () => {
     await sleep(500);
     await c.agent.post('/api/auth/heartbeat').set('X-CSRF-Token', c.csrf).expect(401);
     expect((await auditOf('session_expired', 'doc')).at(-1)!.details).toMatchObject({ reason: 'absolute' });
+  });
+});
+
+describe('обмеження входу за IP', () => {
+  it('понад 30 невдалих входів з однієї IP за 15 хв -> 429 для цієї IP, запис login_rate_limited', async () => {
+    // api довіряє X-Forwarded-For від loopback (nginx), тож IP імітуємо заголовком
+    const ip = '203.0.113.7';
+    const from = (addr: string) => http().post('/api/auth/login').set('X-Forwarded-For', addr);
+    for (let i = 0; i < 31; i++) {
+      // щоразу інший неіснуючий логін: блокування логіна (5 спроб) не спрацьовує, лише лічильник IP
+      await from(ip)
+        .send({ login: `nobody-${i}`, password: 'wrong-password' })
+        .expect(401);
+    }
+    const blocked = await from(ip).send({ login: 'doc', password: PASSWORD }).expect(429);
+    expect(blocked.body.message).toMatch(/з цього комп'ютера.*15 хв/);
+    // інша IP не зачеплена
+    await from('203.0.113.8').send({ login: 'doc', password: PASSWORD }).expect(200);
+    const rows = await prisma().auditLog.findMany({ where: { action: 'login_rate_limited' } });
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ ip, userId: null, login: null });
+    expect(rows[0].details).toMatchObject({ failures: 31, windowMin: 15, blockMin: 15 });
+    // повторні спроби під час блокування не множать записи
+    await from(ip).send({ login: 'nobody-x', password: 'x' }).expect(429);
+    expect(await prisma().auditLog.count({ where: { action: 'login_rate_limited' } })).toBe(1);
   });
 });
 

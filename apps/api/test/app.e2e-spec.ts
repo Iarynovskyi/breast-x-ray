@@ -12,6 +12,7 @@ import { EventsService, type StudyEvent } from '../src/events/events.service';
 import { configureApp } from '../src/main';
 import { OrthancPoller } from '../src/orthanc/orthanc.poller';
 import { PrismaService } from '../src/prisma/prisma.service';
+import { resetTables } from './db';
 import { testEnv } from './env';
 import { ensureUser, loginAs } from './auth-helpers';
 import { FakeInference, FakeOrthanc } from './mocks';
@@ -58,12 +59,12 @@ const settled = () =>
   );
 
 beforeAll(async () => {
-  const { testUrl } = testEnv();
+  const { appUrl } = testEnv();
   orthanc = await new FakeOrthanc(ORTHANC_AUTH).start();
   inference = await new FakeInference().start();
   Object.assign(process.env, {
     NODE_ENV: 'test',
-    DATABASE_URL: testUrl,
+    DATABASE_URL: appUrl,
     REDIS_URL,
     QUEUE_PREFIX: 'mediscan-e2e',
     ORTHANC_URL: orthanc.url,
@@ -80,7 +81,7 @@ beforeAll(async () => {
   await redis.flushdb();
   redis.disconnect();
   app = await startApp();
-  await prisma().$executeRawUnsafe(
+  await resetTables(
     'TRUNCATE analyses, studies, patients, orthanc_cursor RESTART IDENTITY CASCADE; ALTER SEQUENCE patient_code_seq RESTART WITH 1',
   );
   await ensureUser(app, 'e2e-flow-doctor', ['doctor']);

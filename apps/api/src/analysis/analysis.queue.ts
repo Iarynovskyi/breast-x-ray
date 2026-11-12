@@ -6,11 +6,18 @@ import { APP_CONFIG, type AppConfig } from '../config/config';
 
 export const ANALYSIS_QUEUE = 'analysis';
 
+export type AnalysisReason = 'initial' | 'better_view';
+
 export interface AnalysisJob {
   studyId: string;
+  /** Чому аналіз: перший або повторний (надійшла краща проєкція, фаза 3). */
+  reason?: AnalysisReason;
 }
 
-/** Постановка аналізу в чергу BullMQ: jobId = studyId, тож повторна постановка того самого дослідження ігнорується. */
+/**
+ * Постановка аналізу в чергу BullMQ: jobId = studyId, тож повторна постановка того самого дослідження ігнорується.
+ * Повторний аналіз (краща проєкція) — окремий jobId з часом постановки.
+ */
 @Injectable()
 export class AnalysisQueue {
   constructor(
@@ -18,12 +25,12 @@ export class AnalysisQueue {
     @Inject(APP_CONFIG) private readonly config: AppConfig,
   ) {}
 
-  async enqueue(studyId: string): Promise<void> {
+  async enqueue(studyId: string, reason: AnalysisReason = 'initial'): Promise<void> {
     await this.queue.add(
       'analyze',
-      { studyId },
+      { studyId, reason },
       {
-        jobId: studyId,
+        jobId: reason === 'initial' ? studyId : `${studyId}-${reason}-${Date.now()}`,
         attempts: this.config.ANALYSIS_ATTEMPTS,
         backoff: { type: 'exponential', delay: this.config.ANALYSIS_BACKOFF_MS },
         removeOnComplete: { age: 24 * 3600, count: 1000 },

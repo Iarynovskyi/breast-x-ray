@@ -12,7 +12,7 @@ import type { Analysis, Patient, Prisma, Review, Study, User } from '../generate
 import { InferenceClient } from '../inference/inference.client';
 import { OrthancClient } from '../orthanc/orthanc.client';
 import { PrismaService } from '../prisma/prisma.service';
-import { buildSummaryUk } from '../summary/summary';
+import { buildSummaryUk, SUMMARY_NOTE_UK } from '../summary/summary';
 import type {
   FindingDto,
   StudiesQueryDto,
@@ -32,6 +32,11 @@ export const STATUS_LABEL_UK: Record<string, string> = {
   unreliable: 'Потрібен повторний знімок',
   failed: 'Помилка аналізу',
   reviewed: 'Переглянуто',
+};
+const EXPORT_KIND_UK: Record<string, string> = {
+  ai: 'Результат ШІ',
+  confirmed: 'Підтверджено лікарем',
+  revoked: 'Підтвердження скасовано',
 };
 const SOURCE_LABEL_UK: Record<string, string> = { dicom: 'Апарат', manual: 'Вручну' };
 const NOT_FINDINGS = new Set(['No Finding', 'Support Devices']);
@@ -241,6 +246,14 @@ export class StudiesService {
   async detail(id: string): Promise<StudyDetailDto> {
     const r = await this.row(id);
     const a = r.analysis;
+    const [history, exports] = await Promise.all([
+      this.prisma.analysis.findMany({
+        where: { studyId: r.id },
+        orderBy: { createdAt: 'asc' },
+        select: { id: true, createdAt: true, reason: true, viewPosition: true, modelVersion: true },
+      }),
+      this.prisma.pacsExport.findMany({ where: { studyId: r.id }, orderBy: { version: 'asc' } }),
+    ]);
     const prev = r.previousStudyId
       ? await this.prisma.study.findUnique({ where: { id: r.previousStudyId }, include: { analysis: true } })
       : null;
@@ -284,6 +297,7 @@ export class StudiesService {
             risk: r.risk,
           })
         : null,
+      summaryNote: a ? SUMMARY_NOTE_UK : null,
       reportEn: a
         ? {
             text: a.reportText,
@@ -305,6 +319,26 @@ export class StudiesService {
           }
         : null,
       dynamics,
+      newImagesAfterReview:
+        r.newImagesAfterReview > 0 && r.newImagesAfterReviewAt
+          ? { count: r.newImagesAfterReview, at: r.newImagesAfterReviewAt }
+          : null,
+      analysisHistory: history.map((h) => ({
+        createdAt: h.createdAt,
+        reason: h.reason,
+        viewPosition: h.viewPosition,
+        modelVersion: h.modelVersion,
+        current: h.id === r.analysisId,
+      })),
+      pacsExports: exports.map((e) => ({
+        version: e.version,
+        kind: e.kind,
+        kindLabel: EXPORT_KIND_UK[e.kind] ?? e.kind,
+        createdAt: e.createdAt,
+        stored: (e.orthancIds as string[]).length > 0,
+        forwardedAt: e.forwardedAt,
+        error: e.error,
+      })),
     };
   }
 

@@ -13,6 +13,8 @@ import { configureApp } from '../src/main';
 import { OrthancPoller } from '../src/orthanc/orthanc.poller';
 import { PrismaService } from '../src/prisma/prisma.service';
 import { type Client, ensureUser, loginAs } from './auth-helpers';
+import { resetTables } from './db';
+import { SUMMARY_NOTE_UK } from '../src/summary/summary';
 import { testEnv } from './env';
 import { FakeInference, FakeOrthanc } from './mocks';
 
@@ -96,7 +98,7 @@ const audit = (action: string, objectId?: string) =>
   });
 
 beforeAll(async () => {
-  const { testUrl } = testEnv();
+  const { appUrl } = testEnv();
   orthanc = await new FakeOrthanc(`Basic ${Buffer.from('e2e:orthanc-secret').toString('base64')}`).start();
   inference = await new FakeInference().start();
   const redis = new Redis(REDIS_URL);
@@ -104,7 +106,7 @@ beforeAll(async () => {
   redis.disconnect();
   app = await startApp({
     NODE_ENV: 'test',
-    DATABASE_URL: testUrl,
+    DATABASE_URL: appUrl,
     REDIS_URL,
     QUEUE_PREFIX: 'mediscan-e2e-review',
     ORTHANC_URL: orthanc.url,
@@ -119,7 +121,7 @@ beforeAll(async () => {
     FACILITY_NAME: 'Тестова лікарня, ВІТ',
     PDF_PATIENT_DETAILS: 'false',
   });
-  await prisma().$executeRawUnsafe(
+  await resetTables(
     'TRUNCATE review_verdicts, reviews, analyses, studies, patients, orthanc_cursor RESTART IDENTITY CASCADE; ALTER SEQUENCE patient_code_seq RESTART WITH 1',
   );
   await ensureUser(app, 'doc1', ['doctor']);
@@ -443,5 +445,24 @@ describe('PDF', () => {
     expect(dump).not.toMatch(/PATIENT-R|ANON/);
     await app.close();
     app = await startApp({ PDF_PATIENT_DETAILS: 'false' });
+  });
+
+  it('шаблонний висновок без службового речення: у картці — окрема примітка, у PDF — лише колонтитул', async () => {
+    const c = await loginAs(app, 'doc1');
+    const id = await addAndAnalyze('PATIENT-R4', 'high');
+    const d = (await api(c).get(`/api/studies/${id}`).expect(200)).body;
+    expect(d.summaryNote).toBe(SUMMARY_NOTE_UK);
+    expect(d.summaryUk).not.toContain('сформовано автоматично');
+    await api(c).post(`/api/studies/${id}/lock`, { mode: 'open' }).expect(200);
+    // підтвердження без змін: висновок лікаря = шаблон, лише змістовні речення
+    const st = (await api(c).post(`/api/studies/${id}/review/confirm`, {}).expect(200)).body;
+    expect(st.conclusion).toBe(d.summaryUk);
+    expect(st.conclusion).not.toContain('сформовано автоматично');
+    const res = await api(c).get(`/api/studies/${id}/report.pdf`).buffer(true).parse(binary).expect(200);
+    const text = (await pdfText(res.body as Buffer)).replace(/\s+/g, ' ');
+    // одна сторінка, тож речення трапляється рівно раз — у колонтитулі, після ID звіту
+    expect(text.split(SUMMARY_NOTE_UK)).toHaveLength(2);
+    expect(text.indexOf(SUMMARY_NOTE_UK)).toBeGreaterThan(text.indexOf('ID звіту'));
+    expect(text).toContain('сторінка 1 з 1');
   });
 });

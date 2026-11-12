@@ -16,6 +16,30 @@ export interface AnalyzeDicomResponse {
   dicom: Record<string, unknown>;
 }
 
+export interface DicomMeta {
+  study_uid: string;
+  series_uid: string;
+  sop_uid: string;
+  sop_class_uid: string;
+  modality: string;
+  view_position: string | null;
+  patient_id: string;
+  manufacturer: string;
+  series_description: string;
+}
+
+export interface WrapMeta {
+  study_uid: string;
+  series_uid: string;
+  sop_uid: string;
+  patient_id: string;
+  view_position: '' | 'PA' | 'AP';
+  date: string;
+  time: string;
+  tz_offset: string;
+  device: 'desktop' | 'mobile';
+}
+
 /** Поля /v1/health, які використовує API (решта model_card — без типізації). */
 export interface InferenceHealth {
   status?: string;
@@ -59,9 +83,14 @@ export class InferenceClient {
     this.timeoutMs = config.INFERENCE_TIMEOUT_MS;
   }
 
-  private async post(path: string, dicom: Buffer, fields: Record<string, string> = {}): Promise<Response> {
+  private async post(
+    path: string,
+    dicom: Buffer,
+    fields: Record<string, string> = {},
+    file: { type: string; name: string } = { type: 'application/dicom', name: 'image.dcm' },
+  ): Promise<Response> {
     const form = new FormData();
-    form.append('file', new Blob([new Uint8Array(dicom)], { type: 'application/dicom' }), 'image.dcm');
+    form.append('file', new Blob([new Uint8Array(dicom)], { type: file.type }), file.name);
     for (const [k, v] of Object.entries(fields)) form.append(k, v);
     let res: Response;
     try {
@@ -101,6 +130,32 @@ export class InferenceClient {
       disease_id: String(diseaseId),
       format: 'mask',
     });
+    return Buffer.from(await res.arrayBuffer());
+  }
+
+  // ------------------------------------------------------------------ DICOM для завантажень і PACS (фаза 3)
+  /** Заголовок завантаженого DICOM + перевірка пікселів. PatientID — лише для псевдоніма, ніде не зберігається. */
+  async dicomMeta(dicom: Buffer): Promise<DicomMeta> {
+    return (await (await this.post('/v1/dicom-meta', dicom)).json()) as DicomMeta;
+  }
+
+  /** JPEG / PNG -> DICOM Secondary Capture (без EXIF / GPS). */
+  async wrapImage(image: Buffer, kind: 'jpeg' | 'png', meta: WrapMeta): Promise<Buffer> {
+    const file =
+      kind === 'png' ? { type: 'image/png', name: 'image.png' } : { type: 'image/jpeg', name: 'image.jpg' };
+    const res = await this.post('/v1/wrap-image', image, { meta: JSON.stringify(meta) }, file);
+    return Buffer.from(await res.arrayBuffer());
+  }
+
+  /** DICOM SR з результатами (у дослідженні оригінальної інстанції). */
+  async resultsSr(original: Buffer, payload: Record<string, unknown>): Promise<Buffer> {
+    const res = await this.post('/v1/dicom-sr', original, { payload: JSON.stringify(payload) });
+    return Buffer.from(await res.arrayBuffer());
+  }
+
+  /** Secondary Capture: знімок + теплова карта + текст. */
+  async resultsSc(original: Buffer, payload: Record<string, unknown>): Promise<Buffer> {
+    const res = await this.post('/v1/dicom-sc', original, { payload: JSON.stringify(payload) });
     return Buffer.from(await res.arrayBuffer());
   }
 

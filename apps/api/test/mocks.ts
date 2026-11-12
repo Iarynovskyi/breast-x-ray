@@ -14,6 +14,42 @@ function gradientPng(size = 16): Buffer {
 }
 export const PNG_1X1 = gradientPng();
 
+/** «DICOM» для моків: 128 байт преамбули + DICM + JSON з тегами (справжній DICOM мокам не потрібен). */
+export function fakeDicom(tags: Record<string, unknown>): Buffer {
+  return Buffer.concat([Buffer.alloc(128), Buffer.from('DICM'), Buffer.from(JSON.stringify(tags), 'utf8')]);
+}
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+export function parseFakeDicom(buf: Buffer): Record<string, any> | null {
+  if (buf.length < 132 || buf.subarray(128, 132).toString('latin1') !== 'DICM') return null;
+  try {
+    return JSON.parse(buf.subarray(132).toString('utf8')) as Record<string, unknown>;
+  } catch {
+    return null;
+  }
+}
+
+/** Розбір multipart/form-data (для мока моделі): ім'я поля -> байти. */
+export function multipartParts(body: Buffer, contentType: string | undefined): Map<string, Buffer> {
+  const out = new Map<string, Buffer>();
+  const b = /boundary=(?:"([^"]+)"|([^;]+))/.exec(contentType ?? '');
+  if (!b) return out;
+  const sep = Buffer.from(`--${b[1] ?? b[2]}`);
+  const crlf2 = Buffer.from([13, 10, 13, 10]);
+  let pos = body.indexOf(sep);
+  while (pos >= 0) {
+    const next = body.indexOf(sep, pos + sep.length);
+    if (next < 0) break;
+    const part = body.subarray(pos + sep.length + 2, next - 2);
+    const headEnd = part.indexOf(crlf2);
+    const head = part.subarray(0, headEnd).toString('utf8');
+    const name = /name="([^"]+)"/.exec(head)?.[1];
+    if (name) out.set(name, part.subarray(headEnd + 4));
+    pos = next;
+  }
+  return out;
+}
+
 function listen(handler: (req: IncomingMessage, res: ServerResponse, body: Buffer) => void): Promise<Server> {
   const server = createServer((req, res) => {
     const chunks: Buffer[] = [];
@@ -52,12 +88,19 @@ export class FakeOrthanc {
   readonly instances = new Map<string, unknown[]>();
   readonly files = new Map<string, Buffer>();
   requests: string[] = [];
+  /** Тіла POST /instances (що api передав в Orthanc). */
+  readonly uploaded: Buffer[] = [];
+  /** PUT /modalities і C-STORE. */
+  readonly modalities: { name: string; body: unknown }[] = [];
+  readonly stored: { name: string; resources: string[] }[] = [];
+  readonly uidToStudy = new Map<string, string>();
+  private readonly sops = new Map<string, string>();
   private n = 0;
 
   constructor(private readonly auth: string) {}
 
   async start(): Promise<this> {
-    this.server = await listen((req, res) => this.handle(req, res));
+    this.server = await listen((req, res, body) => this.handle(req, res, body));
     return this;
   }
 
@@ -83,26 +126,148 @@ export class FakeOrthanc {
       { ID: `sr-${k}`, MainDicomTags: { Modality: 'SR' }, Instances: [`sr-inst-${k}`] },
       {
         ID: `series-${k}`,
-        MainDicomTags: { Modality: s.modality ?? 'DX', ViewPosition: s.view ?? 'PA' },
+        MainDicomTags: {
+          Modality: s.modality ?? 'DX',
+          ViewPosition: s.view ?? 'PA',
+          SeriesInstanceUID: `series-uid-${k}`,
+        },
         Instances: [`inst-${k}`],
       },
     ]);
     this.instances.set(`series-${k}`, [{ ID: `inst-${k}`, MainDicomTags: { InstanceNumber: '1' } }]);
-    this.files.set(`inst-${k}`, Buffer.from(`DICM-FAKE CASE:${s.scenario}:END`));
+    this.files.set(
+      `inst-${k}`,
+      fakeDicom({
+        study_uid: uid,
+        series_uid: `series-uid-${k}`,
+        sop_uid: `sop-uid-${k}`,
+        patient_id: s.patientId,
+        modality: s.modality ?? 'DX',
+        view: s.view ?? 'PA',
+        case: `CASE:${s.scenario}:END`,
+      }),
+    );
+    this.uidToStudy.set(uid, orthancId);
     this.push('NewStudy', orthancId);
     if (stable) this.push('StableStudy', orthancId);
     return { orthancId, uid };
+  }
+
+  /** Ще одна інстанція (нова серія) у вже наявному дослідженні — як апарат дослав знімок. */
+  addInstance(orthancStudyId: string, s: { scenario: string; view?: string; modality?: string }): string {
+    const st = this.studies.get(orthancStudyId) as { MainDicomTags: { StudyInstanceUID: string } };
+    const n = ++this.n;
+    return this.store(
+      fakeDicom({
+        study_uid: st.MainDicomTags.StudyInstanceUID,
+        series_uid: `extra-series-${n}`,
+        sop_uid: `extra-sop-${n}`,
+        modality: s.modality ?? 'DX',
+        view: s.view ?? '',
+        case: `CASE:${s.scenario}:END`,
+      }),
+    ).ID;
+  }
+
+  /** POST /instances: розкласти «DICOM» за дослідженням / серією і додати зміни, як Orthanc. */
+  store(body: Buffer): { ID: string; ParentStudy: string; ParentSeries: string; Status: string } {
+    const t = parseFakeDicom(body);
+    if (!t?.study_uid || !t.sop_uid) throw new Error('fake orthanc: не DICOM');
+    const known = this.sops.get(String(t.sop_uid));
+    if (known) {
+      const [study, series, inst] = known.split('|');
+      return { ID: inst, ParentStudy: study, ParentSeries: series, Status: 'AlreadyStored' };
+    }
+    let studyId = this.uidToStudy.get(String(t.study_uid));
+    const isNew = !studyId;
+    if (!studyId) {
+      studyId = `study-u${++this.n}`;
+      this.uidToStudy.set(String(t.study_uid), studyId);
+      this.studies.set(studyId, {
+        ID: studyId,
+        MainDicomTags: {
+          StudyInstanceUID: t.study_uid,
+          StudyDate: t.date ?? '20261112',
+          StudyTime: t.time ?? '101500',
+        },
+        PatientMainDicomTags: { PatientID: t.patient_id ?? '', PatientName: '' },
+        Series: [],
+      });
+      this.series.set(studyId, []);
+    }
+    const list = this.series.get(studyId) as {
+      ID: string;
+      MainDicomTags: Record<string, string>;
+      Instances: string[];
+    }[];
+    let series = list.find((x) => x.MainDicomTags.SeriesInstanceUID === t.series_uid);
+    if (!series) {
+      series = {
+        ID: `series-u${++this.n}`,
+        MainDicomTags: {
+          Modality: t.modality ?? 'DX',
+          ViewPosition: t.view ?? '',
+          SeriesInstanceUID: t.series_uid,
+          ...(t.manufacturer ? { Manufacturer: t.manufacturer } : {}),
+          ...(t.series_description ? { SeriesDescription: t.series_description } : {}),
+        },
+        Instances: [],
+      };
+      list.push(series);
+      this.instances.set(series.ID, []);
+    }
+    const instId = `inst-u${++this.n}`;
+    series.Instances.push(instId);
+    (this.instances.get(series.ID) as unknown[]).push({ ID: instId, MainDicomTags: { InstanceNumber: '1' } });
+    this.files.set(instId, body);
+    this.sops.set(String(t.sop_uid), `${studyId}|${series.ID}|${instId}`);
+    if (isNew) this.push('NewStudy', studyId);
+    this.push('StableStudy', studyId);
+    return { ID: instId, ParentStudy: studyId, ParentSeries: series.ID, Status: 'Success' };
+  }
+
+  /** Серії MediScan AI у дослідженні (результати для PACS). */
+  mediscanSeries(orthancStudyId: string): { Modality: string; uid: string; files: Buffer[] }[] {
+    const list = (this.series.get(orthancStudyId) ?? []) as {
+      ID: string;
+      MainDicomTags: Record<string, string>;
+      Instances: string[];
+    }[];
+    return list
+      .filter((x) => x.MainDicomTags.SeriesDescription === 'MediScan AI')
+      .map((x) => ({
+        Modality: x.MainDicomTags.Modality,
+        uid: x.MainDicomTags.SeriesInstanceUID,
+        files: x.Instances.map((i) => this.files.get(i)!),
+      }));
   }
 
   push(type: string, id: string): void {
     this.changes.push({ ChangeType: type, ID: id, ResourceType: 'Study', Seq: this.changes.length + 1 });
   }
 
-  private handle(req: IncomingMessage, res: ServerResponse): void {
+  private handle(req: IncomingMessage, res: ServerResponse, body: Buffer): void {
     if (req.headers.authorization !== this.auth) return json(res, 401, { error: 'auth' });
     const u = new URL(req.url ?? '/', 'http://x');
     this.requests.push(u.pathname);
     const p = u.pathname.split('/').filter(Boolean);
+    if (req.method === 'POST' && u.pathname === '/instances') {
+      this.uploaded.push(body);
+      try {
+        return json(res, 200, this.store(body));
+      } catch {
+        return json(res, 400, { Message: 'Bad file format' });
+      }
+    }
+    if (p[0] === 'modalities' && req.method === 'PUT') {
+      this.modalities.push({ name: p[1], body: JSON.parse(body.toString('utf8')) });
+      return json(res, 200, {});
+    }
+    if (p[0] === 'modalities' && p[2] === 'store' && req.method === 'POST') {
+      const r = JSON.parse(body.toString('utf8')) as { Resources: string[] };
+      this.stored.push({ name: p[1], resources: r.Resources });
+      return json(res, 200, {});
+    }
     if (p[0] === 'changes') {
       if (u.searchParams.has('last')) return json(res, 200, { Last: this.changes.length });
       const since = Number(u.searchParams.get('since') ?? 0);
@@ -196,6 +361,11 @@ export class FakeInference {
   server!: Server;
   calls: { path: string; scenario: string }[] = [];
   down = false;
+  /** Виклики /v1/wrap-image: meta і вхідний файл (щоб перевірити, що в Orthanc іде не оригінал). */
+  readonly wraps: { meta: Record<string, unknown>; input: Buffer }[] = [];
+  /** Виклики /v1/dicom-sr і /v1/dicom-sc: payload. */
+  readonly srs: Record<string, unknown>[] = [];
+  readonly scs: Record<string, unknown>[] = [];
 
   async start(): Promise<this> {
     this.server = await listen((req, res, body) => this.handle(req, res, body));
@@ -222,6 +392,70 @@ export class FakeInference {
         input_guard_version: 2,
         model_card: { classifier: { run: 'run_test', weights_md5: '0123456789abcdef' } },
       });
+    }
+    const parts = multipartParts(body, req.headers['content-type']);
+    const file = parts.get('file') ?? Buffer.alloc(0);
+    if (path === '/v1/dicom-meta') {
+      const t = parseFakeDicom(file);
+      if (!t) return json(res, 400, { detail: 'Файл не є коректним DICOM' });
+      if (!['CR', 'DX'].includes(String(t.modality))) {
+        return json(res, 400, {
+          detail: `Підтримуються лише рентгенограми (Modality CR / DX), а в файлі Modality = ${t.modality}`,
+        });
+      }
+      return json(res, 200, {
+        study_uid: t.study_uid,
+        series_uid: t.series_uid,
+        sop_uid: t.sop_uid,
+        sop_class_uid: '1.2.840.10008.5.1.4.1.1.1.1',
+        modality: t.modality,
+        view_position: t.view || null,
+        patient_id: t.patient_id ?? '',
+        manufacturer: '',
+        series_description: '',
+      });
+    }
+    if (path === '/v1/wrap-image') {
+      if (file.includes('BROKEN')) {
+        return json(res, 400, { detail: 'Не вдалося прочитати зображення (файл пошкоджено?)' });
+      }
+      const meta = JSON.parse(parts.get('meta')?.toString('utf8') ?? '{}') as Record<string, string>;
+      this.wraps.push({ meta, input: file });
+      const scn = /SCN:(\w+):END/.exec(file.toString('latin1'))?.[1] ?? 'low';
+      res.writeHead(200, { 'Content-Type': 'application/dicom' });
+      res.end(
+        fakeDicom({
+          study_uid: meta.study_uid,
+          series_uid: meta.series_uid,
+          sop_uid: meta.sop_uid,
+          patient_id: meta.patient_id,
+          modality: 'DX',
+          view: meta.view_position,
+          series_description: meta.device === 'mobile' ? 'Фото з телефона' : 'Завантажено вручну',
+          date: meta.date,
+          time: meta.time,
+          case: `CASE:${scn}:END`,
+        }),
+      );
+      return;
+    }
+    if (path === '/v1/dicom-sr' || path === '/v1/dicom-sc') {
+      const orig = parseFakeDicom(file);
+      const payload = JSON.parse(parts.get('payload')?.toString('utf8') ?? '{}') as Record<string, unknown>;
+      (path === '/v1/dicom-sr' ? this.srs : this.scs).push(payload);
+      res.writeHead(200, { 'Content-Type': 'application/dicom' });
+      res.end(
+        fakeDicom({
+          study_uid: orig?.study_uid,
+          series_uid: payload.series_uid,
+          sop_uid: payload.sop_uid,
+          modality: path === '/v1/dicom-sr' ? 'SR' : 'OT',
+          manufacturer: 'MediScan',
+          series_description: 'MediScan AI',
+          kind: payload.kind,
+        }),
+      );
+      return;
     }
     const scenario = /CASE:(\w+):END/.exec(body.toString('latin1'))?.[1] ?? 'unknown';
     this.calls.push({ path, scenario });

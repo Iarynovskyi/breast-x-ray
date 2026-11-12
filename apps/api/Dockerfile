@@ -1,6 +1,7 @@
 # MediScan API (NestJS). Контекст збірки — корінь репозиторію:
 #   docker build -f apps/api/Dockerfile -t mediscan-api .
-# На старті — міграції Prisma (migrate deploy), далі сервер на :3000.
+# Сервер на :3000. Міграції — не тут, а в одноразовому сервісі migrate (node dist/cli/db.js setup, docker-compose.yml):
+# api працює під роллю mediscan_app без прав власника.
 
 FROM node:26.13.0-bookworm-slim AS base
 ENV PNPM_HOME=/pnpm \
@@ -42,4 +43,4 @@ USER node
 EXPOSE 3000
 HEALTHCHECK --interval=30s --timeout=5s --start-period=30s --retries=3 \
     CMD node -e "fetch('http://127.0.0.1:3000/api/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
-CMD ["sh", "-c", "node_modules/.bin/prisma migrate deploy && exec node dist/main.js"]
+CMD ["node", "dist/main.js"]

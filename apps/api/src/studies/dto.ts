@@ -191,7 +191,40 @@ export class AnalysisDto {
   @ApiProperty({ description: 'як DICOM перетворено у 8 біт' }) dicom!: unknown;
 }
 
+export class NewImagesDto {
+  @ApiProperty({ description: 'скільки знімків надійшло після підтвердження' }) count!: number;
+  @ApiProperty() at!: Date;
+}
+
+export class AnalysisHistoryItemDto {
+  @ApiProperty() createdAt!: Date;
+  @ApiProperty({ enum: ['initial', 'better_view'] }) reason!: string;
+  @ApiPropertyOptional() viewPosition!: string | null;
+  @ApiProperty() modelVersion!: string;
+  @ApiProperty() current!: boolean;
+}
+
+export class PacsExportItemDto {
+  @ApiProperty() version!: number;
+  @ApiProperty({ enum: ['ai', 'confirmed', 'revoked'] }) kind!: string;
+  @ApiProperty({ description: '«Результат ШІ», «Підтверджено лікарем», «Підтвердження скасовано»' })
+  kindLabel!: string;
+  @ApiProperty() createdAt!: Date;
+  @ApiProperty({ description: 'серії збережено в Orthanc' }) stored!: boolean;
+  @ApiPropertyOptional() forwardedAt!: Date | null;
+  @ApiPropertyOptional() error!: string | null;
+}
+
 export class StudyDetailDto extends StudyListItemDto {
+  @ApiPropertyOptional({ type: NewImagesDto, description: 'після підтвердження надійшли нові знімки' })
+  newImagesAfterReview!: NewImagesDto | null;
+  @ApiProperty({
+    type: [AnalysisHistoryItemDto],
+    description: 'історія аналізів (повторний — краща проєкція)',
+  })
+  analysisHistory!: AnalysisHistoryItemDto[];
+  @ApiProperty({ type: [PacsExportItemDto], description: 'версії результатів, надісланих в Orthanc / PACS' })
+  pacsExports!: PacsExportItemDto[];
   @ApiPropertyOptional({
     type: ReviewStateDto,
     description: 'рецензія лікаря (оцінки, висновок, «В роботі»)',
@@ -201,6 +234,10 @@ export class StudyDetailDto extends StudyListItemDto {
   @ApiPropertyOptional({ type: AnalysisDto }) analysis!: AnalysisDto | null;
   @ApiPropertyOptional({ description: 'короткий структурований висновок українською (за шаблоном)' })
   summaryUk!: string | null;
+  @ApiPropertyOptional({
+    description: 'службове речення про автоматичний шаблон — окрема примітка, не частина висновку',
+  })
+  summaryNote!: string | null;
   @ApiPropertyOptional({ type: ReportEnDto }) reportEn!: ReportEnDto | null;
   @ApiPropertyOptional({ type: PreviousStudyDto }) previous!: PreviousStudyDto | null;
   @ApiPropertyOptional({ type: DynamicsDto }) dynamics!: DynamicsDto | null;

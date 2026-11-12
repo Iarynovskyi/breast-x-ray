@@ -2,8 +2,7 @@ import { BullModule } from '@nestjs/bullmq';
 import { Global, Module } from '@nestjs/common';
 import { APP_GUARD } from '@nestjs/core';
 
-import { AnalysisProcessor } from './analysis/analysis.processor';
-import { ANALYSIS_QUEUE, AnalysisQueue } from './analysis/analysis.queue';
+import { AnalysisModule } from './analysis/analysis.module';
 import { AuditService } from './audit/audit.service';
 import { AuthController } from './auth/auth.controller';
 import { AuthGuard } from './auth/auth.guard';
@@ -20,10 +19,11 @@ import { PrismaModule } from './prisma/prisma.module';
 import { RedisService, redisOptions } from './redis/redis.service';
 import { ReportPdfService } from './report/report-pdf.service';
 import { ReviewsController } from './reviews/reviews.controller';
+import { ResultsModule } from './results/results.module';
 import { ReviewsService } from './reviews/reviews.service';
-import { IngestService } from './studies/ingest.service';
 import { StudiesController } from './studies/studies.controller';
 import { StudiesService } from './studies/studies.service';
+import { UploadsModule } from './uploads/uploads.module';
 import { UsersController } from './users/users.controller';
 import { UsersService } from './users/users.service';
 
@@ -41,13 +41,6 @@ export function redisConnection(url: string) {
 export class CoreModule {}
 
 @Module({
-  imports: [BullModule.registerQueue({ name: ANALYSIS_QUEUE })],
-  providers: [AnalysisQueue, AnalysisProcessor],
-  exports: [AnalysisQueue],
-})
-export class AnalysisModule {}
-
-@Module({
   imports: [
     ConfigModule,
     PrismaModule,
@@ -60,6 +53,8 @@ export class AnalysisModule {}
       }),
     }),
     AnalysisModule,
+    ResultsModule,
+    UploadsModule,
   ],
   controllers: [
     StudiesController,
@@ -71,7 +66,6 @@ export class AnalysisModule {}
   ],
   providers: [
     StudiesService,
-    IngestService,
     OrthancPoller,
     AuthService,
     UsersService,

@@ -25,6 +25,11 @@ export function lockedMessage(ms: number): string {
   return `Забагато невдалих спроб. Вхід для цього логіна заблоковано на ${min} хв. Якщо забули пароль, зверніться до адміністратора.`;
 }
 
+export function ipLimitedMessage(ms: number): string {
+  const min = Math.max(1, Math.ceil(ms / 60_000));
+  return `Забагато невдалих спроб входу з цього комп'ютера. Спробуйте через ${min} хв.`;
+}
+
 export interface MeDto {
   user: { id: string; login: string; roles: Role[]; rolesUk: string[]; mustChangePassword: boolean };
   csrfToken: string;
@@ -82,7 +87,61 @@ export class AuthService {
     return null;
   }
 
+  private ipKey(kind: 'fails' | 'block', ip: string): string {
+    return [this.config.QUEUE_PREFIX, 'auth', 'ip', kind, ip].join(':');
+  }
+
+  /** Залишок блокування IP (мс) або 0. */
+  private async ipBlockedFor(ip: string | null): Promise<number> {
+    if (!ip) return 0;
+    const ttl = await this.redis.pttl(this.ipKey('block', ip));
+    return ttl > 0 ? ttl : 0;
+  }
+
+  /**
+   * Невдала спроба з IP: лічильник у вікні LOGIN_IP_WINDOW_MIN; понад LOGIN_IP_MAX_FAILS — блокування IP на
+   * LOGIN_IP_BLOCK_MIN хв і запис login_rate_limited у журнал (один на блокування).
+   */
+  private async ipFailure(ip: string | null): Promise<void> {
+    if (!ip) return;
+    const key = this.ipKey('fails', ip);
+    const n = await this.redis.incr(key);
+    if (n === 1) await this.redis.pexpire(key, this.config.LOGIN_IP_WINDOW_MIN * 60_000);
+    if (n <= this.config.LOGIN_IP_MAX_FAILS) return;
+    const blockMs = this.config.LOGIN_IP_BLOCK_MIN * 60_000;
+    const first = await this.redis.set(this.ipKey('block', ip), String(n), 'PX', blockMs, 'NX');
+    await this.redis.del(key);
+    if (first) {
+      await this.audit.record({
+        action: 'login_rate_limited',
+        details: {
+          failures: n,
+          windowMin: this.config.LOGIN_IP_WINDOW_MIN,
+          blockMin: this.config.LOGIN_IP_BLOCK_MIN,
+        },
+        ip,
+      });
+    }
+  }
+
   async login(
+    rawLogin: string,
+    password: string,
+    ip: string | null,
+  ): Promise<{ token: string; session: Session }> {
+    const blocked = await this.ipBlockedFor(ip);
+    if (blocked) throw new HttpException(ipLimitedMessage(blocked), HttpStatus.TOO_MANY_REQUESTS);
+    try {
+      return await this.loginChecked(rawLogin, password, ip);
+    } catch (e) {
+      if (e instanceof UnauthorizedException || (e instanceof HttpException && e.getStatus() === 429)) {
+        await this.ipFailure(ip);
+      }
+      throw e;
+    }
+  }
+
+  private async loginChecked(
     rawLogin: string,
     password: string,
     ip: string | null,

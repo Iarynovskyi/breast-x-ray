@@ -29,10 +29,14 @@ function reasons(warnings: InputWarning[]): string {
   return warnings.map((w) => w.message.trim().replace(/[.\s]+$/, '')).join('; ');
 }
 
+/** Службове речення про автоматичний шаблон: окрема примітка в картці й колонтитул PDF, не частина висновку. */
+export const SUMMARY_NOTE_UK: string = defaultTemplates.note;
+
 /**
  * Короткий український висновок з рівнів станів (шаблони — templates.uk.json). Рядки:
- *  ймовірні ознаки -> можливі ознаки -> медичні пристрої -> зауваження якості -> застереження.
- * Ненадійний знімок: лише пояснення і застереження (ймовірностям на такому знімку не можна довіряти).
+ *  ймовірні ознаки -> можливі ознаки -> медичні пристрої -> зауваження якості.
+ * Ненадійний знімок: лише пояснення (ймовірностям на такому знімку не можна довіряти).
+ * Службового речення (SUMMARY_NOTE_UK) тут немає: текст стає початковим значенням висновку лікаря.
  */
 export function buildSummaryUk(input: SummaryInput, templates: SummaryTemplates = defaultTemplates): string {
   const lines: string[] = [];
@@ -40,7 +44,6 @@ export function buildSummaryUk(input: SummaryInput, templates: SummaryTemplates 
     const severe = input.inputWarnings.filter((w) => w.severity === 'severe');
     const why = reasons(severe.length ? severe : input.inputWarnings);
     lines.push(why ? fill(templates.unreliable, { reasons: why }) : templates.unreliableNoReason);
-    lines.push(templates.footer);
     return lines.join('\n');
   }
   const findings = input.predictions
@@ -60,6 +63,5 @@ export function buildSummaryUk(input: SummaryInput, templates: SummaryTemplates 
   if (devices && levelOf(devices) !== 'unlikely') lines.push(templates.devices);
   if (input.inputWarnings.length)
     lines.push(fill(templates.qualityNote, { reasons: reasons(input.inputWarnings) }));
-  lines.push(templates.footer);
   return lines.join('\n');
 }

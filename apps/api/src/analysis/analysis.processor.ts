@@ -11,6 +11,7 @@ import { imageInstanceCount } from '../orthanc/frontal';
 import { OrthancClient } from '../orthanc/orthanc.client';
 import { PrismaService } from '../prisma/prisma.service';
 import { ResultsQueue } from '../results/results.queue';
+import { SettingsService } from '../settings/settings.service';
 import { IngestService } from '../studies/ingest.service';
 import { ANALYSIS_QUEUE, type AnalysisJob } from './analysis.queue';
 import { riskOf, sortRank } from './risk';
@@ -32,6 +33,7 @@ export class AnalysisProcessor extends WorkerHost {
     private readonly events: EventsService,
     private readonly ingest: IngestService,
     private readonly results: ResultsQueue,
+    private readonly settings: SettingsService,
   ) {
     super();
   }
@@ -48,7 +50,8 @@ export class AnalysisProcessor extends WorkerHost {
     const dicom = await this.orthanc.instanceFile(instanceId);
     let res;
     try {
-      res = await this.inference.analyzeDicom(dicom);
+      // пороги й ціль сортування — поточні налаштування адміністратора (діють на нові аналізи)
+      res = await this.inference.analyzeDicom(dicom, await this.settings.analysisOptions());
     } catch (e) {
       if (e instanceof InferenceError && e.client) {
         throw new UnrecoverableError(`Сервіс моделі відхилив знімок: ${e.message}`);
@@ -73,7 +76,7 @@ export class AnalysisProcessor extends WorkerHost {
           instanceOrthancId: instanceId,
           viewPosition,
           modelVersion: info.modelVersion,
-          thresholdMethod: info.thresholdMethod,
+          thresholdMethod: res.threshold_method ?? info.thresholdMethod,
           predictions: json(res.predictions),
           triageScore: res.triage?.score ?? null,
           triageThreshold: res.triage?.threshold ?? null,

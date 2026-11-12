@@ -118,9 +118,50 @@ export class UsersService {
     return { temporaryPassword };
   }
 
+  /** Чи лишиться в системі активний адміністратор, якщо в користувача id забрати роль admin або вимкнути його. */
+  private async isLastActiveAdmin(id: string): Promise<boolean> {
+    const admins = await this.prisma.user.findMany({
+      where: { isActive: true, roles: { has: 'admin' } },
+      select: { id: true },
+    });
+    return admins.length === 1 && admins[0].id === id;
+  }
+
+  async setRoles(by: AuditActor, id: string, roles: Role[], ip: string | null): Promise<UserDto> {
+    const next = [...new Set(roles)];
+    if (!next.length) throw new BadRequestException('Потрібна хоча б одна роль');
+    const u = await this.byId(id);
+    const before = u.roles as Role[];
+    if (before.includes('admin') && !next.includes('admin') && (await this.isLastActiveAdmin(id))) {
+      throw new ConflictException(
+        'Це останній активний адміністратор: спершу призначте роль адміністратора іншому користувачу',
+      );
+    }
+    const updated = await this.prisma.user.update({ where: { id }, data: { roles: next } });
+    // ролі в сесії фіксуються при вході: закриваємо сесії, щоб нові права діяли одразу
+    const closed = await this.sessions.destroyAllForUser(id);
+    await this.audit.record({
+      action: 'user_roles_changed',
+      user: by,
+      objectType: 'user',
+      objectId: id,
+      details: { login: u.login, from: before, to: next, sessionsClosed: closed },
+      ip,
+    });
+    return userDto(updated);
+  }
+
   async setActive(by: AuditActor, id: string, active: boolean, ip: string | null): Promise<UserDto> {
     if (!active && id === by.id) throw new BadRequestException('Не можна вимкнути власний обліковий запис');
     const u = await this.byId(id);
+    if (
+      !active &&
+      u.isActive &&
+      (u.roles as Role[]).includes('admin') &&
+      (await this.isLastActiveAdmin(id))
+    ) {
+      throw new ConflictException('Не можна вимкнути останнього активного адміністратора');
+    }
     const updated = await this.prisma.user.update({
       where: { id },
       data: { isActive: active, ...(active ? { failedLogins: 0, lockedUntil: null } : {}) },

@@ -365,6 +365,8 @@ export class FakeInference {
   readonly wraps: { meta: Record<string, unknown>; input: Buffer }[] = [];
   /** Виклики /v1/dicom-sr і /v1/dicom-sc: payload. */
   readonly srs: Record<string, unknown>[] = [];
+  /** Поля налаштувань у запитах /v1/analyze-dicom (фаза 4: threshold_method, triage_target від адміністратора). */
+  readonly analyzeFields: Record<string, string>[] = [];
   readonly scs: Record<string, unknown>[] = [];
 
   async start(): Promise<this> {
@@ -390,7 +392,26 @@ export class FakeInference {
         threshold_method: 'f1',
         triage_target: 0.95,
         input_guard_version: 2,
-        model_card: { classifier: { run: 'run_test', weights_md5: '0123456789abcdef' } },
+        model_card: {
+          classifier: {
+            run: 'run_test',
+            arch: 'convnext_small',
+            weights_md5: '0123456789abcdef',
+            params_m: 49.5,
+          },
+          nlp: { decoder: 'transformer' },
+          metrics: {
+            val_macro_auroc_14: 0.8121,
+            test_macro_auroc_14: 0.8104,
+            nih_test: { macro_auroc_10_classes: 0.785 },
+          },
+        },
+        nlp_loaded: true,
+        threshold_methods: ['youden', 'f1', 'spec90'],
+        triage_points: {
+          '0.95': { sensitivity: 0.95, specificity: 0.5, deferred_share: 0.095 },
+          '0.98': { sensitivity: 0.98, specificity: 0.3, deferred_share: 0.045 },
+        },
       });
     }
     const parts = multipartParts(body, req.headers['content-type']);
@@ -461,10 +482,21 @@ export class FakeInference {
     this.calls.push({ path, scenario });
     const n = this.count(path, scenario);
     if (path === '/v1/analyze-dicom') {
+      const fields: Record<string, string> = {};
+      for (const k of ['threshold_method', 'triage_target']) {
+        const v = parts.get(k);
+        if (v) fields[k] = v.toString('utf8');
+      }
+      this.analyzeFields.push(fields);
       if (scenario === 'bad')
         return json(res, 400, { detail: 'Підтримуються лише рентгенограми (Modality CR / DX)' });
       if (scenario === 'flaky' && n === 1) return json(res, 500, { detail: 'Внутрішня помилка' });
-      return json(res, 200, response(scenario === 'flaky' ? 'high' : scenario, n));
+      const r = response(scenario === 'flaky' ? 'high' : scenario, n);
+      return json(res, 200, {
+        ...r,
+        threshold_method: fields.threshold_method ?? 'f1',
+        triage: { ...r.triage, target_sensitivity: Number(fields.triage_target ?? 0.95) },
+      });
     }
     if (path === '/v1/render' || path === '/v1/heatmap-dicom') {
       res.writeHead(200, { 'Content-Type': 'image/png' });

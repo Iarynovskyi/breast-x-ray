@@ -201,6 +201,11 @@ enum AuditAction {
   study_extra_images
   study_reanalyzed
   results_exported
+  // фаза 4
+  settings_changed
+  user_roles_changed
+  stats_exported
+  audit_exported
 }
 
 enum AuditObject {
@@ -350,4 +355,17 @@ model PacsExport {
 
   @@unique([studyId, version])
   @@map("pacs_exports")
+}
+
+// ------------------------------------------------------------------ фаза 4: налаштування з адміністрування
+
+/// Налаштування, які адміністратор змінює без перезапуску (ключ -> JSON). Зараз: threshold_method, triage_target.
+/// Діють на нові аналізи; з якими налаштуваннями оцінено старі — у analyses.threshold_method / triage_target.
+model AppSetting {
+  key         String   @id
+  value       Json
+  updatedAt   DateTime @updatedAt @map("updated_at")
+  updatedById String?  @map("updated_by_id") @db.Uuid
+
+  @@map("app_settings")
 }

@@ -1,8 +1,22 @@
-import { Body, Controller, Get, HttpCode, Param, ParseUUIDPipe, Post, Query, Req } from '@nestjs/common';
-import { ApiOperation, ApiProperty, ApiPropertyOptional, ApiTags } from '@nestjs/swagger';
+import {
+  Body,
+  Controller,
+  Get,
+  HttpCode,
+  Inject,
+  Param,
+  ParseUUIDPipe,
+  Post,
+  Put,
+  Query,
+  Req,
+  Res,
+} from '@nestjs/common';
+import { ApiOperation, ApiProduces, ApiProperty, ApiPropertyOptional, ApiTags } from '@nestjs/swagger';
 import { Transform, Type } from 'class-transformer';
 import {
   ArrayMinSize,
+  ArrayNotEmpty,
   IsArray,
   IsDate,
   IsIn,
@@ -14,14 +28,16 @@ import {
   MaxLength,
   Min,
 } from 'class-validator';
-import type { Request } from 'express';
+import type { Request, Response } from 'express';
 
 import { AuditService } from '../audit/audit.service';
 import { CurrentSession } from '../auth/http';
 import { PASSWORD_MAX } from '../auth/password';
 import { type Role, ROLES, Roles } from '../auth/roles';
 import type { Session } from '../auth/session.store';
+import { APP_CONFIG, type AppConfig } from '../config/config';
 import type { AuditAction, AuditObject } from '../generated/prisma/client';
+import { AuditAction as AuditActionEnum } from '../generated/prisma/enums';
 import { UsersService } from './users.service';
 
 export class CreateUserDto {
@@ -43,24 +59,16 @@ export class CreateUserDto {
   password?: string;
 }
 
-const AUDIT_ACTIONS: AuditAction[] = [
-  'login',
-  'login_failed',
-  'logout',
-  'session_expired',
-  'password_changed',
-  'user_created',
-  'user_disabled',
-  'user_enabled',
-  'password_reset',
-  'study_opened',
-  'study_taken_over',
-  'review_saved',
-  'review_confirmed',
-  'review_unconfirmed',
-  'pdf_exported',
-  'ohif_opened',
-];
+/** Усі дії журналу — зі схеми БД (раніше перелік був ручний і не знав дій фаз 3–4). */
+const AUDIT_ACTIONS = Object.values(AuditActionEnum) as AuditAction[];
+
+export class RolesDto {
+  @ApiProperty({ enum: ROLES, isArray: true, example: ['doctor'] })
+  @IsArray()
+  @ArrayNotEmpty({ message: 'Потрібна хоча б одна роль' })
+  @IsIn(ROLES, { each: true })
+  roles!: Role[];
+}
 
 export class AuditQueryDto {
   @ApiPropertyOptional({ enum: AUDIT_ACTIONS })
@@ -83,6 +91,17 @@ export class AuditQueryDto {
   @IsOptional()
   @IsIn(['study', 'user', 'settings'])
   objectType?: AuditObject;
+
+  @ApiPropertyOptional({ description: 'внутрішній номер дослідження (431 або №0431)' })
+  @IsOptional()
+  @Transform(({ value }: { value: unknown }) =>
+    typeof value === 'string' || typeof value === 'number'
+      ? Number(String(value).replace(/[^\d]/g, '')) || undefined
+      : undefined,
+  )
+  @IsInt()
+  @Min(1)
+  study?: number;
 
   @ApiPropertyOptional({ description: 'id дослідження / користувача' })
   @IsOptional()
@@ -128,6 +147,7 @@ export class UsersController {
   constructor(
     private readonly users: UsersService,
     private readonly audit: AuditService,
+    @Inject(APP_CONFIG) private readonly config: AppConfig,
   ) {}
 
   @Get('users')
@@ -163,6 +183,40 @@ export class UsersController {
   @ApiOperation({ summary: 'Увімкнути обліковий запис' })
   enable(@CurrentSession() s: Session, @Param('id', ParseUUIDPipe) id: string, @Req() req: Request) {
     return this.users.setActive(actor(s), id, true, ip(req));
+  }
+
+  @Put('users/:id/roles')
+  @ApiOperation({
+    summary: 'Змінити ролі користувача; останнього активного адміністратора не можна позбавити ролі admin',
+  })
+  setRoles(
+    @CurrentSession() s: Session,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: RolesDto,
+    @Req() req: Request,
+  ) {
+    return this.users.setRoles(actor(s), id, dto.roles, ip(req));
+  }
+
+  @Get('audit.csv')
+  @ApiOperation({
+    summary: 'Журнал дій у CSV з тими самими фільтрами (до 50 000 рядків); експорт — у журнал',
+  })
+  @ApiProduces('text/csv')
+  async auditCsv(
+    @Query() q: AuditQueryDto,
+    @CurrentSession() s: Session,
+    @Req() req: Request,
+    @Res() res: Response,
+  ): Promise<void> {
+    const filters = { ...q } as Partial<AuditQueryDto>;
+    delete filters.page;
+    delete filters.pageSize;
+    const { csv } = await this.audit.csv(filters, actor(s), ip(req), this.config.HOSPITAL_TZ);
+    res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+    res.setHeader('Content-Disposition', 'attachment; filename="mediscan-audit.csv"');
+    res.setHeader('Cache-Control', 'no-store');
+    res.end(csv);
   }
 
   @Get('audit')

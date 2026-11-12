@@ -14,6 +14,8 @@ export interface AnalyzeDicomResponse {
   triage: Triage | null;
   image: { width: number; height: number };
   dicom: Record<string, unknown>;
+  /** Набір порогів, з яким оцінено (фаза 4: задається адміністратором на запит). */
+  threshold_method?: string;
 }
 
 export interface DicomMeta {
@@ -47,6 +49,10 @@ export interface InferenceHealth {
   device?: string;
   threshold_method?: string;
   triage_target?: number | null;
+  threshold_methods?: string[];
+  /** Цілі сортування з метриками на val: чутливість, специфічність, частка відкладених. */
+  triage_points?: Record<string, { sensitivity?: number; specificity?: number; deferred_share?: number }>;
+  nlp_loaded?: boolean;
   input_guard_version?: number;
   model_card?: { classifier?: { run?: string; weights_md5?: string } } & Record<string, unknown>;
 }
@@ -115,8 +121,9 @@ export class InferenceClient {
     return res;
   }
 
-  async analyzeDicom(dicom: Buffer): Promise<AnalyzeDicomResponse> {
-    return (await (await this.post('/v1/analyze-dicom', dicom)).json()) as AnalyzeDicomResponse;
+  /** opts — налаштування адміністратора (threshold_method, triage_target); не задано — значення сервісу моделі. */
+  async analyzeDicom(dicom: Buffer, opts: Record<string, string> = {}): Promise<AnalyzeDicomResponse> {
+    return (await (await this.post('/v1/analyze-dicom', dicom, opts)).json()) as AnalyzeDicomResponse;
   }
 
   /** PNG: 8-бітне зображення, яке бачить модель (до resize і pad). */

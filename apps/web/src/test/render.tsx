@@ -10,8 +10,11 @@ import { theme } from '../theme';
 import { me as meFixture } from './fixtures';
 
 /** me — користувач, що вже увійшов (за замовчуванням лікар); null — не в системі. */
-export function renderUi(ui: ReactElement, { route = '/', me }: { route?: string; me?: Me | null } = {}) {
-  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+export function renderUi(
+  ui: ReactElement,
+  { route = '/', me, client }: { route?: string; me?: Me | null; client?: QueryClient } = {},
+) {
+  const qc = client ?? new QueryClient({ defaultOptions: { queries: { retry: false } } });
   qc.setQueryData(ME_KEY, me === undefined ? meFixture() : me);
   return render(
     <MantineProvider theme={theme} defaultColorScheme="dark">
@@ -24,7 +27,8 @@ export function renderUi(ui: ReactElement, { route = '/', me }: { route?: string
   );
 }
 
-type Handler = unknown | ((body: unknown) => { status: number; body?: unknown });
+type Reply = { status: number; body?: unknown };
+type Handler = unknown | ((body: unknown) => Reply | Promise<Reply>);
 
 /**
  * Мок fetch. Ключ — «шлях» (будь-який метод) або «МЕТОД шлях»; значення — JSON-відповідь 200 або функція
@@ -54,7 +58,7 @@ export function mockFetch(routes: Record<string, Handler>, opts: { me?: Me | nul
     let status = 200;
     let body: unknown = h;
     if (typeof h === 'function') {
-      const r = (h as (b: unknown) => { status: number; body?: unknown })(
+      const r = await (h as (b: unknown) => Reply | Promise<Reply>)(
         typeof init?.body === 'string' ? JSON.parse(init.body) : init?.body,
       );
       status = r.status;

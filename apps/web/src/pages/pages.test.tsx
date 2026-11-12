@@ -99,7 +99,7 @@ describe('WorklistPage', () => {
     expect(screen.getByText(/Ці знімки система не оцінювала/)).toBeInTheDocument();
   });
 
-  it('«Сховати переглянуті» змінює запит; медіана до перегляду; ручне завантаження — у фазі 3', async () => {
+  it('«Сховати переглянуті» змінює запит; медіана до перегляду; ручне завантаження — посилання на /upload', async () => {
     window.localStorage.clear();
     const fetch = mockFetch({
       '/api/studies': { items: [], total: 0, page: 1, pageSize: 50 },
@@ -114,7 +114,7 @@ describe('WorklistPage', () => {
     await waitFor(() =>
       expect(fetch.mock.calls.some(([u]) => String(u).includes('hideReviewed=true'))).toBe(true),
     );
-    expect(screen.getByRole('button', { name: /Завантажити вручну/ })).toBeDisabled();
+    expect(screen.getByRole('link', { name: /Завантажити вручну/ })).toHaveAttribute('href', '/upload');
   });
 
   it('статуси «В роботі · логін» і «Переглянуто»', async () => {

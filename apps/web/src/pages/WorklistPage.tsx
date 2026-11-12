@@ -1,7 +1,7 @@
-import { Alert, Button, Checkbox, Loader, Pagination, TextInput } from '@mantine/core';
+import { Alert, Button, Checkbox, Pagination, Skeleton, TextInput } from '@mantine/core';
 import { useDebouncedValue } from '@mantine/hooks';
 import { useState } from 'react';
-import { useNavigate } from 'react-router';
+import { Link, useNavigate } from 'react-router';
 
 import { useStudies, useSummary } from '../api/client';
 import type { LiveState } from '../api/events';
@@ -9,7 +9,6 @@ import type { Risk, StudiesSummary, StudyListItem } from '../api/types';
 import { useAuth } from '../auth/AuthProvider';
 import { RiskBadge, StatusBadge } from '../components/badges';
 import { Disclaimer } from '../components/Disclaimer';
-import { Later } from '../components/Later';
 import { agoLabel, LEVEL_UK, timeLabel, viewLabel } from '../lib/format';
 
 type Queue = 'main' | 'unreliable';
@@ -288,11 +287,11 @@ export function WorklistPage({ live }: { live: LiveState }) {
             </svg>
           }
         />
-        <Later phase={3} what="Ручне завантаження">
-          <Button size="md" disabled>
+        {hasRole('doctor', 'technician') && (
+          <Button size="md" component={Link} to="/upload">
             + Завантажити вручну
           </Button>
-        </Later>
+        )}
       </header>
 
       <section
@@ -427,8 +426,14 @@ export function WorklistPage({ live }: { live: LiveState }) {
           </tbody>
         </table>
         {isLoading && (
-          <div style={{ padding: 24, display: 'flex', justifyContent: 'center' }}>
-            <Loader size="sm" />
+          <div
+            style={{ padding: '8px 16px 16px', display: 'flex', flexDirection: 'column', gap: 10 }}
+            aria-busy="true"
+            aria-label="Завантаження списку"
+          >
+            {[0, 1, 2, 3, 4].map((i) => (
+              <Skeleton key={i} height={44} radius={6} />
+            ))}
           </div>
         )}
         {data && data.items.length === 0 && (

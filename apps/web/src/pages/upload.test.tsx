@@ -75,7 +75,9 @@ describe('сторінка «Завантаження»', () => {
     const rows = await screen.findAllByTestId('upload-row');
     expect(rows).toHaveLength(2);
     expect(within(rows[0]).getByTestId('upload-status')).toHaveTextContent('Ненадійний: низький контраст');
-    expect(within(rows[0]).getByText('Низький контраст.')).toBeInTheDocument();
+    // попередження показано один раз — у плашці стану (без дубля списком)
+    expect(within(rows[0]).queryByTestId('upload-warnings')).not.toBeInTheDocument();
+    expect(within(rows[0]).getAllByText(/низький контраст/i)).toHaveLength(1);
     // лаборант: лише власний знімок, без переходу в картку
     expect(within(rows[1]).getByRole('link', { name: 'Переглянути знімок' })).toHaveAttribute(
       'href',

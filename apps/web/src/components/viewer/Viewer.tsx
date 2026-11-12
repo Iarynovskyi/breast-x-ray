@@ -157,7 +157,29 @@ export function Viewer({ src, alt, maskSrc, maskOpacity = 0, view, onView, capti
         ref={box}
         className="ms-viewer"
         role="img"
-        aria-label={alt}
+        aria-label={`${alt}. Клавіші: + / − — масштаб, стрілки — зсув, 0 — скинути, I — інвертувати`}
+        aria-keyshortcuts="+ - 0 I ArrowUp ArrowDown ArrowLeft ArrowRight"
+        tabIndex={0}
+        onKeyDown={(e) => {
+          const v = viewRef.current;
+          const step = 40;
+          const keys: Record<string, () => ViewState> = {
+            '+': () => ({ ...v, zoom: clampZoom(v.zoom * 1.25) }),
+            '=': () => ({ ...v, zoom: clampZoom(v.zoom * 1.25) }),
+            '-': () => ({ ...v, zoom: clampZoom(v.zoom / 1.25) }),
+            '0': () => ({ ...DEFAULT_VIEW }),
+            i: () => ({ ...v, invert: !v.invert }),
+            I: () => ({ ...v, invert: !v.invert }),
+            ArrowLeft: () => ({ ...v, panX: v.panX + step }),
+            ArrowRight: () => ({ ...v, panX: v.panX - step }),
+            ArrowUp: () => ({ ...v, panY: v.panY + step }),
+            ArrowDown: () => ({ ...v, panY: v.panY - step }),
+          };
+          const f = keys[e.key];
+          if (!f || e.ctrlKey || e.metaKey || e.altKey) return;
+          e.preventDefault();
+          onView(f());
+        }}
         style={{ flex: 1, minHeight: 320, cursor: dragging ? 'grabbing' : 'grab', borderRadius: 6 }}
         onPointerDown={(e) => {
           (e.target as HTMLElement).setPointerCapture?.(e.pointerId);

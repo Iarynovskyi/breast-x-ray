@@ -65,7 +65,8 @@ function Row({ u, local, doctor }: { u: Upload | null; local: LocalRow | null; d
       <div style={{ flex: '1 1 220px', minWidth: 0, display: 'flex', flexDirection: 'column', gap: 2 }}>
         <span style={{ fontWeight: 600, overflowWrap: 'anywhere' }}>{name}</span>
         <span style={{ color: 'var(--ms-muted)', fontSize: 12 }}>{meta}</span>
-        {u && <UploadWarnings u={u} />}
+        {/* ненадійний: причина вже в плашці стану — не дублюємо; інакше (Готово із зауваженнями) — список */}
+        {u && u.stage !== 'unreliable' && <UploadWarnings u={u} />}
         {local?.error && (
           <span style={{ color: 'var(--ms-high-fg)', fontSize: 12 }} data-testid="upload-error">
             {local.error}

@@ -282,3 +282,123 @@ export interface PatientOption {
   studies: number;
   lastStudyAt: string | null;
 }
+
+// ------------------------------------------------------------------ фаза 4: статистика й адміністрування
+export interface Stats {
+  period: { from: string; to: string; days: number; timeZone: string };
+  studies: { total: number; dicom: number; manual: number };
+  medianToReview: { allMin: number | null; allCount: number; highMin: number | null; highCount: number };
+  deferrable: {
+    analyzed: number;
+    deferrable: number;
+    share: number | null;
+    reviewed: number;
+    pathological: number;
+    pathologicalStudies: string[];
+  };
+  agreement: { agree: number; total: number; share: number | null };
+  byDay: { date: string; high: number; mid: number; low: number; other: number }[];
+  byClass: { className: string; nameUk: string; agree: number; total: number; share: number; low: boolean }[];
+  settings: { thresholdMethod: string; triageTarget: number | null; studies: number }[];
+}
+
+export interface AdminUser {
+  id: string;
+  login: string;
+  roles: Role[];
+  rolesUk: string[];
+  isActive: boolean;
+  mustChangePassword: boolean;
+  lastLoginAt: string | null;
+  lockedUntil: string | null;
+  createdAt: string;
+}
+
+export interface ModelCard {
+  available: boolean;
+  error?: string;
+  inferenceVersion?: string | null;
+  device?: string | null;
+  classifier?: {
+    run: string | null;
+    arch: string | null;
+    paramsM: number | null;
+    weightsMd5: string | null;
+    promotedAt: string | null;
+  };
+  nlp?: { decoder: string | null; loaded: boolean | null };
+  metrics?: {
+    valMacroAuroc: number | null;
+    valImages: number | null;
+    testMacroAuroc: number | null;
+    testImages: number | null;
+    nihMacroAuroc10: number | null;
+    nihImages: number | null;
+  };
+  guardVersion?: number | null;
+  runtimeInSync?: boolean | null;
+  defaults?: { thresholdMethod: string; triageTarget: string };
+  thresholdMethods?: string[];
+  triagePoints?: Record<string, { sensitivity?: number; specificity?: number; deferred_share?: number }>;
+  licenseNote?: string | null;
+}
+
+export interface AnalysisSettingsState {
+  thresholdMethod: string | null;
+  triageTarget: string | null;
+  updatedAt: string | null;
+  updatedBy: string | null;
+  effective: { thresholdMethod: string; triageTarget: string };
+  defaults: { thresholdMethod: string; triageTarget: string };
+  usage: { thresholdMethod: string; triageTarget: number | null; studies: number }[];
+}
+
+type Check<T> = ({ ok: true } & T) | { ok: false; error: string };
+export interface Connections {
+  orthanc: Check<{ version: string; aet: string; dicomPort: number }>;
+  inference: Check<{ version: string | null; device: string | null }>;
+  redis: Check<{ analysisQueue: Record<string, number>; resultsQueue: Record<string, number> }>;
+  db: Check<object>;
+  lastStudy: { numberLabel: string; receivedAt: string; source: string } | null;
+  lastDeviceStudy: { numberLabel: string; receivedAt: string; source: string } | null;
+  publicUrl: string;
+  pacs: {
+    resultsToPacs: 'off' | 'ai' | 'confirmed';
+    destination: string | null;
+    lastExport: {
+      at: string;
+      kind: string;
+      stored: boolean;
+      forwardedAt: string | null;
+      error: string | null;
+    } | null;
+    note: string;
+  };
+}
+
+export interface AuditItem {
+  id: string;
+  at: string;
+  userId: string | null;
+  login: string | null;
+  action: string;
+  objectType: string | null;
+  objectId: string | null;
+  details: Record<string, unknown>;
+  ip: string | null;
+}
+
+export interface AuditPage {
+  items: AuditItem[];
+  total: number;
+  page: number;
+  pageSize: number;
+}
+
+export interface AuditFilters {
+  login?: string;
+  action?: string;
+  study?: string;
+  from?: string; // YYYY-MM-DD
+  to?: string;
+}

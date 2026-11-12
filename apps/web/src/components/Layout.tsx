@@ -171,13 +171,11 @@ export function Layout({ live, children }: { live: LiveState; children: ReactNod
   const { data: summary } = useSummary();
   const { hasRole } = useAuth();
   const high = summary?.byRisk?.high ?? 0;
-  const disabledItem = (label: string, phase: number, icon: ReactNode) => (
-    <Tooltip label={`${label} — у фазі ${phase}`} position="right" withArrow>
-      <span style={navItem(false, true)} aria-disabled="true">
-        {icon}
-        <span>{label}</span>
-      </span>
-    </Tooltip>
+  const item = (to: string, label: string, icon: ReactNode) => (
+    <NavLink to={to} style={({ isActive }) => navItem(isActive)}>
+      {icon}
+      <span>{label}</span>
+    </NavLink>
   );
   return (
     <div style={{ minHeight: '100vh', display: 'flex' }}>
@@ -253,9 +251,9 @@ export function Layout({ live, children }: { live: LiveState; children: ReactNod
           </NavLink>
         )}
         {hasRole('doctor', 'admin') &&
-          disabledItem(
+          item(
+            '/stats',
             'Статистика',
-            4,
             <svg
               width="18"
               height="18"
@@ -270,9 +268,9 @@ export function Layout({ live, children }: { live: LiveState; children: ReactNod
             </svg>,
           )}
         {hasRole('admin') &&
-          disabledItem(
+          item(
+            '/admin',
             'Адміністрування',
-            4,
             <svg
               width="18"
               height="18"
@@ -286,6 +284,23 @@ export function Layout({ live, children }: { live: LiveState; children: ReactNod
               <path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1L7 17M17 7l2.1-2.1" />
             </svg>,
           )}
+        {item(
+          '/about',
+          'Про систему',
+          <svg
+            width="18"
+            height="18"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="2"
+            strokeLinecap="round"
+            aria-hidden
+          >
+            <circle cx="12" cy="12" r="9" />
+            <path d="M12 11v6M12 7.5v.5" />
+          </svg>,
+        )}
         <div style={{ flex: 1, minHeight: 24 }} />
         <SystemStatus live={live} />
         <UserBlock />

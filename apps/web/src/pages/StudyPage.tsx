@@ -1,4 +1,4 @@
-import { Alert, Button, Loader, Popover, Slider, Tooltip } from '@mantine/core';
+import { Alert, Button, Popover, Skeleton, Slider, Tooltip } from '@mantine/core';
 import { useCallback, useMemo, useState } from 'react';
 import { Link, useParams } from 'react-router';
 
@@ -263,8 +263,32 @@ export function StudyPage() {
 
   if (isLoading) {
     return (
-      <div style={{ padding: 40, display: 'flex', justifyContent: 'center' }}>
-        <Loader />
+      <div
+        style={{ display: 'flex', height: '100vh' }}
+        aria-busy="true"
+        aria-label="Завантаження дослідження"
+      >
+        <div style={{ flex: 1, padding: 16, display: 'flex', flexDirection: 'column', gap: 12 }}>
+          <Skeleton height={36} width="50%" />
+          <Skeleton height={36} />
+          <Skeleton style={{ flex: 1 }} />
+        </div>
+        <div
+          style={{
+            flex: '0 0 440px',
+            padding: '18px 20px',
+            display: 'flex',
+            flexDirection: 'column',
+            gap: 14,
+            borderLeft: '1px solid var(--ms-border)',
+          }}
+        >
+          <Skeleton height={90} />
+          <Skeleton height={60} />
+          {[0, 1, 2, 3].map((i) => (
+            <Skeleton key={i} height={52} />
+          ))}
+        </div>
       </div>
     );
   }

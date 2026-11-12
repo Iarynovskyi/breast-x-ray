@@ -1,12 +1,19 @@
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 
 import type {
+  AdminUser,
+  AnalysisSettingsState,
+  AuditFilters,
+  AuditPage,
+  Connections,
   Health,
+  ModelCard,
   PatientOption,
   StudiesQuery,
   StudiesSummary,
   StudyDetail,
   StudyList,
+  Stats,
   Upload,
   UploadConfig,
   UploadItemResult,
@@ -34,7 +41,12 @@ export function setCsrfToken(token: string): void {
 }
 
 async function toError(res: Response): Promise<ApiError> {
-  let message = `Помилка сервера (${res.status})`;
+  let message =
+    res.status === 502 || res.status === 503 || res.status === 504
+      ? 'Сервер MediScan тимчасово недоступний (перезапуск або оновлення). Спробуйте за хвилину.'
+      : res.status === 413
+        ? 'Файл завеликий.'
+        : `Помилка сервера (${res.status}). Спробуйте ще раз; якщо повториться — зверніться до адміністратора.`;
   let code: string | undefined;
   let body: unknown;
   try {
@@ -52,8 +64,17 @@ async function toError(res: Response): Promise<ApiError> {
  * Будь-який запит до /api: 401 (сесія закінчилась) і 403 «змініть пароль» сповіщають AuthProvider, який
  * переводить на сторінку входу / зміни пароля. Запит самого входу — без сповіщення (його 401 — «неправильний пароль»).
  */
+/** Повідомлення, коли сервер не відповів зовсім (мережа, сервер вимкнено) — замість англійського «Failed to fetch». */
+export const NETWORK_ERROR =
+  'Немає зв’язку з сервером MediScan. Перевірте мережу лікарні або зверніться до адміністратора.';
+
 export async function apiFetch(path: string, init: RequestInit = {}, notify = true): Promise<Response> {
-  const res = await fetch(path, { credentials: 'same-origin', ...init });
+  let res: Response;
+  try {
+    res = await fetch(path, { credentials: 'same-origin', ...init });
+  } catch {
+    throw new ApiError(NETWORK_ERROR, 0, 'NETWORK');
+  }
   if (!res.ok) {
     const err = await toError(res);
     if (notify && err.status === 401) window.dispatchEvent(new Event(UNAUTHORIZED_EVENT));
@@ -228,4 +249,86 @@ export async function openInOhif(id: string): Promise<void> {
     w?.close();
     throw e;
   }
+}
+
+// ------------------------------------------------------------------ фаза 4: статистика й адміністрування
+export function useStats(from: string, to: string) {
+  return useQuery({
+    queryKey: ['stats', from, to],
+    queryFn: () => getJson<Stats>(`/api/stats?from=${from}&to=${to}`),
+    placeholderData: keepPreviousData,
+  });
+}
+
+export const verdictsCsvUrl = (from: string, to: string) => `/api/stats/verdicts.csv?from=${from}&to=${to}`;
+
+export function useAdminUsers() {
+  return useQuery({ queryKey: ['admin', 'users'], queryFn: () => getJson<AdminUser[]>('/api/users') });
+}
+
+export function useModelCard() {
+  return useQuery({ queryKey: ['admin', 'model'], queryFn: () => getJson<ModelCard>('/api/admin/model') });
+}
+
+export function useAnalysisSettings() {
+  return useQuery({
+    queryKey: ['admin', 'settings'],
+    queryFn: () => getJson<AnalysisSettingsState>('/api/admin/settings'),
+  });
+}
+
+export function useConnections() {
+  return useQuery({
+    queryKey: ['admin', 'connections'],
+    queryFn: () => getJson<Connections>('/api/admin/connections'),
+    refetchInterval: 30_000,
+  });
+}
+
+/** Межі дня фільтра журналу: дата YYYY-MM-DD у поясі браузера -> ISO. */
+function auditParams(f: AuditFilters): URLSearchParams {
+  const p = new URLSearchParams();
+  if (f.login?.trim()) p.set('login', f.login.trim());
+  if (f.action) p.set('action', f.action);
+  if (f.study?.trim()) p.set('study', f.study.trim());
+  if (f.from) p.set('from', new Date(`${f.from}T00:00:00`).toISOString());
+  if (f.to) p.set('to', new Date(`${f.to}T23:59:59.999`).toISOString());
+  return p;
+}
+
+export const auditCsvUrl = (f: AuditFilters) => `/api/audit.csv?${auditParams(f).toString()}`;
+
+export function useAudit(f: AuditFilters, page: number, pageSize = 25) {
+  const p = auditParams(f);
+  p.set('page', String(page));
+  p.set('pageSize', String(pageSize));
+  return useQuery({
+    queryKey: ['admin', 'audit', p.toString()],
+    queryFn: () => getJson<AuditPage>(`/api/audit?${p.toString()}`),
+    placeholderData: keepPreviousData,
+  });
+}
+
+export interface About {
+  version: string;
+  facility: string;
+  model: {
+    run: string | null;
+    arch: string | null;
+    paramsM: number | null;
+    md5: string | null;
+    nlpDecoder: string | null;
+    inferenceVersion: string | null;
+    valMacroAuroc: number | null;
+    valImages: number | null;
+    testMacroAuroc: number | null;
+    testImages: number | null;
+    nihMacroAuroc10: number | null;
+    nihImages: number | null;
+    perClassTest: Record<string, number> | null;
+  } | null;
+}
+
+export function useAbout() {
+  return useQuery({ queryKey: ['about'], queryFn: () => getJson<About>('/api/about'), staleTime: 300_000 });
 }

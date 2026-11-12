@@ -1,4 +1,4 @@
-import { Alert, Loader } from '@mantine/core';
+import { Alert, Skeleton } from '@mantine/core';
 import { useCallback, useState } from 'react';
 import { Link, useParams } from 'react-router';
 
@@ -35,8 +35,14 @@ export function UploadViewPage() {
 
   if (isLoading) {
     return (
-      <div style={{ padding: 40, display: 'flex', justifyContent: 'center' }}>
-        <Loader />
+      <div
+        style={{ display: 'flex', flexDirection: 'column', gap: 12 }}
+        aria-busy="true"
+        aria-label="Завантаження знімка"
+      >
+        <Skeleton height={28} width="45%" />
+        <Skeleton height={36} width={320} />
+        <Skeleton height={420} />
       </div>
     );
   }

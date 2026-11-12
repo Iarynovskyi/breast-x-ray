@@ -1,3 +1,5 @@
+import { Skeleton } from '@mantine/core';
+import { lazy, type ReactNode, Suspense } from 'react';
 import { BrowserRouter, Route, Routes } from 'react-router';
 
 import { useLiveEvents } from './api/events';
@@ -7,11 +9,37 @@ import { Disclaimer } from './components/Disclaimer';
 import { Layout } from './components/Layout';
 import { ChangePasswordPage } from './pages/ChangePasswordPage';
 import { LoginPage } from './pages/LoginPage';
-import { MobilePage } from './pages/MobilePage';
-import { StudyPage } from './pages/StudyPage';
 import { UploadPage } from './pages/UploadPage';
 import { UploadViewPage } from './pages/UploadViewPage';
 import { WorklistPage } from './pages/WorklistPage';
+
+// окремі частини бандла: картка (переглядач), статистика (графіки), адміністрування, телефон, «Про систему»
+const StudyPage = lazy(() => import('./pages/StudyPage').then((m) => ({ default: m.StudyPage })));
+const StatsPage = lazy(() => import('./pages/StatsPage').then((m) => ({ default: m.StatsPage })));
+const AdminPage = lazy(() => import('./pages/AdminPage').then((m) => ({ default: m.AdminPage })));
+const MobilePage = lazy(() => import('./pages/MobilePage').then((m) => ({ default: m.MobilePage })));
+const AboutPage = lazy(() => import('./pages/AboutPage').then((m) => ({ default: m.AboutPage })));
+
+/** Поки вантажиться частина бандла — скелетон замість «стрибка». */
+function Lazy({ children }: { children: ReactNode }) {
+  return (
+    <Suspense
+      fallback={
+        <div
+          style={{ padding: 28, display: 'flex', flexDirection: 'column', gap: 14 }}
+          aria-busy="true"
+          aria-label="Завантаження сторінки"
+        >
+          <Skeleton height={28} width={260} />
+          <Skeleton height={120} />
+          <Skeleton height={280} />
+        </div>
+      }
+    >
+      {children}
+    </Suspense>
+  );
+}
 
 function NotFound() {
   return (
@@ -42,7 +70,9 @@ function SignedIn() {
           path="/studies/:id"
           element={
             <RequireAuth roles={['doctor']}>
-              <StudyPage />
+              <Lazy>
+                <StudyPage />
+              </Lazy>
             </RequireAuth>
           }
         />
@@ -70,8 +100,44 @@ function SignedIn() {
           path="/m"
           element={
             <RequireAuth roles={['technician', 'doctor']}>
-              <MobilePage />
+              <Lazy>
+                <MobilePage />
+              </Lazy>
             </RequireAuth>
+          }
+        />
+        <Route
+          path="/stats"
+          element={
+            <RequireAuth roles={['doctor', 'admin']}>
+              <Layout live={live}>
+                <Lazy>
+                  <StatsPage />
+                </Lazy>
+              </Layout>
+            </RequireAuth>
+          }
+        />
+        <Route
+          path="/admin"
+          element={
+            <RequireAuth roles={['admin']}>
+              <Layout live={live}>
+                <Lazy>
+                  <AdminPage />
+                </Lazy>
+              </Layout>
+            </RequireAuth>
+          }
+        />
+        <Route
+          path="/about"
+          element={
+            <Layout live={live}>
+              <Lazy>
+                <AboutPage />
+              </Lazy>
+            </Layout>
           }
         />
         <Route path="*" element={<NotFound />} />

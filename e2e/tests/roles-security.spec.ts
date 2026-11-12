@@ -20,7 +20,8 @@ test.describe('без входу', () => {
   test('однакова помилка для невідомого логіна і неправильного пароля', async ({ page }) => {
     const creds = credentials();
     for (const [loginName, password] of [
-      ['nobody-e2e', 'whatever-password'],
+      // щоразу інший невідомий логін: невдалі спроби рахуються на логін (5 за добу -> блокування на 15 хв)
+      [`nobody-e2e-${Date.now().toString(36)}`, 'whatever-password'],
       [creds.doctor.login, 'wrong-password-123'],
     ]) {
       await page.goto('/login');

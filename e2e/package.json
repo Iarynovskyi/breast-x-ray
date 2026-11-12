@@ -6,8 +6,9 @@
   "type": "module",
   "scripts": {
     "browser:install": "playwright install chromium",
-    "test": "playwright test",
+    "test": "playwright test --project=e2e",
     "shots": "playwright test --project=shots",
+    "shots:phase3": "playwright test --project=shots phase3-shots",
     "lint": "tsc --noEmit -p tsconfig.json"
   },
   "devDependencies": {

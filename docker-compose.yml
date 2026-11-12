@@ -2,6 +2,7 @@
 #
 #   docker compose up -d --build                          # усе; відкрити http://localhost:8080
 #   docker compose exec api node dist/cli/users.js create --login admin --role admin   # перший адміністратор
+#   (перед api одноразово виконується migrate: ролі БД, міграції, права — див. apps/api/README.md)
 #   docker compose up -d orthanc viewer inference postgres redis   # лише інфраструктура (режим розробки)
 #
 # Назовні (у мережу лікарні) за замовчуванням відкрито лише DICOM-порт 4242 (прийом знімків з апаратів / PACS).
@@ -74,6 +75,7 @@ services:
       TRIAGE_TARGET: ${TRIAGE_TARGET:-0.98}
       DICOM_HISTEQ: ${DICOM_HISTEQ:-auto}
       DICOM_VOI: ${DICOM_VOI:-none}
+      MAX_UPLOAD_MB: ${MAX_UPLOAD_MB:-20} # не менше, ніж приймає api для ручного завантаження
     volumes:
       - ./model-bundle:/models:ro # пакет моделі (ваги) — лише для читання, в образ не копіюється
     ports:
@@ -110,6 +112,25 @@ services:
       timeout: 3s
       retries: 20
 
+  migrate:
+    # Одноразово перед api: ролі БД (mediscan_owner — власник і міграції, mediscan_app — api), prisma migrate deploy
+    # від власника, права api (журнал дій — лише SELECT / INSERT). Пароль суперкористувача є лише тут.
+    build:
+      context: .
+      dockerfile: apps/api/Dockerfile
+    image: mediscan-api:dev
+    restart: 'no'
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      DATABASE_ADMIN_URL: postgresql://mediscan:${POSTGRES_PASSWORD}@postgres:5432/mediscan
+      DB_OWNER_PASSWORD: ${POSTGRES_OWNER_PASSWORD:?задайте POSTGRES_OWNER_PASSWORD у .env}
+      DB_APP_PASSWORD: ${POSTGRES_APP_PASSWORD:?задайте POSTGRES_APP_PASSWORD у .env}
+    command: ['node', 'dist/cli/db.js', 'setup']
+    healthcheck:
+      disable: true
+
   api:
     build:
       context: .
@@ -117,6 +138,8 @@ services:
     image: mediscan-api:dev
     restart: unless-stopped
     depends_on:
+      migrate:
+        condition: service_completed_successfully
       postgres:
         condition: service_healthy
       redis:
@@ -126,7 +149,8 @@ services:
     environment:
       NODE_ENV: production
       PORT: 3000
-      DATABASE_URL: postgresql://mediscan:${POSTGRES_PASSWORD}@postgres:5432/mediscan
+      # роль без прав власника: не може змінити схему, зняти тригер журналу чи змінити записи журналу
+      DATABASE_URL: postgresql://mediscan_app:${POSTGRES_APP_PASSWORD}@postgres:5432/mediscan
       REDIS_URL: redis://redis:6379
       ORTHANC_URL: http://orthanc:8042
       ORTHANC_USER: ${ORTHANC_USER:-mediscan}
@@ -141,6 +165,9 @@ services:
       SESSION_WARN_SEC: ${SESSION_WARN_SEC:-120}
       FACILITY_NAME: ${FACILITY_NAME:-Медичний заклад}
       PDF_PATIENT_DETAILS: ${PDF_PATIENT_DETAILS:-false}
+      MAX_UPLOAD_MB: ${MAX_UPLOAD_MB:-20}
+      RESULTS_TO_PACS: ${RESULTS_TO_PACS:-confirmed}
+      PACS_DESTINATION: ${PACS_DESTINATION:-}
     ports:
       - '127.0.0.1:${API_PORT:-3000}:3000'
 

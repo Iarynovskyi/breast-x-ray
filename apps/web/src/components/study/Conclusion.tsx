@@ -231,8 +231,8 @@ export function Conclusion({
               <span style={{ color: 'var(--ms-muted)' }}>З’явиться після аналізу.</span>
             )}
           </div>
-          <span style={{ color: 'var(--ms-faint)', fontSize: 12 }}>
-            Сформовано за шаблоном з результатів класифікації.
+          <span data-testid="summary-note" style={{ color: 'var(--ms-faint)', fontSize: 12 }}>
+            {s.summaryNote ?? 'Сформовано за шаблоном з результатів класифікації.'}
           </span>
         </>
       ) : (
@@ -339,7 +339,7 @@ export function Conclusion({
               onClick={() => {
                 setError(null);
                 api
-                  .confirm()
+                  .confirm(heatmap?.id ?? null)
                   .catch((e: unknown) =>
                     setError(e instanceof ApiError ? e.message : 'Не вдалося підтвердити'),
                   );

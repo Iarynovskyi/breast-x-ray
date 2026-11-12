@@ -7,7 +7,10 @@ import { Disclaimer } from './components/Disclaimer';
 import { Layout } from './components/Layout';
 import { ChangePasswordPage } from './pages/ChangePasswordPage';
 import { LoginPage } from './pages/LoginPage';
+import { MobilePage } from './pages/MobilePage';
 import { StudyPage } from './pages/StudyPage';
+import { UploadPage } from './pages/UploadPage';
+import { UploadViewPage } from './pages/UploadViewPage';
 import { WorklistPage } from './pages/WorklistPage';
 
 function NotFound() {
@@ -40,6 +43,34 @@ function SignedIn() {
           element={
             <RequireAuth roles={['doctor']}>
               <StudyPage />
+            </RequireAuth>
+          }
+        />
+        <Route
+          path="/upload"
+          element={
+            <RequireAuth roles={['technician', 'doctor']}>
+              <Layout live={live}>
+                <UploadPage />
+              </Layout>
+            </RequireAuth>
+          }
+        />
+        <Route
+          path="/uploads/:id"
+          element={
+            <RequireAuth roles={['technician', 'doctor']}>
+              <Layout live={live}>
+                <UploadViewPage />
+              </Layout>
+            </RequireAuth>
+          }
+        />
+        <Route
+          path="/m"
+          element={
+            <RequireAuth roles={['technician', 'doctor']}>
+              <MobilePage />
             </RequireAuth>
           }
         />

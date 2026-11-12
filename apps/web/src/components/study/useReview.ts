@@ -173,10 +173,14 @@ export function useReview(s: StudyDetail) {
     setVerdict,
     setComment,
     editConclusion,
-    confirm: () =>
+    /** pacsHeatmapClass — стан, чия теплова карта піде в Secondary Capture для PACS (зараз вибраний у переглядачі). */
+    confirm: (pacsHeatmapClass?: number | null) =>
       run(async () => {
         window.clearTimeout(timer.current);
-        const r = await send<ReviewState>('POST', `/api/studies/${id}/review/confirm`, body());
+        const r = await send<ReviewState>('POST', `/api/studies/${id}/review/confirm`, {
+          ...body(),
+          ...(pacsHeatmapClass !== undefined && pacsHeatmapClass !== null ? { pacsHeatmapClass } : {}),
+        });
         markDirty(false);
         setConclusion(null);
         setSave({ kind: 'idle' });

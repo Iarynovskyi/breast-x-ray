@@ -55,7 +55,7 @@ export function mockFetch(routes: Record<string, Handler>, opts: { me?: Me | nul
     let body: unknown = h;
     if (typeof h === 'function') {
       const r = (h as (b: unknown) => { status: number; body?: unknown })(
-        init?.body ? JSON.parse(String(init.body)) : undefined,
+        typeof init?.body === 'string' ? JSON.parse(init.body) : init?.body,
       );
       status = r.status;
       body = r.body;

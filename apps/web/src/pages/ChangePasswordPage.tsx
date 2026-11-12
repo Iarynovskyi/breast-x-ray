@@ -46,6 +46,7 @@ export function ChangePasswordPage() {
 
   return (
     <div
+      className="ms-narrow-ok"
       style={{
         minHeight: '100vh',
         display: 'flex',

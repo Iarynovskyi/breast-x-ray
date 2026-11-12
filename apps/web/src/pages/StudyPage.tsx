@@ -144,6 +144,63 @@ function LockBanner({
   );
 }
 
+/**
+ * Після підтвердження в дослідження надійшли нові знімки: статус не змінюється автоматично, лікар вирішує сам
+ * (скасувати підтвердження — тоді краща проєкція піде на повторний аналіз).
+ */
+function NewImagesBanner({ count, at }: { count: number; at: string }) {
+  const d = new Date(at);
+  return (
+    <div
+      role="status"
+      data-testid="new-images-banner"
+      style={{
+        background: 'var(--ms-unrel-bg)',
+        border: '1px solid var(--ms-unrel-bd)',
+        color: 'var(--ms-unrel-fg)',
+        borderRadius: 10,
+        padding: '10px 14px',
+        fontSize: 13,
+        lineHeight: 1.5,
+      }}
+    >
+      <b>Після підтвердження надійшли нові знімки</b> ({count}, останній о {two(d.getHours())}:
+      {two(d.getMinutes())}). Статус не змінено. Щоб урахувати їх, скасуйте підтвердження: якщо серед них
+      краща проєкція, дослідження буде проаналізовано повторно.
+    </div>
+  );
+}
+
+const VIEW_SHORT: Record<string, string> = { PA: 'PA', AP: 'AP', LL: 'бічна', LATERAL: 'бічна' };
+
+/** Повторний аналіз і результати в PACS — один рядок довідки. */
+function HistoryNote({ s }: { s: StudyDetail }) {
+  const h = s.analysisHistory ?? [];
+  const cur = h.find((x) => x.current);
+  const prev = h.filter((x) => !x.current).at(-1);
+  const exp = (s.pacsExports ?? []).at(-1);
+  if (!(cur && prev && cur.reason === 'better_view') && !exp) return null;
+  return (
+    <div
+      data-testid="history-note"
+      style={{ color: 'var(--ms-muted)', fontSize: 12, display: 'flex', flexDirection: 'column', gap: 2 }}
+    >
+      {cur && prev && cur.reason === 'better_view' && (
+        <span>
+          Повторний аналіз: надійшла краща проєкція ({VIEW_SHORT[prev.viewPosition ?? ''] ?? 'невідома'} →{' '}
+          {VIEW_SHORT[cur.viewPosition ?? ''] ?? 'невідома'}). Попередній результат збережено в історії.
+        </span>
+      )}
+      {exp && (
+        <span>
+          У PACS: версія {exp.version} — {exp.kindLabel.toLowerCase()}
+          {exp.error ? ` (помилка: ${exp.error})` : exp.stored ? '' : ' (надсилається…)'}
+        </span>
+      )}
+    </div>
+  );
+}
+
 /** Права панель: сортування, динаміка, стани з оцінками лікаря, висновок і дії. */
 function ResultsPanel({
   s,
@@ -172,7 +229,11 @@ function ResultsPanel({
       {r && !r.editable && !r.confirmed && !(r.lock && !r.lock.mine) && r.readOnlyReason && (
         <span style={{ color: 'var(--ms-muted)', fontSize: 13 }}>{r.readOnlyReason}</span>
       )}
+      {s.newImagesAfterReview && (
+        <NewImagesBanner count={s.newImagesAfterReview.count} at={s.newImagesAfterReview.at} />
+      )}
       <TriageCard s={s} />
+      <HistoryNote s={s} />
       <DynamicsCard s={s} />
       {s.analysis && (
         <ConditionsList

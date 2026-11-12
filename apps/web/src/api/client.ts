@@ -1,6 +1,16 @@
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 
-import type { Health, StudiesQuery, StudiesSummary, StudyDetail, StudyList } from './types';
+import type {
+  Health,
+  PatientOption,
+  StudiesQuery,
+  StudiesSummary,
+  StudyDetail,
+  StudyList,
+  Upload,
+  UploadConfig,
+  UploadItemResult,
+} from './types';
 
 export class ApiError extends Error {
   constructor(
@@ -86,6 +96,16 @@ export async function send<T = unknown>(
   return (text ? JSON.parse(text) : undefined) as T;
 }
 
+/** multipart/form-data з токеном CSRF (ручне завантаження). */
+export async function sendForm<T = unknown>(path: string, form: FormData): Promise<T> {
+  const res = await apiFetch(path, {
+    method: 'POST',
+    headers: { Accept: 'application/json', 'X-CSRF-Token': csrfToken },
+    body: form,
+  });
+  return (await res.json()) as T;
+}
+
 export function studiesUrl(q: StudiesQuery): string {
   const p = new URLSearchParams({ queue: q.queue, page: String(q.page), pageSize: String(q.pageSize ?? 50) });
   if (q.risk) p.set('risk', q.risk);
@@ -98,6 +118,67 @@ export const imageUrl = (id: string) => `/api/studies/${id}/image`;
 export const heatmapUrl = (id: string, classId: number) => `/api/studies/${id}/heatmap?class=${classId}`;
 export const reportPdfUrl = (id: string, heatmapClass?: number | null) =>
   `/api/studies/${id}/report.pdf${heatmapClass !== null && heatmapClass !== undefined ? `?heatmap=${heatmapClass}` : ''}`;
+
+export const uploadImageUrl = (id: string) => `/api/uploads/${id}/image`;
+
+/** Мої завантаження; поки щось аналізується — оновлюються ще й опитуванням (SSE — основний шлях). */
+export function useUploads(device?: 'desktop' | 'mobile') {
+  return useQuery({
+    queryKey: ['uploads', device ?? 'all'],
+    queryFn: () => getJson<Upload[]>(`/api/uploads?limit=30${device ? `&device=${device}` : ''}`),
+    refetchInterval: (q) =>
+      (q.state.data ?? []).some((u) => u.stage === 'uploaded' || u.stage === 'analyzing') ? 4000 : false,
+  });
+}
+
+export function useUpload(id: string | undefined) {
+  return useQuery({
+    queryKey: ['uploads', 'one', id],
+    queryFn: () => getJson<Upload>(`/api/uploads/${id}`),
+    enabled: Boolean(id),
+    refetchInterval: (q) =>
+      q.state.data && (q.state.data.stage === 'uploaded' || q.state.data.stage === 'analyzing')
+        ? 4000
+        : false,
+  });
+}
+
+export function useUploadConfig() {
+  return useQuery({
+    queryKey: ['uploads', 'config'],
+    queryFn: () => getJson<UploadConfig>('/api/uploads/config'),
+    staleTime: Infinity,
+  });
+}
+
+export function usePatients(search: string) {
+  const q = search.replace(/\D/g, '');
+  return useQuery({
+    queryKey: ['patients', q],
+    queryFn: () => getJson<PatientOption[]>(`/api/patients?search=${encodeURIComponent(q)}`),
+    enabled: q.length > 0,
+    staleTime: 30_000,
+  });
+}
+
+export interface UploadFields {
+  patientCode?: string;
+  view?: 'auto' | 'PA' | 'AP';
+  device?: 'desktop' | 'mobile';
+  patientChoice?: 'file' | 'selected';
+}
+
+/** POST /api/uploads: файли й поля форми. 409 PATIENT_CONFLICT — ApiError з body = PatientConflict. */
+export function uploadFiles(
+  files: Blob[],
+  names: string[],
+  f: UploadFields,
+): Promise<{ items: UploadItemResult[] }> {
+  const form = new FormData();
+  for (const [k, v] of Object.entries(f)) if (v) form.append(k, v);
+  files.forEach((file, i) => form.append('files', file, names[i] ?? `file-${i + 1}`));
+  return sendForm('/api/uploads', form);
+}
 
 export function useStudies(q: StudiesQuery) {
   return useQuery({

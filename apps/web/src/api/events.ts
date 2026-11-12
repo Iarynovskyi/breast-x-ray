@@ -26,6 +26,7 @@ export function useLiveEvents(): LiveState {
       }
       void qc.invalidateQueries({ queryKey: ['studies'] });
       void qc.invalidateQueries({ queryKey: ['summary'] });
+      void qc.invalidateQueries({ queryKey: ['uploads'] });
       if (studyId) void qc.invalidateQueries({ queryKey: ['study', studyId] });
     };
     for (const t of EVENTS) es.addEventListener(t, onStudy as EventListener);

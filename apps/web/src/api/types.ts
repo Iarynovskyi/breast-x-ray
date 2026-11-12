@@ -140,6 +140,8 @@ export interface ReviewState {
   readOnlyReason: string | null;
   canUnconfirm: boolean;
   unconfirmUntil: string | null;
+  /** Стан для теплової карти в PACS (вибір лікаря); null — найімовірніший. */
+  pacsHeatmapClass?: number | null;
 }
 
 export interface StudyDetail extends StudyListItem {
@@ -160,6 +162,26 @@ export interface StudyDetail extends StudyListItem {
     dicom: Record<string, unknown>;
   } | null;
   summaryUk: string | null;
+  /** Службове речення про автоматичний шаблон — окрема примітка, не частина висновку. */
+  summaryNote?: string | null;
+  /** Після підтвердження надійшли нові знімки (фаза 3). */
+  newImagesAfterReview?: { count: number; at: string } | null;
+  analysisHistory?: {
+    createdAt: string;
+    reason: string;
+    viewPosition: string | null;
+    modelVersion: string;
+    current: boolean;
+  }[];
+  pacsExports?: {
+    version: number;
+    kind: 'ai' | 'confirmed' | 'revoked';
+    kindLabel: string;
+    createdAt: string;
+    stored: boolean;
+    forwardedAt: string | null;
+    error: string | null;
+  }[];
   reportEn: {
     text: string;
     sentences: string[];
@@ -208,4 +230,55 @@ export interface Me {
   user: { id: string; login: string; roles: Role[]; rolesUk: string[]; mustChangePassword: boolean };
   csrfToken: string;
   session: { idleExpiresAt: string; absoluteExpiresAt: string; idleTimeoutSec: number; warnSec: number };
+}
+
+// ------------------------------------------------------------------ фаза 3: ручне завантаження
+export type UploadStage = 'uploaded' | 'analyzing' | 'done' | 'unreliable' | 'failed' | 'reviewed' | 'error';
+
+export interface Upload {
+  id: string;
+  createdAt: string;
+  kind: 'dicom' | 'jpeg' | 'png';
+  kindLabel: string;
+  device: 'desktop' | 'mobile';
+  sizeBytes: number;
+  patientCode: string;
+  studyId: string | null;
+  numberLabel: string | null;
+  stage: UploadStage;
+  stageLabel: string;
+  warnings: InputWarning[];
+  /** Лише для лікаря. */
+  risk: Risk | null;
+  riskLabel: string | null;
+  viewPosition: string | null;
+  error: string | null;
+}
+
+export interface UploadItemResult {
+  index: number;
+  ok: boolean;
+  upload: Upload | null;
+  error: string | null;
+}
+
+export interface PatientConflict {
+  code: 'PATIENT_CONFLICT';
+  message: string;
+  selectedCode: string;
+  conflicts: { index: number; filePatientCode: string | null; canUseSelected: boolean }[];
+}
+
+export interface UploadConfig {
+  mobileUrl: string;
+  mobileReachable: boolean;
+  https: boolean;
+  maxUploadMb: number;
+  resultsToPacs: 'off' | 'ai' | 'confirmed';
+}
+
+export interface PatientOption {
+  code: string;
+  studies: number;
+  lastStudyAt: string | null;
 }

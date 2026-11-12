@@ -44,6 +44,7 @@ export function LoginPage() {
 
   return (
     <div
+      className="ms-narrow-ok"
       style={{
         minHeight: '100vh',
         display: 'flex',

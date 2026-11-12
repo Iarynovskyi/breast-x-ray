@@ -234,10 +234,8 @@ export function Layout({ live, children }: { live: LiveState; children: ReactNod
             </span>
           )}
         </NavLink>
-        {hasRole('doctor', 'technician') &&
-          disabledItem(
-            'Завантаження',
-            3,
+        {hasRole('doctor', 'technician') && (
+          <NavLink to="/upload" style={({ isActive }) => navItem(isActive)}>
             <svg
               width="18"
               height="18"
@@ -250,8 +248,10 @@ export function Layout({ live, children }: { live: LiveState; children: ReactNod
               aria-hidden
             >
               <path d="M12 16V4M7 9l5-5 5 5M4 20h16" />
-            </svg>,
-          )}
+            </svg>
+            <span>Завантаження</span>
+          </NavLink>
+        )}
         {hasRole('doctor', 'admin') &&
           disabledItem(
             'Статистика',

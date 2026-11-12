@@ -38,7 +38,11 @@ test('лаборант завантажує JPEG: стан і якість, св
   // лаборант: стан без ризику
   await expect(status).not.toHaveText(/першочергово|переглянути|відкласти/i);
   const stage = await status.getAttribute('data-stage');
-  if (stage === 'unreliable') await expect(row.getByTestId('upload-warnings')).toBeVisible();
+  // ненадійний: причина — у плашці стану (один раз, без дубля списком)
+  if (stage === 'unreliable') {
+    await expect(status).toHaveText(/^Ненадійний: .+/);
+    await expect(row.getByTestId('upload-warnings')).toHaveCount(0);
+  }
 
   await row.getByRole('link', { name: 'Переглянути знімок' }).click();
   await expect(page).toHaveURL(/\/uploads\/[0-9a-f-]{36}$/);

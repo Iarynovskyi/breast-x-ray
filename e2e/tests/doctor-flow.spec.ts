@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { expect, test } from '@playwright/test';
 
 import { credentials } from '../stack';
-import { login, openFirstNewStudy, waitSaved } from './helpers';
+import { login, openFirstNewStudy, waitIdle, waitSaved } from './helpers';
 
 /**
  * Основний сценарій лікаря: вхід -> робочий список -> картка -> оцінки ✓ / ✗ з коментарем -> висновок ->
@@ -29,20 +29,36 @@ test('вхід -> список -> картка -> оцінки -> підтвер
   await expect(page2.getByRole('button', { name: 'Підтвердити висновок' })).toBeDisabled();
   await ctx2.close();
 
-  // оцінки: ✓ першому стану, ✗ другому з коментарем
+  // оцінки: ✓ першому стану, ✗ другому з коментарем. Дослідження могло лишитися з чернеткою попереднього прогону —
+  // спершу знімаємо наявні оцінки (кнопки — перемикачі), щоб сценарій щоразу був однаковий
   const agree = page.getByRole('button', { name: /^Згоден:/ }).first();
   const disagree = page.getByRole('button', { name: /^Не згоден:/ }).nth(1);
+  for (const b of [agree, disagree]) {
+    if ((await b.getAttribute('aria-pressed')) === 'true') {
+      await b.click();
+      await expect(b).toHaveAttribute('aria-pressed', 'false');
+    }
+  }
+  await waitIdle(page);
+  // гонка з фази 3: друга оцінка — саме тоді, коли автозбереження першої вже «в дорозі»
+  const saving = page.waitForRequest(
+    (r) => r.method() === 'PUT' && r.url().endsWith(`/api/studies/${id}/review`),
+  );
   await agree.click();
+  await saving;
   await disagree.click();
   await expect(agree).toHaveAttribute('aria-pressed', 'true');
   await expect(disagree).toHaveAttribute('aria-pressed', 'true');
   const comment = page.getByLabel(/^Коментар:/).first();
-  await comment.fill('e2e: не підтверджую, перевірено візуально');
+  await comment.fill(`e2e: не підтверджую, перевірено візуально (${Date.now().toString(36)})`);
   await waitSaved(page);
 
   const conclusion = page.getByLabel('Висновок лікаря');
   await expect(conclusion).not.toHaveValue('');
-  await conclusion.fill(`${await conclusion.inputValue()}\nE2E: висновок перевірено лікарем.`);
+  // рядок з міткою прогону: текст точно зміниться (інакше автозбереження нічого не надсилає)
+  const stamp = `E2E: висновок перевірено лікарем (${Date.now().toString(36)}).`;
+  const base = (await conclusion.inputValue()).replace(/(\nE2E: висновок перевірено лікарем[^\n]*)+$/, '');
+  await conclusion.fill(`${base}\n${stamp}`);
   await waitSaved(page);
 
   // чернетка збережена на сервері: після перезавантаження сторінки все на місці
@@ -51,7 +67,7 @@ test('вхід -> список -> картка -> оцінки -> підтвер
     'aria-pressed',
     'true',
   );
-  await expect(page.getByLabel('Висновок лікаря')).toHaveValue(/E2E: висновок перевірено лікарем\./);
+  await expect(page.getByLabel('Висновок лікаря')).toHaveValue(new RegExp(stamp.replace(/[().]/g, '\\$&')));
 
   await expect(page.getByRole('button', { name: 'Експорт PDF' })).toBeDisabled();
   await page.getByRole('button', { name: 'Підтвердити висновок' }).click();
@@ -88,4 +104,19 @@ test('вхід -> список -> картка -> оцінки -> підтвер
   await page.getByLabel('Причина').fill('e2e: повернути дослідження для наступного прогону');
   await page.getByRole('dialog').getByRole('button', { name: 'Скасувати підтвердження' }).click();
   await expect(page.getByRole('button', { name: 'Підтвердити висновок' })).toBeEnabled();
+  // звільнити «В роботі» (закриття картки всередині застосунку), щоб дослідження було вільне для наступного прогону
+  await page
+    .getByRole('link', { name: /Робочий список/ })
+    .first()
+    .click();
+  await expect(page.getByRole('heading', { name: 'Робочий список' })).toBeVisible();
+  await expect
+    .poll(
+      async () =>
+        ((await (await page.request.get(`/api/studies/${id}/review`)).json()) as { lock: unknown }).lock,
+      {
+        timeout: 10_000,
+      },
+    )
+    .toBeNull();
 });

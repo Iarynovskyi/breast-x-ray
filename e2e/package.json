@@ -9,6 +9,7 @@
     "test": "playwright test --project=e2e",
     "shots": "playwright test --project=shots",
     "shots:phase3": "playwright test --project=shots phase3-shots",
+    "shots:phase4": "playwright test --project=shots phase4-shots",
     "lint": "tsc --noEmit -p tsconfig.json"
   },
   "devDependencies": {

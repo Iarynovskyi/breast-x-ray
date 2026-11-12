@@ -1,15 +1,28 @@
 # MediScan — ШІ-асистент для рентгенограм грудної клітки
 
-Локальна (on-premise) система для лікарні: знімки з апарата (DICOM) автоматично аналізуються моделлю.
-Лікар входить у систему, бачить робочий список, відсортований за ризиком, і картку дослідження з тепловою картою.
-По кожному стану він ставить «згоден / не згоден», редагує й підтверджує висновок, експортує PDF. Усі дії
-записуються в журнал.
+Локальна (on-premise) система для лікарні: знімки з апарата (DICOM), завантажені вручну або сфотографовані телефоном,
+автоматично аналізуються моделлю. Лікар бачить робочий список, відсортований за ризиком, і картку дослідження з
+тепловою картою. По кожному стану він ставить «згоден / не згоден», редагує й підтверджує висновок, експортує PDF.
+Результат повертається в PACS / OHIF. Є статистика, адміністрування і журнал усіх дій.
 
 **Не є медичним виробом. Рішення приймає лікар.**
 
-Специфікація — [docs/product/2026-11-11_product_spec.md](docs/product/2026-11-11_product_spec.md),
-поточна фаза — [docs/tasks/2026-11-12_phase2_task.md](docs/tasks/2026-11-12_phase2_task.md)
-(звіт — [docs/reports/2026-11-12_phase2.md](docs/reports/2026-11-12_phase2.md)).
+Специфікація — [docs/product/2026-11-11_product_spec.md](docs/product/2026-11-11_product_spec.md); звіти фаз —
+[docs/reports/](docs/reports/). Документація для диплома — [docs/thesis/](docs/thesis/):
+[архітектура](docs/thesis/architecture.md), [розгортання](docs/thesis/deployment.md),
+[інструкція користувача](docs/thesis/user_guide.md), [тести](docs/thesis/testing.md).
+
+## Демо однією командою
+
+```bash
+pnpm demo            # підняти стек, користувачі doctor / lab / admin, 20 знімків NIH симулятором (~1 хв аналізу)
+pnpm demo --reset    # те саме з чистими даними (видаляє ВСІ дані стеку: БД, знімки Orthanc)
+```
+
+Потрібні Docker, Node.js 22+ і пакет моделі в `model-bundle/`. Якщо `.env` / `.env.demo` немає, скрипт створить їх із
+шаблонів з випадковими секретами. У `.env.demo` вкажіть `DEMO_NIH_DIR` (тека NIH ChestX-ray14); паролі демо-користувачів
+— там само. Бекап і відновлення: `pnpm backup`, `pnpm backup verify <тека>`, `pnpm backup restore <тека>`
+([docs/thesis/deployment.md](docs/thesis/deployment.md), розд. 5).
 
 ```
 Апарат / PACS / симулятор ──DICOM C-STORE :4242──▶ Orthanc ──/changes──▶ api (NestJS) ──черга──▶ inference (модель)
@@ -20,7 +33,9 @@
 | Тека | Що це |
 |---|---|
 | `apps/api/` | NestJS: прийом з Orthanc, черга аналізу, вхід і ролі, рецензія, PDF, журнал дій, REST + SSE ([README](apps/api/README.md)) |
-| `apps/web/` | React + Vite + Mantine: вхід, робочий список, картка з рецензією ([README](apps/web/README.md)) |
+| `apps/web/` | React + Vite + Mantine: вхід, робочий список, картка, завантаження, телефон, статистика, адміністрування ([README](apps/web/README.md)) |
+| `scripts/` | `demo.mjs` (`pnpm demo`), `backup.mjs` (`pnpm backup`) |
+| `docs/thesis/` | документація для диплома: архітектура, розгортання, інструкція, тести |
 | `e2e/` | браузерні e2e (Playwright) на запущеному compose ([README](e2e/README.md)) |
 | `services/inference/` | Python-сервіс моделі: JPEG / PNG / DICOM -> 14 станів, triage, Grad-CAM ([README](services/inference/README.md)) |
 | `tools/simulator/` | симулятор рентгенівського апарата: PNG / JPEG -> DICOM -> C-STORE ([README](tools/simulator/README.md)) |

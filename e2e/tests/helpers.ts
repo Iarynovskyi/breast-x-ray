@@ -34,3 +34,9 @@ export async function openFirstNewStudy(page: Page): Promise<string> {
 export async function waitSaved(page: Page): Promise<void> {
   await expect(page.getByTestId('save-state')).toHaveText(/Чернетку збережено о \d{2}:\d{2}/);
 }
+
+/** Немає незбережених змін: автозбереження завершилось (або нічого не змінювали). */
+export async function waitIdle(page: Page): Promise<void> {
+  await expect(page.getByTestId('save-state')).not.toHaveText(/Зберігаю|Є незбережені|Збереження/i);
+  await page.waitForTimeout(100);
+}

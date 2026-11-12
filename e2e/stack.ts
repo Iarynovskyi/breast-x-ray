@@ -16,10 +16,16 @@ export interface Credentials {
   doctor: Account;
   doctor2: Account;
   technician: Account;
+  admin: Account;
 }
 
-export const LOGINS = { doctor: 'e2e-doctor', doctor2: 'e2e-doctor2', technician: 'e2e-technician' } as const;
-const ROLES = { doctor: 'doctor', doctor2: 'doctor', technician: 'technician' } as const;
+export const LOGINS = {
+  doctor: 'e2e-doctor',
+  doctor2: 'e2e-doctor2',
+  technician: 'e2e-technician',
+  admin: 'e2e-admin',
+} as const;
+const ROLES = { doctor: 'doctor', doctor2: 'doctor', technician: 'technician', admin: 'admin' } as const;
 
 /** Команда CLI користувачів у контейнері api (docker compose exec). */
 export function usersCli(args: string[], input?: string): string {

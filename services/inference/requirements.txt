@@ -17,3 +17,6 @@ pylibjpeg-libjpeg==2.5.0
 pylibjpeg-openjpeg==2.6.0
 pylibjpeg-rle==2.2.0
 pyjpegls==1.5.1
+# Результати в PACS (фаза 3): DICOM SR і Secondary Capture; Pillow — текст на зображенні (шрифт Inter, inference/fonts)
+highdicom==0.28.2
+pillow==13.0.0

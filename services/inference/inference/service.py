@@ -15,7 +15,7 @@ from typing import Any
 import cv2
 import numpy as np
 
-from . import __version__, dicom, guard
+from . import __version__, dicom, dicom_out, guard
 from .config import Settings
 from .runtime import (
     SOURCE_MD5,
@@ -219,6 +219,43 @@ class InferenceService:
         if (rgb[..., 0] == rgb[..., 1]).all() and (rgb[..., 1] == rgb[..., 2]).all():
             return _png(rgb[..., 0])
         return _png(cv2.cvtColor(rgb, cv2.COLOR_RGB2BGR))
+
+    # ------------------------------------------------------------------ DICOM для api (фаза 3)
+    def dicom_meta(self, data: bytes) -> dict[str, Any]:
+        """Заголовок завантаженого DICOM + перевірка пікселів (битий файл -> BadInput)."""
+        self._check_size(data)
+        try:
+            return dicom_out.dicom_meta(data)
+        except dicom.DicomError as e:
+            raise BadInput(str(e)) from e
+
+    def wrap_image(self, data: bytes, meta: dict[str, Any]) -> bytes:
+        """JPEG / PNG -> DICOM Secondary Capture без метаданих файлу (EXIF / GPS)."""
+        self._check_size(data)
+        try:
+            return dicom_out.wrap_image(data, meta)
+        except (dicom.DicomError, ValueError) as e:
+            raise BadInput(str(e)) from e
+
+    def results_sr(self, data: bytes, payload: dict[str, Any]) -> bytes:
+        """DICOM SR з результатами в дослідженні оригінальної інстанції."""
+        self._check_size(data)
+        try:
+            return dicom_out.build_sr(data, payload)
+        except (dicom.DicomError, KeyError, ValueError) as e:
+            raise BadInput(f"SR: {e}") from e
+
+    def results_sc(self, data: bytes, payload: dict[str, Any]) -> bytes:
+        """Secondary Capture: знімок + теплова карта стану payload['disease_id'] + текст."""
+        self._check_size(data)
+        _, cam, (h, w) = self._cam(data, int(payload["disease_id"]), "dicom")
+        mask = cam_to_mask(cam, h, w, int(self.bundle.spec["img_size"]))
+        rgb = self.load(data, "dicom")
+        gray = cv2.cvtColor(rgb, cv2.COLOR_RGB2GRAY) if not (rgb[..., 0] == rgb[..., 1]).all() else rgb[..., 0]
+        try:
+            return dicom_out.build_sc(data, np.ascontiguousarray(gray), mask, payload)
+        except (dicom.DicomError, KeyError, ValueError) as e:
+            raise BadInput(f"SC: {e}") from e
 
     def health(self) -> dict[str, Any]:
         b = self.bundle

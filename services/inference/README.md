@@ -16,7 +16,15 @@
 | POST | `/v1/render` | multipart `file` (JPEG / PNG / DICOM) | `image/png`: 8-бітне зображення, яке бачить модель, до resize і pad |
 | POST | `/v1/heatmap` | multipart `file`, `disease_id` (0..13), `format` | `image/png`: `overlay` (за замовч., 256×256) або `mask` |
 | POST | `/v1/heatmap-dicom` | multipart `file` (DICOM), `disease_id`, `format` | `image/png`: `mask` (за замовч.) або `overlay` |
+| POST | `/v1/dicom-meta` | multipart `file` (DICOM) | JSON: UID, Modality, ViewPosition, PatientID (лише для псевдоніма в api) + перевірка, що пікселі декодуються |
+| POST | `/v1/wrap-image` | multipart `file` (JPEG / PNG), `meta` (JSON: UID, PatientID, проєкція, дата / час / пояс) | `application/dicom`: Secondary Capture, MONOCHROME2 8 біт, Modality DX; EXIF / GPS / ICC не переносяться (пікселі декодуються й записуються заново, орієнтацію з EXIF застосовано) |
+| POST | `/v1/dicom-sr` | multipart `file` (DICOM-оригінал), `payload` (JSON) | `application/dicom`: Comprehensive SR (highdicom), серія «MediScan AI» |
+| POST | `/v1/dicom-sc` | multipart `file` (DICOM-оригінал), `payload` (JSON з `disease_id`) | `application/dicom`: Secondary Capture (RGB) — знімок + теплова карта + текст |
 | GET | `/v1/health` | — | `model_card.json` (без шляхів), device, версія, `input_guard_version`, `dicom`, `runtime_in_sync` |
+
+SR і SC (`inference/dicom_out.py`) копіюють пацієнта й дослідження з оригіналу (highdicom) — нічого понад оригінал;
+серія позначена `SeriesDescription` «MediScan AI», `Manufacturer` «MediScan», `ManufacturerModelName`,
+`SoftwareVersions` = версія моделі. Текст на зображенні — шрифт Inter (OFL, `inference/fonts/`).
 
 `mask` — сіра 8-бітна PNG (0..255 = CAM 0..1), без pad, у розмірі `render`: фронт накладає її поверх знімка з
 власною палітрою й прозорістю. `overlay` — готове накладання з кроку 1, лишено для сумісності.

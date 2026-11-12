@@ -5,6 +5,10 @@
     POST /v1/render         (multipart: file JPEG/PNG/DICOM)             -> image/png, 8 біт, як бачить модель
     POST /v1/heatmap        (multipart: file, disease_id, format)        -> image/png: overlay 256×256 | mask
     POST /v1/heatmap-dicom  (multipart: file DICOM, disease_id, format)  -> image/png: mask (за замовч.) | overlay
+    POST /v1/dicom-meta     (multipart: file DICOM)                      -> JSON: UID, Modality, ViewPosition, PatientID
+    POST /v1/wrap-image     (multipart: file JPEG/PNG, meta JSON)        -> application/dicom: Secondary Capture
+    POST /v1/dicom-sr       (multipart: file DICOM-оригінал, payload)    -> application/dicom: Comprehensive SR
+    POST /v1/dicom-sc       (multipart: file DICOM-оригінал, payload)    -> application/dicom: SC з тепловою картою
     GET  /v1/health                                                      -> HealthDTO
 
 Запуск: uvicorn inference.main:app --host 127.0.0.1 --port 8001
@@ -12,6 +16,7 @@
 
 from __future__ import annotations
 
+import json
 import logging
 from contextlib import asynccontextmanager
 from typing import Literal
@@ -110,6 +115,43 @@ def create_app(settings: Settings | None = None, service: InferenceService | Non
     ):
         """Вхід — DICOM. За замовчуванням — маска в розмірі /v1/render."""
         return heatmap_impl(file, disease_id, format, "dicom")
+
+    # ------------------------------------------------------------------ DICOM для api (фаза 3)
+    dicom_doc = {200: {"content": {"application/dicom": {}}}}
+
+    def dcm(content: bytes) -> Response:
+        return Response(content=content, media_type="application/dicom")
+
+    def parse_json(raw: str, name: str) -> dict:
+        try:
+            v = json.loads(raw)
+        except ValueError as e:
+            raise HTTPException(status_code=400, detail=f"{name}: некоректний JSON") from e
+        if not isinstance(v, dict):
+            raise HTTPException(status_code=400, detail=f"{name}: очікується об'єкт")
+        return v
+
+    @app.post("/v1/dicom-meta")
+    def dicom_meta(file: UploadFile = File(...)):
+        """Заголовок DICOM (без пікселів у відповіді) + перевірка, що знімок декодується."""
+        s = svc()
+        return run("dicom-meta", s.dicom_meta, read(file, s.max_bytes))
+
+    @app.post("/v1/wrap-image", response_class=Response, responses=dicom_doc)
+    def wrap_image(file: UploadFile = File(...), meta: str = Form(...)):
+        """JPEG / PNG -> DICOM Secondary Capture (UID, PatientID, дата — з meta). Метадані файлу не переносяться."""
+        s = svc()
+        return dcm(run("wrap-image", s.wrap_image, read(file, s.max_bytes), parse_json(meta, "meta")))
+
+    @app.post("/v1/dicom-sr", response_class=Response, responses=dicom_doc)
+    def dicom_sr(file: UploadFile = File(...), payload: str = Form(...)):
+        s = svc()
+        return dcm(run("dicom-sr", s.results_sr, read(file, s.max_bytes), parse_json(payload, "payload")))
+
+    @app.post("/v1/dicom-sc", response_class=Response, responses=dicom_doc)
+    def dicom_sc(file: UploadFile = File(...), payload: str = Form(...)):
+        s = svc()
+        return dcm(run("dicom-sc", s.results_sc, read(file, s.max_bytes), parse_json(payload, "payload")))
 
     @app.get("/v1/health", response_model=HealthDTO)
     def health():

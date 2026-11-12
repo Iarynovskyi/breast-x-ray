@@ -58,10 +58,14 @@ def create_app(settings: Settings | None = None, service: InferenceService | Non
 
     # Обробники синхронні: FastAPI виконує їх у пулі потоків, тож інференс не блокує event loop.
     @app.post("/v1/analyze", response_model=AnalysisResponseDTO)
-    def analyze(file: UploadFile = File(...)):
+    def analyze(
+        file: UploadFile = File(...),
+        threshold_method: str | None = Form(None),
+        triage_target: str | None = Form(None),
+    ):
         s = svc()
         try:
-            return s.analyze(read(file, s.max_bytes))
+            return s.analyze(read(file, s.max_bytes), False, threshold_method, triage_target)
         except BadInput as e:
             raise HTTPException(status_code=400, detail=str(e)) from e
         except Exception as e:
@@ -83,9 +87,14 @@ def create_app(settings: Settings | None = None, service: InferenceService | Non
     png_doc = {200: {"content": {"image/png": {}}}}
 
     @app.post("/v1/analyze-dicom", response_model=AnalysisDicomResponseDTO)
-    def analyze_dicom(file: UploadFile = File(...)):
+    def analyze_dicom(
+        file: UploadFile = File(...),
+        threshold_method: str | None = Form(None, description="f1 / youden / spec90; не задано — з env"),
+        triage_target: str | None = Form(None, description="0.95 / 0.98; не задано — з env"),
+    ):
+        """Налаштування порогів і сортування — на запит (адміністратор змінює їх в api без перезапуску сервісу)."""
         s = svc()
-        return run("analyze-dicom", s.analyze_dicom, read(file, s.max_bytes))
+        return run("analyze-dicom", s.analyze_dicom, read(file, s.max_bytes), False, threshold_method, triage_target)
 
     @app.post("/v1/render", response_class=Response, responses=png_doc)
     def render(file: UploadFile = File(...)):

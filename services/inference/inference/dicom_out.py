@@ -27,6 +27,8 @@ SERIES_DESCRIPTION = "MediScan AI"
 MANUFACTURER = "MediScan"
 MODEL_NAME = "MediScan AI"
 AI_DISCLAIMER = "Результат ШІ, не є діагнозом. Остаточне рішення приймає лікар."
+# Локальна схема кодів (PS3.16: «99» на початку — приватна) для розділів SR: Сортування / Стани / Висновок лікаря
+LOCAL_SCHEME = "99MEDISCAN"
 SC_SOP_CLASS = "1.2.840.10008.5.1.4.1.1.7"  # Secondary Capture Image Storage
 MAX_WRAP_SIDE = 4096
 MAX_SC_SIDE = 2048
@@ -193,7 +195,7 @@ def _reference(study_uid: str, series_uid: str, sop_uid: str, sop_class: str):
 def sr_lines(payload: dict[str, Any]) -> dict[str, Any]:
     """Тексти SR з даних api (окремо — для тестів і для перевірки, що в SR немає даних пацієнта)."""
     kind = payload["kind"]  # ai | confirmed | revoked
-    out: dict[str, Any] = {"comments": [AI_DISCLAIMER], "findings": [], "conclusion": None}
+    out: dict[str, Any] = {"comments": [AI_DISCLAIMER], "triage": None, "findings": [], "conclusion": None}
     if kind == "ai":
         out["comments"].append("Висновок лікаря ще не підтверджено.")
     if kind == "revoked":
@@ -203,9 +205,7 @@ def sr_lines(payload: dict[str, Any]) -> dict[str, Any]:
             f"ПІДТВЕРДЖЕННЯ СКАСОВАНО {r.get('at', '')} (лікар {r.get('by', '—')}). "
             f"Висновок попередньої версії недійсний. Причина: {r.get('reason', '—')}",
         )
-    triage = payload.get("triage")
-    if triage:
-        out["findings"].append(f"Сортування: {triage}")
+    out["triage"] = payload.get("triage") or None
     verdicts = {int(v["class_id"]): v for v in payload.get("verdicts", [])}
     for p in payload.get("predictions", []):
         line = f"{p['name_uk']} ({p['name_en']}): {LEVEL_UK.get(p.get('level') or '', '—')}, {_pct(p['probability'])}"
@@ -247,9 +247,39 @@ def build_sr(original: bytes, payload: dict[str, Any]) -> bytes:
         ),
     ]
     items += [TextContentItem(name=codes.DCM.Comment, value=c, relationship_type=has) for c in lines["comments"]]
-    items += [TextContentItem(name=codes.DCM.Finding, value=f, relationship_type=has) for f in lines["findings"]]
+
+    def section(code: str, meaning: str, children: list) -> ContainerContentItem:
+        """Підконтейнер (розділ) SR: у переглядачах — окремий нумерований розділ."""
+        c = ContainerContentItem(
+            name=CodedConcept(value=code, scheme_designator=LOCAL_SCHEME, meaning=meaning),
+            relationship_type=has,
+        )
+        c.ContentSequence = children
+        return c
+
+    if lines["triage"]:
+        items.append(
+            section(
+                "MS-TRIAGE",
+                "Сортування",
+                [TextContentItem(name=codes.DCM.Finding, value=lines["triage"], relationship_type=has)],
+            )
+        )
+    items.append(
+        section(
+            "MS-FINDINGS",
+            "Стани",
+            [TextContentItem(name=codes.DCM.Finding, value=f, relationship_type=has) for f in lines["findings"]],
+        )
+    )
     if lines["conclusion"]:
-        items.append(TextContentItem(name=codes.DCM.Conclusion, value=lines["conclusion"], relationship_type=has))
+        items.append(
+            section(
+                "MS-CONCLUSION",
+                "Висновок лікаря",
+                [TextContentItem(name=codes.DCM.Conclusion, value=lines["conclusion"], relationship_type=has)],
+            )
+        )
     root = ContainerContentItem(
         name=CodedConcept(value="18748-4", scheme_designator="LN", meaning="Diagnostic imaging report"),
         template_id=None,

@@ -26,6 +26,11 @@ SR і SC (`inference/dicom_out.py`) копіюють пацієнта й дос�
 серія позначена `SeriesDescription` «MediScan AI», `Manufacturer` «MediScan», `ManufacturerModelName`,
 `SoftwareVersions` = версія моделі. Текст на зображенні — шрифт Inter (OFL, `inference/fonts/`).
 
+SR — машиночитаний документ для систем (PACS, звітні системи), а не для читання в OHIF: корінь «Diagnostic imaging
+report» (LOINC 18748-4) з пунктами Algorithm Name / Version і Comment («Результат ШІ…»), далі розділи-підконтейнери
+локальної схеми `99MEDISCAN`: `MS-TRIAGE` «Сортування», `MS-FINDINGS` «Стани» (14 пунктів Finding) і, для
+підтвердженого, `MS-CONCLUSION` «Висновок лікаря». Людині — Secondary Capture і PDF.
+
 `mask` — сіра 8-бітна PNG (0..255 = CAM 0..1), без pad, у розмірі `render`: фронт накладає її поверх знімка з
 власною палітрою й прозорістю. `overlay` — готове накладання з кроку 1, лишено для сумісності.
 

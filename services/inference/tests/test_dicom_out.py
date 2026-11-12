@@ -155,7 +155,18 @@ def sr_payload(kind: str, **kw) -> dict:
 
 
 def sr_texts(ds) -> list[tuple[str, str]]:
-    return [(it.ConceptNameCodeSequence[0].CodeMeaning, str(getattr(it, "TextValue", ""))) for it in ds.ContentSequence]
+    """Усі текстові пункти SR (з розділів теж) як (назва поняття, текст)."""
+    out: list[tuple[str, str]] = []
+    for it in ds.ContentSequence:
+        if it.ValueType == "CONTAINER":
+            out += sr_texts(it)
+        else:
+            out.append((it.ConceptNameCodeSequence[0].CodeMeaning, str(getattr(it, "TextValue", ""))))
+    return out
+
+
+def sr_sections(ds) -> list[str]:
+    return [it.ConceptNameCodeSequence[0].CodeMeaning for it in ds.ContentSequence if it.ValueType == "CONTAINER"]
 
 
 PATIENT_TAGS = (
@@ -192,7 +203,12 @@ def test_sr_confirmed():
     texts = sr_texts(ds)
     assert ("Comment", dicom_out.AI_DISCLAIMER) in texts
     assert ("Algorithm Version", "run_test · 01234567") in texts
-    assert ("Finding", "Сортування: Першочергово (бал 0.83, поріг 0.77, ціль чутливості 0.98)") in texts
+    assert ("Finding", "Першочергово (бал 0.83, поріг 0.77, ціль чутливості 0.98)") in texts
+    # розділи (підконтейнери): сортування, стани, висновок лікаря — з локальної схеми кодів
+    assert sr_sections(ds) == ["Сортування", "Стани", "Висновок лікаря"]
+    sec = [it for it in ds.ContentSequence if it.ValueType == "CONTAINER"]
+    assert {it.ConceptNameCodeSequence[0].CodingSchemeDesignator for it in sec} == {"99MEDISCAN"}
+    assert len(sec[1].ContentSequence) == len(PREDICTIONS)
     assert ("Finding", "Плевральний випіт (Pleural Effusion): ймовірно, 85%; лікар: не згоден — випіт малий") in texts
     assert ("Conclusion", "Ймовірні ознаки: плевральний випіт.") in texts
     # посилання на оригінальну інстанцію
@@ -210,6 +226,7 @@ def test_sr_ai_has_no_doctor_data():
     assert ds.VerificationFlag == "UNVERIFIED"
     assert ("Comment", "Висновок лікаря ще не підтверджено.") in texts
     assert not any(m == "Conclusion" for m, _ in texts)
+    assert sr_sections(ds) == ["Сортування", "Стани"]
     assert not any("лікар:" in t for _, t in texts)
 
 

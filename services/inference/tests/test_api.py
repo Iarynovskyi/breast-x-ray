@@ -121,3 +121,28 @@ def test_mediscan_not_installed():
     import importlib.util
 
     assert importlib.util.find_spec("mediscan") is None, "у середовищі сервісу не має бути пакета mediscan"
+
+
+# ------------------------------------------------------------------ фаза 4: налаштування на запит
+def test_threshold_method_and_triage_target_per_request(client):
+    """Адміністратор змінює пороги й ціль сортування в api без перезапуску: вони приходять у запиті."""
+    files = {"file": ("x.png", _png())}
+    base = client.post("/v1/analyze", files=files).json()
+    assert base["threshold_method"] == "f1"
+    spec = client.post("/v1/analyze", files=files, data={"threshold_method": "spec90", "triage_target": "0.95"}).json()
+    assert spec["threshold_method"] == "spec90"
+    assert spec["triage"]["target_sensitivity"] == 0.95
+    # ті самі ймовірності, інший набір порогів
+    by = lambda r: {p["name_en"]: p for p in r["predictions"]}  # noqa: E731
+    b, sp = by(base), by(spec)
+    assert {k: v["probability"] for k, v in sp.items()} == {k: v["probability"] for k, v in b.items()}
+    assert any(abs(sp[k]["threshold"] - b[k]["threshold"]) > 1e-6 for k in b)
+    for bad in ({"threshold_method": "max"}, {"triage_target": "0.9"}):
+        assert client.post("/v1/analyze", files=files, data=bad).status_code == 400
+
+
+def test_health_lists_options(client):
+    h = client.get("/v1/health").json()
+    assert set(h["threshold_methods"]) == {"f1", "youden", "spec90"}
+    assert set(h["triage_points"]) == {"0.95", "0.98"}
+    assert 0 < h["triage_points"]["0.98"]["deferred_share"] < h["triage_points"]["0.95"]["deferred_share"] < 1

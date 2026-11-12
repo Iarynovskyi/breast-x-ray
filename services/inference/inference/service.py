@@ -16,7 +16,7 @@ import cv2
 import numpy as np
 
 from . import __version__, dicom, dicom_out, guard
-from .config import Settings
+from .config import THRESHOLD_METHODS, TRIAGE_TARGETS, Settings
 from .runtime import (
     SOURCE_MD5,
     Bundle,
@@ -135,27 +135,51 @@ class InferenceService:
         return self.decode(data)
 
     # ------------------------------------------------------------------ операції
-    def analyze(self, data: bytes, debug: bool = False) -> dict[str, Any]:
-        return self.analyze_rgb(self.decode(data), debug)
+    def options(self, threshold_method: str | None, triage_target: str | None) -> tuple[str, str]:
+        """Налаштування одного запиту (фаза 4: адміністратор змінює їх без перезапуску сервісу); None — з env."""
+        method = (threshold_method or self.settings.threshold_method).strip().lower()
+        target = (triage_target or self.settings.triage_target).strip()
+        if method not in THRESHOLD_METHODS or method not in self.bundle.thr["sets"]:
+            raise BadInput(f"threshold_method має бути одним з {THRESHOLD_METHODS}")
+        if target not in TRIAGE_TARGETS:
+            raise BadInput(f"triage_target має бути одним з {tuple(TRIAGE_TARGETS)}")
+        return method, target
 
-    def analyze_dicom(self, data: bytes, debug: bool = False) -> dict[str, Any]:
+    def analyze(
+        self, data: bytes, debug: bool = False, threshold_method: str | None = None, triage_target: str | None = None
+    ) -> dict[str, Any]:
+        return self.analyze_rgb(self.decode(data), debug, *self.options(threshold_method, triage_target))
+
+    def analyze_dicom(
+        self, data: bytes, debug: bool = False, threshold_method: str | None = None, triage_target: str | None = None
+    ) -> dict[str, Any]:
         """Те саме, що analyze, плюс розміри зображення (як у render) і опис перетворення DICOM."""
+        opts = self.options(threshold_method, triage_target)
         img = self.decode_dicom(data)
-        res = self.analyze_rgb(img.rgb, debug)
+        res = self.analyze_rgb(img.rgb, debug, *opts)
         h, w = img.rgb.shape[:2]
         res["image"] = {"width": int(w), "height": int(h)}
         res["dicom"] = img.info
         return res
 
-    def analyze_rgb(self, rgb: np.ndarray, debug: bool = False) -> dict[str, Any]:
+    def analyze_rgb(
+        self,
+        rgb: np.ndarray,
+        debug: bool = False,
+        threshold_method: str | None = None,
+        triage_target: str | None = None,
+    ) -> dict[str, Any]:
         b = self.bundle
+        method, target = self.options(threshold_method, triage_target)
+        # копія налаштувань порогів з іншим активним набором (bundle_runtime не змінюємо: паритет з еталонами)
+        thr = {**b.thr, "active": method}
         warnings = quality_warnings(rgb, b.guard) if b.guard.get("enabled", True) else []
         warnings = guard.apply(warnings, rgb)
         with self._lock:
             x = preprocess(rgb, b.spec)
             out = b.classify(x)
             probs = calibrate(out["logits"], b.calib, b.names)[0]
-            rows = decide(probs, b.thr, b.labels)
+            rows = decide(probs, thr, b.labels)
             ood = b.view_detector.scores(out["pooled"][0]) if b.view_detector is not None else None
             verdict = guard_verdict(warnings, ood, b.guard)
             # Ненадійний вхід: звіт не генеруємо (декодер на такому вході пише впевнений, але вигаданий текст).
@@ -169,22 +193,24 @@ class InferenceService:
             "removed_sentences": removed,
         }
         res.update(verdict)
-        res["triage"] = self.triage(probs, unreliable=res["unreliable"])
+        res["threshold_method"] = method
+        res["triage"] = self.triage(probs, unreliable=res["unreliable"], target=target)
         if debug:
             res["_debug"] = {"x": x, "logits": out["logits"][0], "probs": probs, "raw_report": raw, "ood": ood}
         return res
 
-    def triage(self, probs: np.ndarray, unreliable: bool) -> dict[str, Any] | None:
+    def triage(self, probs: np.ndarray, unreliable: bool, target: str | None = None) -> dict[str, Any] | None:
         if self.triage_key is None:
             return None
-        t = self.bundle.triage_decision(probs, self.triage_key)
+        target = target or self.settings.triage_target
+        t = self.bundle.triage_decision(probs, TRIAGE_TARGETS[target])
         # Ненадійний вхід (поганий знімок / не фронтальна рентгенограма) ніколи не відкладаємо.
         deferrable = t["deferrable"] and not unreliable
         return {
             "score": t["score"],
             "threshold": t["threshold"],
             "decision": "deferrable" if deferrable else "review",
-            "target_sensitivity": float(self.settings.triage_target),
+            "target_sensitivity": float(target),
         }
 
     def cam(self, data: bytes, disease_id: int, kind: str = "auto") -> tuple[np.ndarray, np.ndarray]:
@@ -257,6 +283,23 @@ class InferenceService:
         except (dicom.DicomError, KeyError, ValueError) as e:
             raise BadInput(f"SC: {e}") from e
 
+    def triage_points(self) -> dict[str, Any]:
+        """Цілі сортування з метриками на val (для пояснень в адмініструванні): чутливість, специфічність, частка
+        відкладених знімків."""
+        t = self.bundle.triage
+        if t is None:
+            return {}
+        pts = (t.get("metrics", {}).get("val", {}) or {}).get("points", {})
+        out: dict[str, Any] = {}
+        for target, key in TRIAGE_TARGETS.items():
+            p = pts.get(key, {})
+            out[target] = {
+                "sensitivity": p.get("sensitivity"),
+                "specificity": p.get("specificity"),
+                "deferred_share": p.get("deferred_share_all"),
+            }
+        return out
+
     def health(self) -> dict[str, Any]:
         b = self.bundle
         return {
@@ -266,6 +309,8 @@ class InferenceService:
             "classifier_backend": b.backend,
             "threshold_method": b.thr["active"],
             "triage_target": float(self.settings.triage_target) if self.triage_key else None,
+            "threshold_methods": [m for m in THRESHOLD_METHODS if m in b.thr["sets"]],
+            "triage_points": self.triage_points(),
             "nlp_loaded": b.nlp is not None,
             "input_guard_version": guard.GUARD_VERSION,
             "dicom": {"histeq": self.settings.dicom_histeq, "voi": self.settings.dicom_voi},

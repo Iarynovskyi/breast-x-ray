@@ -50,6 +50,9 @@ class AnalysisResponseDTO(BaseModel):
     ood_score: float | None = None
     unreliable: bool = False
     triage: TriageDTO | None = None
+    threshold_method: str | None = Field(
+        default=None, description="набір порогів, з яким оцінено (f1 / youden / spec90)"
+    )
 
 
 class ImageSizeDTO(BaseModel):
@@ -89,6 +92,8 @@ class HealthDTO(BaseModel):
     classifier_backend: str
     threshold_method: str
     triage_target: float | None
+    threshold_methods: list[str] = []
+    triage_points: dict[str, Any] = Field(default_factory=dict, description="цілі сортування з метриками на val")
     nlp_loaded: bool
     input_guard_version: int = Field(description="2 — захист пакета + однотонні входи і входи без структури")
     dicom: DicomSettingsDTO

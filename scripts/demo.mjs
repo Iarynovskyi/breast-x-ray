@@ -14,6 +14,8 @@ import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import { parseEnv } from './lib/env.mjs';
+
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const args = new Set(process.argv.slice(2));
 const RESET = args.has('--reset');
@@ -26,16 +28,6 @@ const fail = (s) => {
   process.exit(1);
 };
 const secret = () => randomBytes(24).toString('base64url');
-
-function parseEnv(file) {
-  return Object.fromEntries(
-    readFileSync(file, 'utf8')
-      .split(/\r?\n/)
-      .map((l) => l.replace(/\s+#.*$/, ''))
-      .filter((l) => /^[A-Z0-9_]+=/.test(l))
-      .map((l) => [l.slice(0, l.indexOf('=')), l.slice(l.indexOf('=') + 1).trim()]),
-  );
-}
 
 /** .env з .env.example: кожне «change-me…» замінюється випадковим секретом. */
 function ensureEnv(target, example, label) {
@@ -92,7 +84,8 @@ const demo = parseEnv(join(ROOT, '.env.demo'));
 if (!existsSync(join(ROOT, 'model-bundle', 'model_card.json'))) {
   fail('Немає пакета моделі: покладіть його в model-bundle/ (README, розд. 1). Ваги в git не зберігаються.');
 }
-const nih = demo.DEMO_NIH_DIR;
+// змінна середовища має перевагу над .env.demo (напр. DEMO_NIH_DIR=./demo-pack pnpm demo на іншому комп'ютері)
+const nih = process.env.DEMO_NIH_DIR || demo.DEMO_NIH_DIR;
 if (!nih || !existsSync(nih))
   fail(`DEMO_NIH_DIR у .env.demo не вказує на теку NIH ChestX-ray14 (зараз: ${nih || 'порожньо'})`);
 const users = [
@@ -123,6 +116,8 @@ for (const u of users)
 if (RESET) {
   say('Скидання: docker compose down -v (видаляються всі дані демо: БД, знімки Orthanc, Redis)');
   compose(['down', '-v', '--remove-orphans']);
+  // відповідність знімків NIH (для pnpm demo:check) — від старих досліджень, яких уже немає
+  rmSync(join(ROOT, 'demo-truth', 'nih_truth.jsonl'), { force: true });
 }
 say(`Запуск стеку${BUILD ? ' (зі збіркою образів)' : ''}`);
 compose(['up', '-d', ...(BUILD ? ['--build'] : [])]);
@@ -271,5 +266,6 @@ console.log(`
 
   Сценарій: лікар — робочий список -> картка -> ✓ / ✗ -> висновок -> «Підтвердити» -> PDF;
   лаборант — «Завантаження» (JPEG / PNG / DICOM) і телефон (/m); адміністратор — статистика й адміністрування.
+  Перевірити рівні моделі на мітках NIH: pnpm demo:check  (панель у картці лікаря — DEMO_SHOW_TRUTH=true у .env)
   Повторити з чистими даними: pnpm demo --reset
 `);

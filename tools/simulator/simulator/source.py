@@ -22,6 +22,7 @@ class Shot:
     followup: int  # порядковий номер знімка пацієнта (NIH Follow-up #), 0 — перший
     view: str  # PA / AP / LL ...
     spacing: tuple[float, float] | None  # мм на піксель (рядок, стовпчик)
+    labels: tuple[str, ...] = ()  # «Finding Labels» NIH (для перевірки демо); без CSV — порожньо
 
 
 def find_images(source: Path) -> dict[str, Path]:
@@ -54,6 +55,7 @@ def read_nih_csv(path: Path) -> list[dict]:
             rows.append(
                 {
                     "name": r[0],
+                    "labels": tuple(x.strip() for x in r[1].split("|") if x.strip()),
                     "followup": int(r[2]),
                     "patient": r[3],
                     "view": r[6].strip().upper() or "PA",
@@ -95,7 +97,7 @@ def select(
         v.sort(key=lambda r: r["followup"])
 
     def shot(r: dict) -> Shot:
-        return Shot(images[r["name"]], r["patient"], r["followup"], r["view"], r["spacing"])
+        return Shot(images[r["name"]], r["patient"], r["followup"], r["view"], r["spacing"], r["labels"])
 
     if not followups:
         singles = sorted(by_patient)

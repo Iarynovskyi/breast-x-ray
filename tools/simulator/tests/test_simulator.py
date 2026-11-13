@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import io
+import json
 from datetime import datetime
 
 import numpy as np
@@ -12,14 +13,24 @@ from PIL import Image
 from pynetdicom import AE, evt
 from pynetdicom.sop_class import DigitalXRayImageStorageForPresentation, Verification
 
+from simulator import cli as cli_module
 from simulator.build import build, load_gray, sim_patient_id, to_bytes
 from simulator.cli import backdate_days, main, parse_rate
 from simulator.source import select
+from simulator.truth import default_truth_file
 
 HEADER = (
     "Image Index,Finding Labels,Follow-up #,Patient ID,Patient Age,Patient Gender,View Position,"
     "OriginalImage[Width,Height],OriginalImagePixelSpacing[x,y],\n"
 )
+
+
+@pytest.fixture(autouse=True)
+def truth_in_tmp(tmp_path, monkeypatch):
+    """Тести не пишуть файл відповідності в demo-truth/ репозиторію."""
+    path = tmp_path / "truth" / "nih_truth.jsonl"
+    monkeypatch.setattr(cli_module, "default_truth_file", lambda: path)
+    return path
 
 
 @pytest.fixture
@@ -35,7 +46,8 @@ def nih_like(tmp_path):
             name = f"{int(pid):08d}_{k:03d}.png"
             Image.fromarray(rng.integers(0, 256, (40, 32), dtype=np.uint8)).save(img_dir / name)
             view = "AP" if pid == "3" else "PA"
-            rows.append(f"{name},No Finding,{k},{pid},50,M,{view},32,40,0.143,0.139\n")
+            labels = "Effusion|Infiltration" if (pid, k) == ("1", 1) else "No Finding"
+            rows.append(f"{name},{labels},{k},{pid},50,M,{view},32,40,0.143,0.139\n")
     (tmp_path / "Data_Entry_2017.csv").write_text(HEADER + "".join(rows), encoding="utf-8")
     return tmp_path
 
@@ -223,3 +235,29 @@ def test_no_backdate_without_followups(nih_like, scp):
         == 0
     )
     assert {d.date() for _, d in _dates(received)} == {datetime.now().date()}
+
+
+def test_truth_file_maps_uid_to_nih_labels(nih_like, scp, truth_in_tmp):
+    """Відповідність StudyInstanceUID -> файл NIH і його «Finding Labels» для pnpm demo:check (без даних пацієнта)."""
+    port, received = scp
+    args = ["send", "--source", str(nih_like), "--count", "4", "--followups", "--rate", "0", "--port", str(port)]
+    assert main([*args, "--host", "127.0.0.1"]) == 0
+    rows = [json.loads(line) for line in truth_in_tmp.read_text(encoding="utf-8").splitlines()]
+    assert [r["study_instance_uid"] for r in rows] == [str(ds.StudyInstanceUID) for ds in received]
+    for r in rows:  # мітки — з CSV саме для цього файлу
+        expected = ["Effusion", "Infiltration"] if r["file"] == "00000001_001.png" else ["No Finding"]
+        assert r["labels"] == expected
+    assert all(set(r) == {"study_instance_uid", "file", "labels", "view", "followup", "sent_at"} for r in rows)
+    assert not any("SIM-" in json.dumps(r) or "ANON" in json.dumps(r) for r in rows)
+
+
+def test_truth_file_can_be_disabled(nih_like, scp, truth_in_tmp):
+    port, _ = scp
+    args = ["send", "--source", str(nih_like), "--count", "1", "--rate", "0", "--port", str(port)]
+    assert main([*args, "--host", "127.0.0.1", "--no-truth"]) == 0
+    assert not truth_in_tmp.exists()
+
+
+def test_default_truth_file_is_in_repo_demo_truth():
+    path = default_truth_file()
+    assert path is not None and path.parent.name == "demo-truth" and path.name == "nih_truth.jsonl"

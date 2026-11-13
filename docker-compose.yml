@@ -168,6 +168,11 @@ services:
       MAX_UPLOAD_MB: ${MAX_UPLOAD_MB:-20}
       RESULTS_TO_PACS: ${RESULTS_TO_PACS:-confirmed}
       PACS_DESTINATION: ${PACS_DESTINATION:-}
+      # демо на NIH: панель «Мітки NIH (демо)» у картці лікаря; файл відповідності пише симулятор (поза git)
+      DEMO_SHOW_TRUTH: ${DEMO_SHOW_TRUTH:-false}
+      DEMO_TRUTH_FILE: /demo-truth/nih_truth.jsonl
+    volumes:
+      - ./demo-truth:/demo-truth:ro
     ports:
       - '127.0.0.1:${API_PORT:-3000}:3000'
 

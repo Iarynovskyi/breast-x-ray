@@ -23,6 +23,7 @@ from pathlib import Path
 from .build import build, load_gray, sim_patient_id, to_bytes
 from .send import StoreError, echo, make_ae, store
 from .source import select
+from .truth import append_truth, default_truth_file
 
 log = logging.getLogger("simulator")
 
@@ -67,6 +68,14 @@ def parser() -> argparse.ArgumentParser:
     s.add_argument("--called-aet", default="MEDISCAN", help="AE Title вузла (called)")
     s.add_argument("--dry-run", action="store_true", help="лише зібрати DICOM і показати план, без мережі")
     s.add_argument("--save-dir", type=Path, default=None, help="зберегти згенеровані DICOM у теку (не в репозиторій)")
+    s.add_argument(
+        "--truth-file",
+        type=Path,
+        default=None,
+        help="куди дописувати відповідність StudyInstanceUID -> знімок NIH і його мітки (для pnpm demo:check); "
+        "за замовч. <репозиторій>/demo-truth/nih_truth.jsonl (поза git)",
+    )
+    s.add_argument("--no-truth", action="store_true", help="не писати файл відповідності")
     return p
 
 
@@ -103,6 +112,7 @@ def run_send(args: argparse.Namespace) -> int:
             return 2
     if args.save_dir:
         args.save_dir.mkdir(parents=True, exist_ok=True)
+    truth_file = None if args.no_truth or args.dry_run else (args.truth_file or default_truth_file())
     sent = failed = 0
     i = 0
     try:
@@ -129,6 +139,8 @@ def run_send(args: argparse.Namespace) -> int:
                 try:
                     store(ae, ds, args.host, args.port, args.called_aet)
                     sent += 1
+                    if truth_file is not None:
+                        append_truth(truth_file, str(ds.StudyInstanceUID), shot)
                     log.info("%s — надіслано", label)
                 except StoreError as e:
                     failed += 1
@@ -140,6 +152,8 @@ def run_send(args: argparse.Namespace) -> int:
     except KeyboardInterrupt:
         log.info("Зупинено")
     log.info("Готово: надіслано %d, помилок %d", sent, failed)
+    if truth_file is not None and sent and any(s.labels for s in shots):
+        log.info("Мітки NIH для перевірки демо: %s", truth_file)
     return 1 if failed else 0
 
 

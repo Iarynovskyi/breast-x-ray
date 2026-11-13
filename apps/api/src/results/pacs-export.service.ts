@@ -5,7 +5,7 @@ import { AuditService } from '../audit/audit.service';
 import { dicomLocalDateTime, newUid } from '../common/dicom';
 import { studyLabel } from '../common/format';
 import type { InputWarning, Prediction } from '../common/types';
-import { levelOf } from '../common/types';
+import { levelOf } from '../common/levels';
 import { APP_CONFIG, type AppConfig } from '../config/config';
 import { InferenceClient } from '../inference/inference.client';
 import { OrthancClient } from '../orthanc/orthanc.client';

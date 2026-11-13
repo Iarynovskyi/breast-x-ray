@@ -1,5 +1,5 @@
 import type { Prediction, Triage } from '../common/types';
-import { levelOf } from '../common/types';
+import { levelOf } from '../common/levels';
 
 export type Risk = 'high' | 'mid' | 'low';
 export type StudyStatus = 'received' | 'analyzing' | 'done' | 'unreliable' | 'failed' | 'reviewed';
@@ -17,7 +17,8 @@ export const RISK_LABEL_UK: Record<Risk, string> = {
 };
 
 /**
- * Ризик для робочого списку (таск фази 1, розд. 4 «Ризик для UI»):
+ * Ризик для робочого списку (таск фази 1, розд. 4 «Ризик для UI»; рівні — за правилом common/levels.ts, тобто
+ * «ймовірно» = калібрована ймовірність ≥ 0.5):
  *  - high «першочергово» — triage = review і є патологія з рівнем «ймовірно»;
  *  - mid «переглянути» — інший review (зокрема ненадійний знімок і пакет без triage), а також deferrable, якщо є
  *    патологія з рівнем «ймовірно» (triage рахується лише з P(Без патологій) і може «відкласти» такий знімок —

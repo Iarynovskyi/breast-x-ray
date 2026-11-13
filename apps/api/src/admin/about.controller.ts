@@ -5,6 +5,8 @@ import { Controller, Get, Inject } from '@nestjs/common';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
 
 import { APP_CONFIG, type AppConfig } from '../config/config';
+import { LEVEL_RULE_UK } from '../common/levels';
+import { LOW_ACCURACY_AUROC, LOW_ACCURACY_HINT_UK, lowAccuracyClasses } from '../common/model-quality';
 import { InferenceClient } from '../inference/inference.client';
 
 function appVersion(): string {
@@ -47,6 +49,12 @@ export class AboutController {
     return {
       version: VERSION,
       facility: this.config.FACILITY_NAME,
+      levelRule: LEVEL_RULE_UK,
+      lowAccuracy: {
+        auroc: LOW_ACCURACY_AUROC,
+        hint: LOW_ACCURACY_HINT_UK,
+        classes: lowAccuracyClasses(m.test_per_class_auroc),
+      },
       model: h
         ? {
             run: card.classifier?.run ?? null,

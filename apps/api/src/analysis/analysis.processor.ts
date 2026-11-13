@@ -3,6 +3,7 @@ import { Inject, Logger } from '@nestjs/common';
 import { type Job, UnrecoverableError } from 'bullmq';
 
 import { studyLabel } from '../common/format';
+import { withLevels } from '../common/levels';
 import { APP_CONFIG, type AppConfig } from '../config/config';
 import { EventsService } from '../events/events.service';
 import { Prisma } from '../generated/prisma/client';
@@ -60,7 +61,9 @@ export class AnalysisProcessor extends WorkerHost {
     }
     const processingMs = Math.round(performance.now() - t0);
     const info = await this.inference.modelInfo();
-    const risk = riskOf(res.triage, res.predictions);
+    // рівні станів — за правилом API (common/levels.ts); рівень сервісу моделі лишається в model_level
+    const predictions = withLevels(res.predictions);
+    const risk = riskOf(res.triage, predictions);
     const status = res.unreliable ? 'unreliable' : 'done';
     const json = (v: unknown) => v as Prisma.InputJsonValue;
     const now = new Date();
@@ -77,7 +80,7 @@ export class AnalysisProcessor extends WorkerHost {
           viewPosition,
           modelVersion: info.modelVersion,
           thresholdMethod: res.threshold_method ?? info.thresholdMethod,
-          predictions: json(res.predictions),
+          predictions: json(predictions),
           triageScore: res.triage?.score ?? null,
           triageThreshold: res.triage?.threshold ?? null,
           triageDecision: res.triage?.decision ?? null,

@@ -178,9 +178,16 @@ export class ReportEnDto {
 export class AnalysisDto {
   @ApiProperty() modelVersion!: string;
   @ApiProperty() thresholdMethod!: string;
+  @ApiProperty({ description: 'підказка до позначки «низька точність моделі» (стани з test AUROC < 0.75)' })
+  lowAccuracyHint!: string;
   @ApiProperty() processingMs!: number;
   @ApiProperty() createdAt!: Date;
-  @ApiProperty({ description: '14 станів: id, name_en, name_uk, probability, threshold, is_detected, level' })
+  @ApiProperty({
+    description:
+      '14 станів: id, name_en, name_uk, probability (калібрована), threshold, is_detected, level (правило API: ' +
+      '≥ 0.5 — likely, від порогу до 0.5 — possible), model_level (рівень сервісу моделі, довідково), ' +
+      'test_auroc, low_accuracy (test AUROC < 0.75)',
+  })
   predictions!: unknown[];
   @ApiPropertyOptional({ type: TriageDto }) triage!: TriageDto | null;
   @ApiProperty() inputWarnings!: unknown[];
@@ -216,6 +223,10 @@ export class PacsExportItemDto {
 }
 
 export class StudyDetailDto extends StudyListItemDto {
+  @ApiPropertyOptional({
+    description: 'демо: мітки NIH проти рівнів моделі (лише з DEMO_SHOW_TRUTH=true і для знімків симулятора)',
+  })
+  demoTruth!: unknown;
   @ApiPropertyOptional({ type: NewImagesDto, description: 'після підтвердження надійшли нові знімки' })
   newImagesAfterReview!: NewImagesDto | null;
   @ApiProperty({

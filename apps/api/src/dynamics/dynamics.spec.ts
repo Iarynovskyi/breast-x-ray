@@ -7,7 +7,8 @@ function p(id: number, name_en: string, probability: number, level: Prediction['
     name_en,
     name_uk: `uk:${name_en}`,
     probability,
-    threshold: 0.5,
+    // рівень — з ймовірності й порогу (common/levels.ts); для «нове» важливо лише unlikely / не unlikely
+    threshold: level === 'unlikely' ? Math.min(1, probability + 0.05) : Math.min(probability, 0.3),
     is_detected: level !== 'unlikely',
     level,
   };
@@ -42,9 +43,9 @@ describe('labelOf', () => {
     );
   });
 
-  it('level = null — рівень з is_detected', () => {
-    const prev = { ...p(1, 'Edema', 0.3, null), is_detected: false };
-    const curr = { ...p(1, 'Edema', 0.35, null), is_detected: true };
+  it('рівень — з ймовірності й порогу, а не з поля level сервісу моделі', () => {
+    const prev = { ...p(1, 'Edema', 0.3, 'unlikely'), level: 'likely' as const };
+    const curr = { ...p(1, 'Edema', 0.35, 'possible'), level: 'unlikely' as const };
     expect(labelOf(prev, curr)).toBe('new');
   });
 });

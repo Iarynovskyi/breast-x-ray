@@ -3,6 +3,9 @@
 # Сервер на :3000. Міграції — не тут, а в одноразовому сервісі migrate (node dist/cli/db.js setup, docker-compose.yml):
 # api працює під роллю mediscan_app без прав власника.
 
+# Платформи (macOS / Apple Silicon — linux/arm64): компіляція TypeScript і `prisma generate` дають платформонезалежний
+# результат, тож ідуть на платформі збірки ($BUILDPLATFORM, без емуляції). Під цільову платформу — лише
+# production-залежності (нативні: @node-rs/argon2, рушій міграцій Prisma) і runtime.
 FROM node:26.13.0-bookworm-slim AS base
 ENV PNPM_HOME=/pnpm \
     PATH=/pnpm:$PATH \
@@ -10,8 +13,15 @@ ENV PNPM_HOME=/pnpm \
 RUN npm install -g pnpm@12.17.0 && npm cache clean --force
 WORKDIR /repo
 
+FROM --platform=$BUILDPLATFORM node:26.13.0-bookworm-slim AS base-build
+ENV PNPM_HOME=/pnpm \
+    PATH=/pnpm:$PATH \
+    CI=true
+RUN npm install -g pnpm@12.17.0 && npm cache clean --force
+WORKDIR /repo
+
 # ---------------------------------------------------------------- залежності (кешується, поки не змінився lockfile)
-FROM base AS deps
+FROM base-build AS deps
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml .npmrc ./
 COPY apps/api/package.json apps/api/prisma7.config.ts apps/api/
 COPY apps/api/prisma apps/api/prisma
@@ -27,7 +37,11 @@ FROM base AS prod-deps
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml .npmrc ./
 COPY apps/api/package.json apps/api/prisma7.config.ts apps/api/
 COPY apps/api/prisma apps/api/prisma
-RUN pnpm install --frozen-lockfile --prod --filter @mediscan/api...
+# postinstall (prisma generate) тут не потрібен: згенерований клієнт уже скомпільовано в dist (етап build); під
+# емуляцією arm64 (QEMU) він ще й падає на валідації схеми. `prisma version` завантажує рушій міграцій для цільової
+# платформи (його використовує сервіс migrate: prisma migrate deploy).
+RUN pnpm install --frozen-lockfile --prod --filter @mediscan/api... --ignore-scripts \
+    && cd apps/api && pnpm exec prisma version
 
 # ---------------------------------------------------------------- runtime
 FROM node:26.13.0-bookworm-slim

@@ -64,4 +64,6 @@ export const ROUTES: RouteCase[] = [
   { method: 'post', path: '/api/users/:user/enable', roles: ['admin'] },
   { method: 'post', path: '/api/users/:user/disable', roles: ['admin'] },
   { method: 'get', path: '/api/audit', roles: ['admin'] },
+  // виправлення після ручної перевірки: перевірка на мітках NIH (демо)
+  { method: 'get', path: '/api/demo/nih-check', roles: ['doctor', 'admin'] },
 ];

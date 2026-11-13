@@ -3,14 +3,16 @@ import { buildSummaryUk, SUMMARY_NOTE_UK } from './summary';
 import templates from './templates.uk.json';
 
 function p(name_en: string, name_uk: string, probability: number, level: Prediction['level']): Prediction {
-  return { id: 0, name_en, name_uk, probability, threshold: 0.5, is_detected: level !== 'unlikely', level };
+  // рівень — з ймовірності й порогу (common/levels.ts): likely >= 0.5, possible — від порогу до 0.5
+  const threshold = level === 'unlikely' ? Math.min(1, probability + 0.05) : Math.min(probability, 0.3);
+  return { id: 0, name_en, name_uk, probability, threshold, is_detected: level !== 'unlikely', level };
 }
 
 const BASE = [
   p('No Finding', 'Без патологій', 0.1, 'unlikely'),
   p('Pleural Effusion', 'Плевральний випіт', 0.81, 'likely'),
   p('Cardiomegaly', 'Кардіомегалія', 0.9, 'likely'),
-  p('Edema', 'Набряк легень', 0.55, 'possible'),
+  p('Edema', 'Набряк легень', 0.45, 'possible'),
   p('Pneumothorax', 'Пневмоторакс', 0.05, 'unlikely'),
   p('Support Devices', 'Медичні пристрої', 0.95, 'likely'),
 ];
@@ -79,8 +81,8 @@ describe('buildSummaryUk', () => {
     expect(text.split('\n')[0]).toBe(templates.unreliableNoReason);
   });
 
-  it('level = null — рівень з is_detected («можливо»)', () => {
-    const preds = [{ ...p('Edema', 'Набряк легень', 0.6, null), is_detected: true }];
+  it('рівень — з ймовірності (поле level сервісу моделі ігнорується): 0.45 вище порогу -> «можливо»', () => {
+    const preds = [{ ...p('Edema', 'Набряк легень', 0.45, 'possible'), level: 'likely' as const }];
     expect(buildSummaryUk({ predictions: preds, unreliable: false, inputWarnings: [] })).toContain(
       'Можливі ознаки: набряк легень.',
     );

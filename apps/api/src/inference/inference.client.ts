@@ -63,6 +63,8 @@ export interface ModelInfo {
   thresholdMethod: string;
   triageTarget: number | null;
   inputGuardVersion: number;
+  /** AUROC по станах на тестовій вибірці (model_card) — для позначки «низька точність». */
+  testAuroc: Record<string, number> | null;
 }
 
 /** Помилка сервісу моделі. client = true — вхід відхилено (HTTP 4xx), повтор не допоможе. */
@@ -188,6 +190,9 @@ export class InferenceClient {
       thresholdMethod: h.threshold_method ?? '',
       triageTarget: typeof h.triage_target === 'number' ? h.triage_target : null,
       inputGuardVersion: h.input_guard_version ?? 0,
+      testAuroc:
+        (h.model_card as { metrics?: { test_per_class_auroc?: Record<string, number> } } | undefined)?.metrics
+          ?.test_per_class_auroc ?? null,
     };
     this.info = { value, at: Date.now() };
     return value;

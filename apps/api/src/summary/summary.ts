@@ -1,5 +1,5 @@
 import type { InputWarning, Prediction } from '../common/types';
-import { levelOf } from '../common/types';
+import { levelOf } from '../common/levels';
 import defaultTemplates from './templates.uk.json';
 
 export type SummaryTemplates = Omit<typeof defaultTemplates, '_comment'>;

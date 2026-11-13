@@ -4,7 +4,7 @@ import { RISK_LABEL_UK } from '../analysis/risk';
 import { type AuditActor, AuditService } from '../audit/audit.service';
 import { studyLabel, tzOffsetMinutes, zonedWallTimeToUtc } from '../common/format';
 import type { Prediction } from '../common/types';
-import { levelOf } from '../common/types';
+import { levelOf } from '../common/levels';
 import { APP_CONFIG, type AppConfig } from '../config/config';
 import { median } from '../studies/studies.service';
 import { PrismaService } from '../prisma/prisma.service';

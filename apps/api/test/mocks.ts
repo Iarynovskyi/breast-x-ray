@@ -321,6 +321,18 @@ function response(scenario: string, call: number) {
     if (en === 'Support Devices') probability = 0.9;
     if (en === 'Fracture' && scenario === 'deferlikely') probability = 0.9;
     const level = probability > 0.8 ? 'likely' : probability > 0.5 ? 'possible' : 'unlikely';
+    if (en === 'Atelectasis' && scenario === 'modellikely') {
+      // сервіс моделі (F1 + spec90) каже «ймовірно» при 42 %; за правилом API — «можливо» (< 50 %)
+      return {
+        id,
+        name_en: en,
+        name_uk: uk,
+        probability: 0.42,
+        threshold: 0.3,
+        is_detected: true,
+        level: 'likely',
+      };
+    }
     return {
       id,
       name_en: en,
@@ -404,6 +416,14 @@ export class FakeInference {
             val_macro_auroc_14: 0.8121,
             test_macro_auroc_14: 0.8104,
             nih_test: { macro_auroc_10_classes: 0.785 },
+            // частина метрик run_059: < 0.75 — «низька точність моделі»
+            test_per_class_auroc: {
+              Atelectasis: 0.7817,
+              'Enlarged Cardiomediastinum': 0.7224,
+              'Lung Opacity': 0.6898,
+              'Pleural Effusion': 0.8924,
+              Pneumonia: 0.7333,
+            },
           },
         },
         nlp_loaded: true,

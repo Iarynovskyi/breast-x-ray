@@ -17,6 +17,9 @@ import { HealthController } from './health/health.controller';
 import { InferenceClient } from './inference/inference.client';
 import { OrthancClient } from './orthanc/orthanc.client';
 import { OrthancPoller } from './orthanc/orthanc.poller';
+import { LevelsBackfill } from './analysis/levels.backfill';
+import { DemoController } from './demo/demo.controller';
+import { DemoTruthService } from './demo/demo-truth.service';
 import { PrismaModule } from './prisma/prisma.module';
 import { RedisService, redisOptions } from './redis/redis.service';
 import { ReportPdfService } from './report/report-pdf.service';
@@ -87,10 +90,13 @@ export class CoreModule {}
     StatsController,
     AdminController,
     AboutController,
+    DemoController,
   ],
   providers: [
     StudiesService,
     OrthancPoller,
+    LevelsBackfill,
+    DemoTruthService,
     AuthService,
     UsersService,
     ReviewsService,

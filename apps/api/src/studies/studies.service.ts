@@ -4,7 +4,9 @@ import { RISK_LABEL_UK } from '../analysis/risk';
 import { type AuditActor, AuditService } from '../audit/audit.service';
 import { studyLabel } from '../common/format';
 import type { InputWarning, Prediction } from '../common/types';
-import { levelOf } from '../common/types';
+import { levelOf, withLevels } from '../common/levels';
+import { classQuality, LOW_ACCURACY_HINT_UK } from '../common/model-quality';
+import { DemoTruthService } from '../demo/demo-truth.service';
 import { APP_CONFIG, type AppConfig } from '../config/config';
 import { compareAnalyses } from '../dynamics/dynamics';
 import { contradictingSentences, sentences } from '../report/contradictions';
@@ -23,6 +25,7 @@ import type {
   TriageDto,
 } from './dto';
 import { type CachedImage, ImageCache } from './image-cache';
+import { searchWhere } from './search';
 
 /** Статуси як у макеті Main.dc.html; «В роботі · логін» — поверх статусу, поки лікар має картку відкритою. */
 export const STATUS_LABEL_UK: Record<string, string> = {
@@ -61,16 +64,6 @@ export function median(values: number[]): number | null {
   return v.length % 2 ? v[m] : (v[m - 1] + v[m]) / 2;
 }
 
-/** Номер з пошукового рядка: «431», «№0431», «П-0187», «п0187» -> {study?, patient?}. */
-export function parseSearch(text: string): { studyNumber?: number; patientCode?: string } | null {
-  const t = text.trim().replace(/\s+/g, '');
-  const m = /^(п|p)?-?(?:№)?0*(\d{1,9})$/i.exec(t.replace(/^№/, ''));
-  if (!m) return null;
-  const n = Number(m[2]);
-  const code = `П-${String(n).padStart(4, '0')}`;
-  return m[1] ? { patientCode: code } : { studyNumber: n, patientCode: code };
-}
-
 @Injectable()
 export class StudiesService {
   private readonly cache: ImageCache;
@@ -81,6 +74,7 @@ export class StudiesService {
     private readonly orthanc: OrthancClient,
     private readonly inference: InferenceClient,
     private readonly audit: AuditService,
+    private readonly demoTruth: DemoTruthService,
   ) {
     this.cache = new ImageCache(config.IMAGE_CACHE_MB * 1024 * 1024);
   }
@@ -92,12 +86,10 @@ export class StudiesService {
     if (q.hideReviewed) where.status = { not: 'reviewed' };
     if (q.risk && withResults) where.risk = q.risk;
     if (q.search) {
-      const s = parseSearch(q.search);
+      // номер дослідження або код пацієнта, з частковими збігами (studies/search.ts)
+      const s = searchWhere(q.search);
       if (!s) return { items: [], total: 0, page: q.page, pageSize: q.pageSize };
-      const or: Prisma.StudyWhereInput[] = [];
-      if (s.studyNumber !== undefined) or.push({ number: s.studyNumber });
-      if (s.patientCode) or.push({ patient: { code: s.patientCode } });
-      where.OR = or;
+      where.AND = [s];
     }
     // не в транзакції: вкладені include Prisma в транзакції запускає паралельно на одному з'єднанні (pg це забороняє)
     const [total, rows] = await Promise.all([
@@ -258,6 +250,8 @@ export class StudiesService {
       ? await this.prisma.study.findUnique({ where: { id: r.previousStudyId }, include: { analysis: true } })
       : null;
     const preds = (a?.predictions ?? []) as unknown as Prediction[];
+    // AUROC станів — з картки поточної моделі; сервіс моделі недоступний — без позначки
+    const testAuroc = a ? ((await this.inference.modelInfo().catch(() => null))?.testAuroc ?? null) : null;
     const warnings = (a?.inputWarnings ?? []) as unknown as InputWarning[];
     let dynamics: StudyDetailDto['dynamics'] = null;
     if (a && prev?.analysis) {
@@ -279,7 +273,8 @@ export class StudiesService {
             thresholdMethod: a.thresholdMethod,
             processingMs: a.processingMs,
             createdAt: a.createdAt,
-            predictions: preds,
+            predictions: withLevels(preds).map((p) => ({ ...p, ...classQuality(p.name_en, testAuroc) })),
+            lowAccuracyHint: LOW_ACCURACY_HINT_UK,
             triage: this.triage(a),
             inputWarnings: warnings,
             unreliable: a.unreliable,
@@ -298,6 +293,7 @@ export class StudiesService {
           })
         : null,
       summaryNote: a ? SUMMARY_NOTE_UK : null,
+      demoTruth: this.demoTruth.forCard(r.studyInstanceUid, a ? preds : null),
       reportEn: a
         ? {
             text: a.reportText,

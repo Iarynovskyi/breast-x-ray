@@ -1,5 +1,5 @@
 import type { Level, Prediction } from '../common/types';
-import { levelOf } from '../common/types';
+import { levelOf } from '../common/levels';
 
 /**
  * Пороги зміни ймовірності між двома знімками — евристика, не клінічно валідовані значення.

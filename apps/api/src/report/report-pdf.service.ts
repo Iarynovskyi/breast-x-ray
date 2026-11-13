@@ -16,7 +16,7 @@ import { RISK_LABEL_UK } from '../analysis/risk';
 import { type AuditActor, AuditService } from '../audit/audit.service';
 import { studyLabel } from '../common/format';
 import type { Prediction } from '../common/types';
-import { levelOf } from '../common/types';
+import { LEVEL_RULE_UK, levelOf } from '../common/levels';
 import { APP_CONFIG, type AppConfig } from '../config/config';
 import { OrthancClient } from '../orthanc/orthanc.client';
 import { PrismaService } from '../prisma/prisma.service';
@@ -301,7 +301,7 @@ export class ReportPdfService {
                 body: [
                   [
                     { text: 'Стан', style: 'th' },
-                    { text: 'Рівень моделі', style: 'th' },
+                    { text: 'Рівень', style: 'th' },
                     { text: 'Ймовірн.', style: 'th', alignment: 'right' },
                     { text: 'Лікар', style: 'th' },
                     { text: 'Коментар', style: 'th' },
@@ -319,7 +319,7 @@ export class ReportPdfService {
             }
           : { text: 'Результатів моделі немає (аналіз не вдався).', color: C.muted },
         {
-          text: 'Рівень визначається порогом моделі для кожного стану; відсоток — калібрована ймовірність.',
+          text: `${LEVEL_RULE_UK} Відсоток — калібрована ймовірність моделі.`,
           style: 'caption',
         },
         { text: 'Висновок лікаря', style: 'h2' },

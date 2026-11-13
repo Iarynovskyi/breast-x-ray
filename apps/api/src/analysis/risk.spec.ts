@@ -2,7 +2,9 @@ import type { Prediction } from '../common/types';
 import { riskOf, sortRank } from './risk';
 
 function pred(name_en: string, level: Prediction['level'], is_detected = level !== 'unlikely'): Prediction {
-  return { id: 0, name_en, name_uk: name_en, probability: 0.5, threshold: 0.5, is_detected, level };
+  // рівень рахується з ймовірності й порогу (common/levels.ts): likely >= 0.5, possible — між порогом і 0.5
+  const probability = level === 'likely' ? 0.7 : level === 'possible' ? 0.4 : 0.1;
+  return { id: 0, name_en, name_uk: name_en, probability, threshold: 0.3, is_detected, level };
 }
 
 describe('riskOf', () => {

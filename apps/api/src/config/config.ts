@@ -85,6 +85,12 @@ export const envSchema = z.object({
       (v) => v === '' || /^[A-Za-z0-9 ._-]{1,16}@[A-Za-z0-9.-]+:\d{1,5}$/.test(v),
       'очікується AE@host:port, напр. PACS@192.168.1.10:104',
     ),
+
+  // ---------------------------------------------------------------- демо на NIH ChestX-ray14
+  /** true — у картці лікаря панель «Мітки NIH (демо)». Лише для демо-даних NIH; за замовчуванням вимкнено. */
+  DEMO_SHOW_TRUTH: flag(false),
+  /** Файл відповідності StudyInstanceUID -> знімок NIH і його мітки (пише симулятор; поза git). */
+  DEMO_TRUTH_FILE: z.string().default('/demo-truth/nih_truth.jsonl'),
 });
 
 export type AppConfig = z.infer<typeof envSchema>;

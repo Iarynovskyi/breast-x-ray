@@ -6,8 +6,8 @@ function p(name_en: string, level: Prediction['level'], name_uk = `uk:${name_en}
     id: 0,
     name_en,
     name_uk,
-    probability: 0.9,
-    threshold: 0.5,
+    probability: level === 'likely' ? 0.9 : level === 'possible' ? 0.4 : 0.1,
+    threshold: 0.3,
     is_detected: level !== 'unlikely',
     level,
   };

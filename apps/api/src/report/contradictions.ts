@@ -1,5 +1,5 @@
 import type { Prediction } from '../common/types';
-import { levelOf } from '../common/types';
+import { levelOf } from '../common/levels';
 
 /**
  * Речення чернетки моделі (англійською), що заперечують стан, який класифікатор оцінив як «ймовірно».

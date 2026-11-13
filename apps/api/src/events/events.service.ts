@@ -10,6 +10,8 @@ export interface StudyEvent {
   number: number;
   status: string;
   risk: string | null;
+  /** study.analyzed «першочергово»: критичні стани «ймовірно» (укр.) — для звукового / візуального сигналу лікарю. */
+  critical?: string[] | null;
 }
 
 /** Шина подій для SSE (GET /api/events). Один процес api — тож достатньо Subject у пам'яті. */
@@ -30,7 +32,10 @@ export class EventsService {
   /** withResults=false (лаборант, адміністратор без ролі лікаря) — без ризику: лише статуси. */
   stream(withResults = true): Observable<MessageEvent> {
     const events = this.subject.pipe(
-      map((e): MessageEvent => ({ type: e.type, data: withResults ? e : { ...e, risk: null } })),
+      map((e): MessageEvent => ({
+        type: e.type,
+        data: withResults ? e : { ...e, risk: null, critical: null },
+      })),
     );
     const ping = interval(EventsService.heartbeatMs).pipe(
       map((): MessageEvent => ({ type: 'ping', data: {} })),

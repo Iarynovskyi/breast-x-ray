@@ -15,7 +15,7 @@ import { ResultsQueue } from '../results/results.queue';
 import { SettingsService } from '../settings/settings.service';
 import { IngestService } from '../studies/ingest.service';
 import { ANALYSIS_QUEUE, type AnalysisJob } from './analysis.queue';
-import { riskOf, sortRank } from './risk';
+import { criticalLikely, riskOf, riskPolicy, sortRank } from './risk';
 
 /**
  * Воркер аналізу: 1 одночасне завдання (модель на CPU), 3 спроби з експоненційною паузою (ANALYSIS_ATTEMPTS /
@@ -63,7 +63,7 @@ export class AnalysisProcessor extends WorkerHost {
     const info = await this.inference.modelInfo();
     // рівні станів — за правилом API (common/levels.ts); рівень сервісу моделі лишається в model_level
     const predictions = withLevels(res.predictions);
-    const risk = riskOf(res.triage, predictions);
+    const risk = riskOf(res.triage, predictions, riskPolicy(this.config));
     const status = res.unreliable ? 'unreliable' : 'done';
     const json = (v: unknown) => v as Prisma.InputJsonValue;
     const now = new Date();
@@ -111,7 +111,15 @@ export class AnalysisProcessor extends WorkerHost {
       });
     });
     this.log.log(`${studyLabel(study.number)}: ${status}, ризик ${risk}, ${processingMs} мс`);
-    this.events.emit({ type: 'study.analyzed', studyId: study.id, number: study.number, status, risk });
+    const critical = risk === 'high' ? criticalLikely(predictions, riskPolicy(this.config)) : [];
+    this.events.emit({
+      type: 'study.analyzed',
+      studyId: study.id,
+      number: study.number,
+      status,
+      risk,
+      critical: critical.length ? critical : null,
+    });
     if (this.config.RESULTS_TO_PACS === 'ai') await this.results.enqueue(study.id, 'ai');
     // знімки, що надійшли, поки йшов аналіз
     await this.ingest.checkNewImages(study.id);

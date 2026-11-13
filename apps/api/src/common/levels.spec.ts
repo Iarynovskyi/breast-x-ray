@@ -76,9 +76,12 @@ describe('ризик за новим правилом', () => {
     expect(riskOf({ decision: 'review' }, preds)).toBe('mid');
   });
 
-  it('патологія ≥ 0.5 — «першочергово»; deferrable з нею — «переглянути»', () => {
+  it('критичний стан ≥ 0.5 — «першочергово» (і при deferrable); некритична ≥ 0.5, але < 0.7 — «переглянути»', () => {
     const preds = withLevels([p('Pneumothorax', 0.62, 0.242, { level: 'possible' })]);
     expect(riskOf({ decision: 'review' }, preds)).toBe('high');
-    expect(riskOf({ decision: 'deferrable' }, preds)).toBe('mid');
+    expect(riskOf({ decision: 'deferrable' }, preds)).toBe('high');
+    const fracture = withLevels([p('Fracture', 0.62, 0.181, { level: 'possible' })]);
+    expect(riskOf({ decision: 'review' }, fracture)).toBe('mid');
+    expect(riskOf({ decision: 'deferrable' }, fracture)).toBe('mid');
   });
 });

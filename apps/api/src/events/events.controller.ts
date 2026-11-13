@@ -23,8 +23,8 @@ export class EventsController {
   @ApiOperation({
     summary: 'Потік подій (SSE), лише після входу',
     description:
-      'Події: study.received, study.analyzed, study.failed, study.updated (data: {studyId, number, status, risk}); ' +
-      'для ролей без «лікаря» risk = null. ping — кожні 25 с. Після виходу чи тайм-ауту сесії потік закривається.',
+      'Події: study.received, study.analyzed, study.failed, study.updated (data: {studyId, number, status, risk, ' +
+      'critical — критичні стани «ймовірно» для сигналу лікарю}); для ролей без «лікаря» risk і critical = null. ping — кожні 25 с. Після виходу чи тайм-ауту сесії потік закривається.',
   })
   stream(@CurrentSession() s: Session): Observable<MessageEvent> {
     const gone = interval(EventsController.sessionCheckMs).pipe(

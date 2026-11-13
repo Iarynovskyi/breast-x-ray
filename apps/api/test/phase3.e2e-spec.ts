@@ -177,7 +177,9 @@ describe('ручне завантаження', () => {
       kind: 'jpeg',
       kindLabel: 'JPEG',
       device: 'desktop',
-      stage: 'uploaded',
+      // JPEG / PNG — дослідження з одного знімка: створене й у черзі аналізу ще до відповіді (без StableStudy)
+      stage: 'analyzing',
+      numberLabel: expect.stringMatching(/^№\d{4}$/),
     });
     jpegUpload = item.upload.id;
     // у модель (обгортання) пішов файл, а в Orthanc — лише результат обгортання

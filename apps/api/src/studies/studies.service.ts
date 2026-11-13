@@ -1,9 +1,9 @@
 import { Inject, Injectable, NotFoundException, UnprocessableEntityException } from '@nestjs/common';
 
-import { RISK_LABEL_UK } from '../analysis/risk';
+import { RISK_LABEL_UK, riskPolicy, riskReason } from '../analysis/risk';
 import { type AuditActor, AuditService } from '../audit/audit.service';
 import { studyLabel } from '../common/format';
-import type { InputWarning, Prediction } from '../common/types';
+import type { InputWarning, Prediction, Triage } from '../common/types';
 import { levelOf, withLevels } from '../common/levels';
 import { classQuality, LOW_ACCURACY_HINT_UK } from '../common/model-quality';
 import { DemoTruthService } from '../demo/demo-truth.service';
@@ -88,7 +88,10 @@ export class StudiesService {
     if (q.search) {
       // номер дослідження або код пацієнта, з частковими збігами (studies/search.ts)
       const s = searchWhere(q.search);
-      if (!s) return { items: [], total: 0, page: q.page, pageSize: q.pageSize };
+      if (!s) {
+        const zero = { main: 0, unreliable: 0, byRisk: withResults ? { high: 0, mid: 0, low: 0 } : null };
+        return { items: [], total: 0, page: q.page, pageSize: q.pageSize, counts: zero };
+      }
       where.AND = [s];
     }
     // не в транзакції: вкладені include Prisma в транзакції запускає паралельно на одному з'єднанні (pg це забороняє)
@@ -97,9 +100,15 @@ export class StudiesService {
       this.prisma.study.findMany({
         where,
         include: ROW_INCLUDE,
-        // порядок за ризиком — теж результат моделі: без ролі лікаря — лише за часом
+        // порядок за ризиком — теж результат моделі: без ролі лікаря — лише за часом. Усередині групи ризику — за
+        // балом (1 − P(без патологій), спадання; без балу — в кінці групи), далі новіші вище
         orderBy: withResults
-          ? [{ sortRank: 'asc' }, { receivedAt: 'desc' }, { number: 'desc' }]
+          ? [
+              { sortRank: 'asc' },
+              { analysis: { triageScore: { sort: 'desc', nulls: 'last' } } },
+              { receivedAt: 'desc' },
+              { number: 'desc' },
+            ]
           : [{ receivedAt: 'desc' }, { number: 'desc' }],
         skip: (q.page - 1) * q.pageSize,
         take: q.pageSize,
@@ -110,12 +119,43 @@ export class StudiesService {
       total,
       page: q.page,
       pageSize: q.pageSize,
+      counts: await this.listCounts(q.search ? where.AND : undefined, withResults),
     };
+  }
+
+  /**
+   * Лічильники вкладок і фільтрів ризику з урахуванням пошуку (ручне тестування): ті самі правила, що й у summary —
+   * черги рахують усі дослідження, ризик — лише непереглянуті в основній черзі.
+   */
+  private async listCounts(
+    search: Prisma.StudyWhereInput['AND'] | undefined,
+    withResults: boolean,
+  ): Promise<StudyListDto['counts']> {
+    const base: Prisma.StudyWhereInput = search ? { AND: search } : {};
+    const [main, unreliable, byRisk] = await Promise.all([
+      this.prisma.study.count({ where: { ...base, unreliable: false } }),
+      this.prisma.study.count({ where: { ...base, unreliable: true } }),
+      withResults
+        ? this.prisma.study.groupBy({
+            by: ['risk'],
+            where: { ...base, unreliable: false, status: { not: 'reviewed' } },
+            _count: { _all: true },
+            orderBy: { risk: 'asc' },
+          })
+        : Promise.resolve(null),
+    ]);
+    const rk = (r: string) => {
+      const row = byRisk?.find((x) => x.risk === r);
+      return typeof row?._count === 'object' ? (row._count._all ?? 0) : 0;
+    };
+    return { main, unreliable, byRisk: byRisk ? { high: rk('high'), mid: rk('mid'), low: rk('low') } : null };
   }
 
   private statusOnly(item: StudyListItemDto): StudyListItemDto {
     return {
       ...item,
+      // лаборант не бачить ризику: «Новий» (= «чекає лікаря») для нього — «Проаналізовано»
+      statusLabel: item.status === 'done' && !item.lock ? 'Проаналізовано' : item.statusLabel,
       risk: null,
       riskLabel: null,
       triage: null,
@@ -284,6 +324,15 @@ export class StudiesService {
             dicom: a.dicomInfo,
           }
         : null,
+      // пояснення ризику — той самий розбір, що й riskOf (analysis/risk.ts)
+      riskReason:
+        a && r.status !== 'unreliable' && r.status !== 'failed'
+          ? riskReason(
+              a.triageDecision ? { decision: a.triageDecision as Triage['decision'] } : null,
+              withLevels(preds),
+              riskPolicy(this.config),
+            )
+          : null,
       summaryUk: a
         ? buildSummaryUk({
             predictions: preds,

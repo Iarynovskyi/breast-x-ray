@@ -11,6 +11,7 @@ import { sortRank } from '../analysis/risk';
 import { type AuditActor, AuditService } from '../audit/audit.service';
 import { hasRole } from '../auth/roles';
 import type { Session } from '../auth/session.store';
+import { levelOf } from '../common/levels';
 import type { InputWarning, Prediction } from '../common/types';
 import { APP_CONFIG, type AppConfig } from '../config/config';
 import { EventsService } from '../events/events.service';
@@ -56,12 +57,22 @@ const INCLUDE = {
   },
 } as const;
 
-/** Шаблонний висновок українською (початкове значення висновку лікаря). */
-export function templateConclusion(s: Pick<Study, 'risk'> & { analysis: Analysis | null }): string | null {
+/**
+ * Шаблонний висновок українською (чернетка висновку лікаря, поки він не редагував текст). Стани, з якими лікар не
+ * погодився («Не згоден» на «можливо» / «ймовірно»), у чернетку не потрапляють.
+ */
+export function templateConclusion(
+  s: Pick<Study, 'risk'> & { analysis: Analysis | null },
+  verdicts: readonly { classId: number; verdict: string }[] = [],
+): string | null {
   const a = s.analysis;
   if (!a) return null;
+  const rejected = new Set(verdicts.filter((v) => v.verdict === 'disagree').map((v) => v.classId));
+  const preds = (a.predictions as unknown as Prediction[]).filter(
+    (p) => !(rejected.has(p.id) && levelOf(p) !== 'unlikely'),
+  );
   return buildSummaryUk({
-    predictions: a.predictions as unknown as Prediction[],
+    predictions: preds,
     unreliable: a.unreliable,
     inputWarnings: a.inputWarnings as unknown as InputWarning[],
     risk: s.risk,
@@ -137,7 +148,7 @@ export class ReviewsService {
         comment: v.comment,
       })),
       conclusion: r?.conclusion ?? null,
-      conclusionTemplate: templateConclusion(s),
+      conclusionTemplate: templateConclusion(s, r?.verdicts ?? []),
       pacsHeatmapClass: r?.pacsHeatmapClass ?? null,
       confirmed: confirmedAt ? { login: r!.confirmedBy?.login ?? '—', at: confirmedAt } : null,
       updated: r?.updatedAt ? { login: r.updatedBy?.login ?? '—', at: r.updatedAt } : null,
@@ -312,7 +323,8 @@ export class ReviewsService {
     const now = new Date();
     await this.prisma.$transaction(async (tx) => {
       const r = await this.writeDraft(tx, s, dto, me);
-      const conclusion = r.conclusion ?? templateConclusion(s);
+      const verdicts = await tx.reviewVerdict.findMany({ where: { reviewId: r.id } });
+      const conclusion = r.conclusion ?? templateConclusion(s, verdicts);
       if (!conclusion?.trim()) throw new BadRequestException('Висновок не може бути порожнім');
       await tx.review.update({
         where: { id: r.id },
@@ -340,7 +352,8 @@ export class ReviewsService {
         number: s.number,
         risk: s.risk,
         ...counts(after),
-        conclusionEdited: after.review?.conclusion !== templateConclusion(s),
+        conclusionEdited:
+          after.review?.conclusion !== templateConclusion(after, after.review?.verdicts ?? []),
         minutesSinceReceived: Math.round((now.getTime() - s.receivedAt.getTime()) / 60_000),
       },
       ip,

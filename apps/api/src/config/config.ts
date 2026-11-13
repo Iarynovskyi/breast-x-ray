@@ -65,8 +65,21 @@ export const envSchema = z.object({
   LOGIN_IP_MAX_FAILS: z.coerce.number().int().min(1).default(30),
   LOGIN_IP_WINDOW_MIN: z.coerce.number().positive().default(15),
   LOGIN_IP_BLOCK_MIN: z.coerce.number().positive().default(15),
-  /** Express «trust proxy»: від яких адрес приймати X-Forwarded-For / -Proto (nginx у мережі compose). */
-  TRUST_PROXY: z.string().default('loopback, linklocal, uniquelocal'),
+  /**
+   * Від кого приймати X-Forwarded-For / -Proto: «loopback», IP або CIDR через кому. Контейнери nginx мережі compose —
+   * TRUST_PROXY_HOSTS (їхні IP з DNS docker). Приватні мережі цілком НЕ довіряються: клієнт підставив би чужу IP.
+   */
+  TRUST_PROXY: z.string().default('loopback'),
+  /** Імена проксі в мережі compose (web, viewer), чиї X-Forwarded-For приймаються; порожньо — лише TRUST_PROXY. */
+  TRUST_PROXY_HOSTS: z
+    .string()
+    .default('')
+    .transform((v) =>
+      v
+        .split(',')
+        .map((x) => x.trim())
+        .filter(Boolean),
+    ),
   /** Назва закладу / відділення в шапці PDF. */
   FACILITY_NAME: z.string().min(1).default('Медичний заклад'),
   /** true — у PDF ім'я та PatientID пацієнта (читаються з Orthanc у момент генерації, ніде не зберігаються). */
@@ -85,6 +98,20 @@ export const envSchema = z.object({
       (v) => v === '' || /^[A-Za-z0-9 ._-]{1,16}@[A-Za-z0-9.-]+:\d{1,5}$/.test(v),
       'очікується AE@host:port, напр. PACS@192.168.1.10:104',
     ),
+
+  // ---------------------------------------------------------------- правило ризику
+  /** Критичні стани (name_en через кому): «можливо» / «ймовірно» — ніколи не «можна відкласти»; «ймовірно» — «першочергово». */
+  CRITICAL_CLASSES: z
+    .string()
+    .default('Pneumothorax,Pleural Effusion,Edema')
+    .transform((v) =>
+      v
+        .split(',')
+        .map((x) => x.trim())
+        .filter(Boolean),
+    ),
+  /** Будь-яка патологія з каліброваною ймовірністю ≥ цього — «першочергово». */
+  HIGH_RISK_PROBABILITY: z.coerce.number().gt(0).lte(1).default(0.7),
 
   // ---------------------------------------------------------------- демо на NIH ChestX-ray14
   /** true — у картці лікаря панель «Мітки NIH (демо)». Лише для демо-даних NIH; за замовчуванням вимкнено. */

@@ -1,13 +1,17 @@
-import { Injectable, Logger, OnApplicationBootstrap } from '@nestjs/common';
+import { Inject, Injectable, Logger, OnApplicationBootstrap } from '@nestjs/common';
 
 import { withLevels } from '../common/levels';
 import type { Prediction, Triage } from '../common/types';
+import { APP_CONFIG, type AppConfig } from '../config/config';
 import { Prisma } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
-import { riskOf, sortRank } from './risk';
+import { riskOf, riskPolicy, sortRank } from './risk';
 
-/** Версія правила рівнів (common/levels.ts). Змінили правило — змініть версію, і api перерахує ризик при старті. */
-export const LEVEL_RULE_VERSION = 'p50-2026-11-13';
+/**
+ * Версія правил рівнів (common/levels.ts) і ризику (analysis/risk.ts, CRITICAL_CLASSES, HIGH_RISK_PROBABILITY). Змінили
+ * правило — змініть версію, і api перерахує ризик при старті.
+ */
+export const LEVEL_RULE_VERSION = 'p50-critical-p70-2026-11-13';
 const KEY = 'level_rule_version';
 
 /**
@@ -19,7 +23,10 @@ const KEY = 'level_rule_version';
 export class LevelsBackfill implements OnApplicationBootstrap {
   private readonly log = new Logger(LevelsBackfill.name);
 
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    @Inject(APP_CONFIG) private readonly config: AppConfig,
+  ) {}
 
   async onApplicationBootstrap(): Promise<void> {
     try {
@@ -48,7 +55,7 @@ export class LevelsBackfill implements OnApplicationBootstrap {
       if (!a) continue;
       const preds = withLevels(a.predictions as unknown as Prediction[]);
       const triage = a.triageDecision ? { decision: a.triageDecision as Triage['decision'] } : null;
-      const risk = riskOf(triage, preds);
+      const risk = riskOf(triage, preds, riskPolicy(this.config));
       await this.prisma.analysis.update({
         where: { id: a.id },
         data: { predictions: preds as unknown as Prisma.InputJsonValue },

@@ -140,12 +140,23 @@ export class IngestService {
     });
   }
 
+  /**
+   * Ручне завантаження одного зображення (JPEG / PNG -> DICOM): дослідження складається рівно з цього знімка, тож
+   * чекати StableStudy (StableAge 3 с + опитування /changes) не потрібно — одразу в чергу з пріоритетом завантаження.
+   * StableStudy, що прийде пізніше, нічого не задвоїть (jobId = studyId, статус уже не «received»).
+   */
+  async onSingleImageUploaded(orthancStudyId: string): Promise<Study | null> {
+    const study = await this.onNewStudy(orthancStudyId);
+    if (study?.status === 'received') await this.queue.enqueue(study.id, 'initial', 'upload');
+    return study;
+  }
+
   /** StableStudy: усі інстанції прийнято — аналіз (якщо ще не аналізували) або перевірка нових знімків. */
   async onStableStudy(orthancId: string): Promise<void> {
     const study = await this.onNewStudy(orthancId);
     if (!study) return;
     if (study.status === 'received') {
-      await this.queue.enqueue(study.id);
+      await this.queue.enqueue(study.id, 'initial', study.source === 'manual' ? 'upload' : 'device');
       return;
     }
     await this.checkNewImages(study.id);

@@ -348,8 +348,10 @@ export class UploadsService {
         studyId: p.existingStudy?.id ?? null,
       },
     });
+    let orthancStudy: string;
     try {
       const res = await this.orthanc.uploadInstance(dicom);
+      orthancStudy = res.ParentStudy;
       await this.prisma.upload.update({ where: { id: row.id }, data: { orthancInstanceId: res.ID } });
     } catch (e) {
       await this.prisma.upload.update({
@@ -358,8 +360,15 @@ export class UploadsService {
       });
       throw e;
     }
-    const study = await this.prisma.study.findUnique({ where: { studyInstanceUid: uids.study } });
-    if (study) await this.ingest.linkUploads(study);
+    if (p.kind !== 'dicom' && !p.existingStudy) {
+      // JPEG / PNG — нове дослідження з одного знімка: аналіз одразу (без очікування StableStudy) і першим у черзі
+      const study = await this.ingest.onSingleImageUploaded(orthancStudy);
+      if (study) await this.ingest.linkUploads(study);
+    } else {
+      // DICOM може бути частиною дослідження з кількох файлів — чекаємо StableStudy (у черзі — теж з пріоритетом)
+      const study = await this.prisma.study.findUnique({ where: { studyInstanceUid: uids.study } });
+      if (study) await this.ingest.linkUploads(study);
+    }
     return this.prisma.upload.findUniqueOrThrow({ where: { id: row.id } });
   }
 

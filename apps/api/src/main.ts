@@ -5,14 +5,16 @@ import { NestFactory } from '@nestjs/core';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 
 import { AppModule } from './app.module';
+import { TrustedProxies } from './common/trusted-proxies';
 import { APP_CONFIG, type AppConfig } from './config/config';
 
 /** Спільне налаштування застосунку (main і e2e-тести). */
 export function configureApp(app: INestApplication): void {
-  const config = app.get<AppConfig>(APP_CONFIG);
   const express = app.getHttpAdapter().getInstance() as { set(k: string, v: unknown): void };
-  // за nginx (web / viewer): IP клієнта для журналу і протокол (https -> cookie Secure) — з X-Forwarded-*
-  express.set('trust proxy', config.TRUST_PROXY);
+  // за nginx (web / viewer): IP клієнта для журналу й обмеження входу і протокол (https -> cookie Secure) — з
+  // X-Forwarded-*, але лише від власних проксі (common/trusted-proxies.ts)
+  const proxies = app.get(TrustedProxies);
+  express.set('trust proxy', proxies.trust);
   express.set('x-powered-by', false);
   app.setGlobalPrefix('api');
   app.useGlobalPipes(new ValidationPipe({ transform: true, whitelist: true }));

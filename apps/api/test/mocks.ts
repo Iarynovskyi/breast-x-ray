@@ -317,10 +317,25 @@ function response(scenario: string, call: number) {
   const predictions = NAMES.map(([en, uk], id) => {
     let probability = 0.05;
     if (en === 'Pleural Effusion') probability = effusion;
-    if (en === 'No Finding') probability = scenario === 'low' || scenario === 'deferlikely' ? 0.8 : 0.2;
+    const deferred = scenario === 'low' || scenario === 'deferlikely' || scenario === 'critpossible';
+    if (en === 'No Finding') probability = deferred ? 0.8 : scenario === 'high2' ? 0.05 : 0.2;
+    if (en === 'Pleural Effusion' && scenario === 'high2') probability = 0.95;
     if (en === 'Support Devices') probability = 0.9;
-    if (en === 'Fracture' && scenario === 'deferlikely') probability = 0.9;
+    // «ймовірно», але некритичне і < 0.7 — «переглянути» навіть при deferrable
+    if (en === 'Fracture' && scenario === 'deferlikely') probability = 0.6;
     const level = probability > 0.8 ? 'likely' : probability > 0.5 ? 'possible' : 'unlikely';
+    if (en === 'Edema' && scenario === 'critpossible') {
+      // критичний стан «можливо» (40 % при порозі 30 %) — ніколи не «можна відкласти»
+      return {
+        id,
+        name_en: en,
+        name_uk: uk,
+        probability: 0.4,
+        threshold: 0.3,
+        is_detected: true,
+        level: 'possible',
+      };
+    }
     if (en === 'Atelectasis' && scenario === 'modellikely') {
       // сервіс моделі (F1 + spec90) каже «ймовірно» при 42 %; за правилом API — «можливо» (< 50 %)
       return {
@@ -360,7 +375,10 @@ function response(scenario: string, call: number) {
     triage: {
       score: 1 - predictions[8].probability,
       threshold: 0.7657,
-      decision: scenario === 'low' || scenario === 'deferlikely' ? 'deferrable' : 'review',
+      decision:
+        scenario === 'low' || scenario === 'deferlikely' || scenario === 'critpossible'
+          ? 'deferrable'
+          : 'review',
       target_sensitivity: 0.95,
     },
     image: { width: 1024, height: 900 },

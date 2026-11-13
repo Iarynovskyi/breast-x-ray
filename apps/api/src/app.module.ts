@@ -18,6 +18,7 @@ import { InferenceClient } from './inference/inference.client';
 import { OrthancClient } from './orthanc/orthanc.client';
 import { OrthancPoller } from './orthanc/orthanc.poller';
 import { LevelsBackfill } from './analysis/levels.backfill';
+import { TrustedProxies } from './common/trusted-proxies';
 import { DemoController } from './demo/demo.controller';
 import { DemoTruthService } from './demo/demo-truth.service';
 import { PrismaModule } from './prisma/prisma.module';
@@ -96,6 +97,16 @@ export class CoreModule {}
     StudiesService,
     OrthancPoller,
     LevelsBackfill,
+    // проксі, яким довіряємо X-Forwarded-For (main.ts): loopback + контейнери web / viewer з DNS compose
+    {
+      provide: TrustedProxies,
+      inject: [APP_CONFIG],
+      useFactory: async (c: AppConfig) => {
+        const p = new TrustedProxies(c.TRUST_PROXY, c.TRUST_PROXY_HOSTS);
+        await p.start();
+        return p;
+      },
+    },
     DemoTruthService,
     AuthService,
     UsersService,

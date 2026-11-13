@@ -8,6 +8,14 @@ export const ANALYSIS_QUEUE = 'analysis';
 
 export type AnalysisReason = 'initial' | 'better_view';
 
+/**
+ * Пріоритет у черзі аналізу (BullMQ: менше — раніше). Ручне завантаження — першим: біля апарата чекає лаборант, а
+ * черга одна (модель на CPU, concurrency 1). Без пріоритету ручний знімок після пачки знімків з апарата чекав їх
+ * усіх — 30–60 с (ручне тестування, 14.11.2026). Повторний аналіз (краща проєкція) — останнім.
+ */
+export const ANALYSIS_PRIORITY = { upload: 1, device: 5, better_view: 10 } as const;
+export type AnalysisSource = 'upload' | 'device';
+
 export interface AnalysisJob {
   studyId: string;
   /** Чому аналіз: перший або повторний (надійшла краща проєкція, фаза 3). */
@@ -25,11 +33,16 @@ export class AnalysisQueue {
     @Inject(APP_CONFIG) private readonly config: AppConfig,
   ) {}
 
-  async enqueue(studyId: string, reason: AnalysisReason = 'initial'): Promise<void> {
+  async enqueue(
+    studyId: string,
+    reason: AnalysisReason = 'initial',
+    source: AnalysisSource = 'device',
+  ): Promise<void> {
     await this.queue.add(
       'analyze',
       { studyId, reason },
       {
+        priority: reason === 'better_view' ? ANALYSIS_PRIORITY.better_view : ANALYSIS_PRIORITY[source],
         jobId: reason === 'initial' ? studyId : `${studyId}-${reason}-${Date.now()}`,
         attempts: this.config.ANALYSIS_ATTEMPTS,
         backoff: { type: 'exponential', delay: this.config.ANALYSIS_BACKOFF_MS },

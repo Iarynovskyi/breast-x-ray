@@ -123,6 +123,11 @@ export class StudyListDto {
   @ApiProperty() total!: number;
   @ApiProperty() page!: number;
   @ApiProperty() pageSize!: number;
+  @ApiProperty({
+    description:
+      'лічильники вкладок (main / unreliable) і фільтрів ризику з урахуванням пошуку; byRisk — лише лікарю',
+  })
+  counts!: { main: number; unreliable: number; byRisk: { high: number; mid: number; low: number } | null };
 }
 
 export class PreviousStudyDto {
@@ -223,6 +228,10 @@ export class PacsExportItemDto {
 }
 
 export class StudyDetailDto extends StudyListItemDto {
+  @ApiPropertyOptional({
+    description: 'чому такий ризик (критичний стан, ймовірність ≥ 0.7 …); null — пояснювати нічого',
+  })
+  riskReason!: string | null;
   @ApiPropertyOptional({
     description: 'демо: мітки NIH проти рівнів моделі (лише з DEMO_SHOW_TRUTH=true і для знімків симулятора)',
   })

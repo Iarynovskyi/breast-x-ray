@@ -89,3 +89,97 @@ docker compose up -d --build               # migrate застосує нові �
 - **Журнал дій** — там само; експорт CSV.
 - **Логи:** `docker compose logs api inference --since 1h`. Даних пацієнтів у логах немає.
 - **Перезапуск:** `docker compose restart <сервіс>`. Черги й курсор Orthanc зберігаються, нічого не губиться.
+
+## 7. macOS (демонстрація на ноутбуці)
+
+Для демо (не для лікарні) MediScan запускається на Mac з Docker Desktop:
+- **Apple Silicon (M1–M4).** Образи збираються й працюють нативно як `linux/arm64`, без емуляції.
+- **Intel.** Як `linux/amd64`, так само, як на Windows.
+
+### 7.1. Що потрібно
+
+| Що | Як |
+|---|---|
+| Docker Desktop для Mac | Settings -> Resources: щонайменше 4 CPU і 8 ГБ пам'яті (модель на CPU) |
+| Node.js 22+ | `brew install node` або nodejs.org; pnpm — `corepack enable` |
+| Python 3.12+ (симулятор апарата) | `brew install python@3.12`; `pnpm demo` сам знайде `python3.12` / `python3` (або задайте `DEMO_PYTHON`) |
+| Пакет моделі | скопіювати теку `model-bundle/` з робочого комп'ютера (у git його немає) |
+| Знімки NIH | компактна тека з `pnpm demo:pack` (нижче), а не весь набір (45 ГБ) |
+
+Репозиторій і демо-теку тримайте під `/Users/...`. Docker Desktop за замовчуванням дає контейнерам доступ лише туди
+(Settings -> Resources -> File sharing).
+
+### 7.2. Перенесення демо
+
+**На робочому комп'ютері:**
+```bash
+pnpm demo:pack --out D:/mediscan-demo      # ~200 знімків NIH (100 пацієнтів по 2 знімки) + CSV, ~77 МБ
+```
+Скопіюйте `D:/mediscan-demo` і `model-bundle/` на Mac, наприклад флешкою.
+
+**На Mac:**
+```bash
+git clone <репозиторій> mediscan && cd mediscan
+cp -R /Volumes/USB/model-bundle ./model-bundle
+DEMO_NIH_DIR=/Volumes/USB/mediscan-demo pnpm demo     # або DEMO_NIH_DIR=... у .env.demo
+pnpm demo:check                                       # рівні моделі проти міток NIH
+```
+
+**Що робить перший `pnpm demo`:**
+- створює `.env` і `.env.demo` з випадковими секретами;
+- збирає образи під arm64 — вперше 10–20 хв: Node, Python, PyTorch, ONNX Runtime;
+- піднімає стек, створює користувачів `doctor` / `lab` / `admin` і надсилає 20 знімків із теки.
+
+Паролі — у `.env.demo`. Адреса — http://localhost:8080.
+
+### 7.3. Що перевірено (13.11.2026, без справжнього Mac)
+
+Перевірка — на Windows через `docker buildx --platform linux/arm64` з емуляцією QEMU. На справжньому Mac не
+запускалось.
+
+- **Сторонні образи.** Orthanc `orthancteam/orthanc:26.9.1`, `nginx:1.30.6-alpine`, `postgres:18.6-alpine`,
+  `redis:8.8.4-alpine`, `node:26.13.0-bookworm-slim`, `python:3.12.16-slim` мають варіант `linux/arm64`.
+- **Образи MediScan збираються під `linux/arm64`:**
+  - **inference.** Усі залежності мають готові колеса для aarch64 (PyTorch, ONNX Runtime, OpenCV, pylibjpeg,
+    pyjpegls) — нічого не компілюється.
+  - **web** — без змін.
+  - **api** — після виправлення Dockerfile. `prisma generate` у postinstall падав під емуляцією на валідації
+    схеми. Тепер компіляція TypeScript і `prisma generate` ідуть на платформі збірки (`--platform=$BUILDPLATFORM`),
+    бо їхній результат не залежить від платформи. Production-залежності ставляться для цільової платформи без
+    postinstall. Рушій міграцій Prisma для arm64 завантажує `prisma version`. Під amd64 образ працює як і раніше.
+- **Повний стек з образами arm64 під емуляцією** (окремий проєкт, сторонні сервіси — amd64):
+  - `migrate` застосував усі 6 міграцій рушієм arm64;
+  - api стартував;
+  - створено користувача (нативний argon2 під arm64), прийнято знімки з симулятора, модель завантажилась
+    (`runtime_in_sync=True`).
+- **Паритет з amd64.** Той самий знімок NIH дав ймовірності 14 станів з max |Δp| = 1,1·10⁻⁷, однакові рівні,
+  рішення сортування й текст звіту. Дослідження пройшло весь конвеєр: прийом, аналіз, картка, знімок, теплова карта.
+- **Обхід для емуляції (лише QEMU).** Оптимізуючий компілятор WebAssembly у V8 (TurboFan) під QEMU ламає
+  WASM-рушій запитів Prisma: `panicked at dlmalloc ... assertion failed`. З `node --liftoff-only` (базовий компілятор
+  WASM) усе працює.
+  - **На Mac прапорець не потрібен:** там arm64 виконується нативно, а Prisma з Node на Apple Silicon — звичайна
+    конфігурація.
+  - **Якщо збирати arm64-образи на x86-машині й запускати під емуляцією,** у `docker-compose.override.yml`:
+    ```yaml
+    services:
+      migrate: { command: ['node', '--liftoff-only', 'dist/cli/db.js', 'setup'] }
+      api: { command: ['node', '--liftoff-only', 'dist/main.js'], environment: { INFERENCE_TIMEOUT_MS: '900000' } }
+    ```
+- **Швидкість під емуляцією** — кілька хвилин на знімок (QEMU). Це не показник для Mac: там модель працює нативно.
+  Швидкість на справжньому M-процесорі не міряна.
+
+### 7.4. Якщо на Mac щось не збирається
+
+Запасний варіант — x86-образи через Rosetta: Docker Desktop -> Settings -> General -> «Use Rosetta for x86_64/amd64
+emulation on Apple Silicon» і `docker-compose.override.yml` у корені репозиторію:
+
+```yaml
+services:
+  api: { platform: linux/amd64 }
+  migrate: { platform: linux/amd64 }
+  web: { platform: linux/amd64 }
+  inference: { platform: linux/amd64 }
+```
+
+Далі `pnpm demo` як завжди. Повільніше, ніж нативно, але без змін коду. Сторонні образи (Orthanc, PostgreSQL, Redis,
+nginx) мають arm64-варіанти і цього не потребують.

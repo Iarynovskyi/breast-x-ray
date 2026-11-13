@@ -6,6 +6,8 @@ import type { ReviewState, StudyDetail, VerdictValue } from '../../api/types';
 
 /** Затримка автозбереження після останньої зміни. */
 export const SAVE_DEBOUNCE_MS = 1000;
+/** ✓ / ✗ зберігаються майже одразу: від оцінки залежить чернетка висновку (стан з «Не згоден» з неї прибирається). */
+export const VERDICT_SAVE_MS = 150;
 /** Як часто продовжувати «В роботі», поки картка відкрита (блокування на сервері — 10 хв). */
 export const LOCK_RENEW_MS = 3 * 60_000;
 
@@ -166,23 +168,23 @@ export function useReview(s: StudyDetail) {
     flushRef.current = flush;
   }, [flush]);
 
-  const schedule = useCallback(() => {
+  const schedule = useCallback((delay: number = SAVE_DEBOUNCE_MS) => {
     setSave({ kind: 'pending' });
     window.clearTimeout(timer.current);
-    timer.current = window.setTimeout(() => void flushRef.current(), SAVE_DEBOUNCE_MS);
+    timer.current = window.setTimeout(() => void flushRef.current(), delay);
   }, []);
 
   // при закритті картки — зберегти те, що ще не збереглося
   useEffect(() => () => void flush(), [flush]);
 
-  const edit = (f: (e: LocalEdits, v: number) => LocalEdits) => {
+  const edit = (f: (e: LocalEdits, v: number) => LocalEdits, delay?: number) => {
     const v = ++version.current;
     setEdits((prev) => {
       const next = f(prev, v);
       latest.current = { ...latest.current, edits: next };
       return next;
     });
-    schedule();
+    schedule(delay);
   };
 
   const setVerdict = (classId: number, verdict: VerdictValue | null) =>
@@ -191,7 +193,7 @@ export function useReview(s: StudyDetail) {
       const value: DraftVerdict | null =
         verdict === null || cur?.verdict === verdict ? null : { verdict, comment: cur?.comment ?? '' };
       return { ...prev, verdicts: new Map(prev.verdicts).set(classId, { value, v }) };
-    });
+    }, VERDICT_SAVE_MS);
 
   const setComment = (classId: number, comment: string) =>
     edit((prev, v) => {
@@ -220,6 +222,8 @@ export function useReview(s: StudyDetail) {
     verdicts,
     conclusion: edits.conclusion?.value ?? server?.conclusion ?? server?.conclusionTemplate ?? '',
     conclusionEdited: edits.conclusion !== null,
+    /** Лікар редагував текст висновку (зараз або раніше) — чернетка з шаблону вже не оновлюється сама. */
+    conclusionManual: edits.conclusion !== null || Boolean(server?.conclusion),
     /** Є незбережені локальні правки. */
     dirty: hasEdits(edits),
     save,

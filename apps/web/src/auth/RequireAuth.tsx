@@ -7,7 +7,8 @@ import { Disclaimer } from '../components/Disclaimer';
 import { useAuth } from './AuthProvider';
 
 /**
- * Захищений маршрут: без входу — на /login (з поверненням назад), поки пароль не змінено — на /change-password,
+ * Захищений маршрут: без входу — на /login (після тайм-ауту — з поверненням назад, після «Вийти» — без), поки пароль
+ * не змінено — на /change-password,
  * без потрібної ролі — пояснення замість сторінки.
  */
 export function RequireAuth({
@@ -16,10 +17,10 @@ export function RequireAuth({
   allowPendingPassword = false,
 }: {
   children: ReactNode;
-  roles?: Role[];
+  roles?: readonly Role[];
   allowPendingPassword?: boolean;
 }) {
-  const { me, loading, hasRole } = useAuth();
+  const { me, loading, hasRole, reason } = useAuth();
   const loc = useLocation();
   if (loading) {
     return (
@@ -29,6 +30,8 @@ export function RequireAuth({
     );
   }
   if (!me) {
+    // «Вийти» — на чисту сторінку входу: наступний користувач не має потрапити на сторінку попереднього
+    if (reason === 'logout') return <Navigate to="/login" replace />;
     const next = `${loc.pathname}${loc.search}`;
     return <Navigate to={next === '/' ? '/login' : `/login?next=${encodeURIComponent(next)}`} replace />;
   }

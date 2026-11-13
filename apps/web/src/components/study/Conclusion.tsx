@@ -5,6 +5,7 @@ import { Link } from 'react-router';
 import { ApiError, reportPdfUrl } from '../../api/client';
 import type { Prediction, StudyDetail } from '../../api/types';
 import type { ReviewApi, SaveState } from './useReview';
+import { rejectedMentioned } from '../../lib/conclusion';
 
 const REMOVED_REASON: Record<string, string> = {
   comparison: 'порівняння з попереднім знімком',
@@ -189,6 +190,11 @@ export function Conclusion({
   const review = api?.review ?? null;
   const confirmed = review?.confirmed ?? null;
   const editable = Boolean(api && review?.editable);
+  // текст редагували вручну — чернетка з шаблону не оновлюється, тож підказати про стани з «Не згоден» у тексті
+  const rejected =
+    api && editable && api.conclusionManual
+      ? rejectedMentioned(api.conclusion, api.verdicts, s.analysis?.predictions ?? [])
+      : [];
   return (
     <section aria-label="Висновок" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
       <h2 style={{ margin: 0, fontSize: 15, fontWeight: 700 }}>Висновок</h2>
@@ -280,6 +286,13 @@ export function Conclusion({
             onChange={(e) => api.editConclusion(e.currentTarget.value)}
             styles={{ label: { fontSize: 13, color: 'var(--ms-muted)', fontWeight: 400 } }}
           />
+          {rejected.length > 0 && (
+            <Alert color="yellow" variant="light" p="xs" data-testid="rejected-in-conclusion" role="status">
+              Висновок містить стан, з яким ви не погодились:{' '}
+              {rejected.map((p) => p.name_uk.toLocaleLowerCase('uk-UA')).join(', ')}. Ви редагували текст
+              вручну, тому він не змінюється сам — виправте його, якщо треба.
+            </Alert>
+          )}
           <span
             data-testid="save-state"
             role={api.save.kind === 'error' ? 'alert' : undefined}

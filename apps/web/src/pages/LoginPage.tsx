@@ -3,15 +3,10 @@ import { type FormEvent, useState } from 'react';
 import { Navigate, useSearchParams } from 'react-router';
 
 import { ApiError } from '../api/client';
+import { afterLogin } from '../auth/access';
 import { useAuth } from '../auth/AuthProvider';
 import { DISCLAIMER } from '../components/Disclaimer';
 import { Logo } from '../components/Logo';
-
-/** Куди повернутися після входу: лише внутрішній шлях застосунку (не зовнішня адреса). */
-export function safeNext(next: string | null): string {
-  if (!next || !next.startsWith('/') || next.startsWith('//') || next.startsWith('/login')) return '/';
-  return next;
-}
 
 /** Сторінка входу (макет Login.dc.html). */
 export function LoginPage() {
@@ -20,9 +15,13 @@ export function LoginPage() {
   const [form, setForm] = useState({ login: '', password: '' });
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const next = safeNext(params.get('next'));
-
-  if (me) return <Navigate to={me.user.mustChangePassword ? '/change-password' : next} replace />;
+  // ?next= недоступний для ролі (напр. лаборант після картки лікаря) — домашня сторінка ролі, без «Недостатньо прав»
+  if (me) {
+    const to = me.user.mustChangePassword
+      ? '/change-password'
+      : afterLogin(params.get('next'), me.user.roles);
+    return <Navigate to={to} replace />;
+  }
 
   const onSubmit = async (e: FormEvent) => {
     e.preventDefault();

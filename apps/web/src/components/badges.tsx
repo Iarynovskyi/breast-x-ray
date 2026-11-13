@@ -128,3 +128,19 @@ export function DynamicsBadge({ label, text }: { label: DynamicsLabel; text: str
     </span>
   );
 }
+
+export const SCORE_HINT =
+  'Бал = 1 − P(без патологій): чим вище, тим імовірніше, що на знімку щось є. Усередині групи ризику список ' +
+  'упорядковано за балом (спадання), далі — за часом надходження.';
+
+/** «бал 0.85» з підказкою (і для читача екрана). */
+export function ScoreLabel({ score }: { score: number }) {
+  return (
+    <Tooltip label={SCORE_HINT} multiline w={300} withArrow>
+      <span data-testid="triage-score" style={{ cursor: 'help' }}>
+        бал {score.toFixed(2)}
+        <span className="ms-visually-hidden"> ({SCORE_HINT})</span>
+      </span>
+    </Tooltip>
+  );
+}

@@ -1,14 +1,15 @@
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { Route, Routes } from 'react-router';
+import { Route, Routes, useLocation } from 'react-router';
 
+import { afterLogin, canOpen, homeFor, safeNext } from '../auth/access';
 import { RequireAuth } from '../auth/RequireAuth';
 import { mmss, SessionWatcher } from '../auth/SessionWatcher';
 import { initials, Layout } from '../components/Layout';
 import { detail, me, review, summary } from '../test/fixtures';
 import { calls, mockFetch, renderUi } from '../test/render';
 import { ChangePasswordPage, newPasswordProblem } from './ChangePasswordPage';
-import { LoginPage, safeNext } from './LoginPage';
+import { LoginPage } from './LoginPage';
 import { StudyPage } from './StudyPage';
 
 afterEach(() => vi.unstubAllGlobals());
@@ -60,9 +61,69 @@ describe('вхід', () => {
 
   it('next — лише внутрішній шлях', () => {
     expect(safeNext('/studies/1')).toBe('/studies/1');
-    expect(safeNext('//evil.example')).toBe('/');
-    expect(safeNext('https://evil.example')).toBe('/');
-    expect(safeNext(null)).toBe('/');
+    expect(safeNext('//evil.example')).toBeNull();
+    expect(safeNext('/\\evil.example')).toBeNull();
+    expect(safeNext('https://evil.example')).toBeNull();
+    expect(safeNext('/login?next=%2F')).toBeNull();
+    expect(safeNext(null)).toBeNull();
+  });
+
+  it('після входу: next, якщо доступний ролі, інакше домашня сторінка ролі', () => {
+    expect(homeFor(['doctor'])).toBe('/');
+    expect(homeFor(['technician'])).toBe('/upload');
+    expect(homeFor(['admin'])).toBe('/admin');
+    expect(homeFor(['admin', 'doctor'])).toBe('/');
+    expect(canOpen('/studies/x?y=1', ['technician'])).toBe(false);
+    expect(canOpen('/about', ['technician'])).toBe(true);
+    expect(afterLogin('/studies/x', ['doctor'])).toBe('/studies/x');
+    expect(afterLogin('/studies/x', ['technician'])).toBe('/upload');
+    expect(afterLogin('/admin', ['doctor'])).toBe('/');
+    expect(afterLogin('/stats', ['admin'])).toBe('/stats');
+    expect(afterLogin('/upload', ['admin'])).toBe('/admin');
+    expect(afterLogin('//evil.example', ['technician'])).toBe('/upload');
+    expect(afterLogin(null, ['admin'])).toBe('/admin');
+  });
+
+  it('лаборант входить з next на картку лікаря — потрапляє на завантаження, а не на «Недостатньо прав»', async () => {
+    mockFetch({ 'POST /api/auth/login': me({ roles: ['technician'], rolesUk: ['лаборант'] }) }, { me: null });
+    renderUi(
+      <Routes>
+        <Route path="/login" element={<LoginPage />} />
+        <Route path="/upload" element={<div>Сторінка завантаження</div>} />
+        <Route path="/studies/x" element={<div>Картка</div>} />
+      </Routes>,
+      { route: '/login?next=%2Fstudies%2Fx', me: null },
+    );
+    await userEvent.type(screen.getByLabelText('Логін'), 'lab');
+    await userEvent.type(screen.getByLabelText('Пароль'), 'correct-password');
+    await userEvent.click(screen.getByRole('button', { name: 'Увійти' }));
+    expect(await screen.findByText('Сторінка завантаження')).toBeInTheDocument();
+  });
+
+  it('«Вийти» — на /login без next (а після тайм-ауту next лишається)', async () => {
+    function LoginProbe() {
+      const loc = useLocation();
+      return <div>Вхід{loc.search || ' (без next)'}</div>;
+    }
+    mockFetch({ 'POST /api/auth/logout': () => ({ status: 204 }), '/api/studies/summary': summary });
+    renderUi(
+      <Routes>
+        <Route path="/login" element={<LoginProbe />} />
+        <Route
+          path="/stats"
+          element={
+            <RequireAuth>
+              <Layout live="live">
+                <Home />
+              </Layout>
+            </RequireAuth>
+          }
+        />
+      </Routes>,
+      { route: '/stats' },
+    );
+    await userEvent.click(await screen.findByRole('button', { name: 'Вийти' }));
+    expect(await screen.findByText('Вхід (без next)')).toBeInTheDocument();
   });
 
   it('без входу — перенаправлення на /login; треба змінити пароль — на /change-password', async () => {

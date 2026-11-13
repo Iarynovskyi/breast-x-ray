@@ -7,7 +7,7 @@ import { useStudies, useSummary } from '../api/client';
 import type { LiveState } from '../api/events';
 import type { Risk, StudiesSummary, StudyListItem } from '../api/types';
 import { useAuth } from '../auth/AuthProvider';
-import { RiskBadge, StatusBadge } from '../components/badges';
+import { RiskBadge, ScoreLabel, StatusBadge } from '../components/badges';
 import { Disclaimer } from '../components/Disclaimer';
 import { agoLabel, LEVEL_UK, timeLabel, viewLabel } from '../lib/format';
 
@@ -162,11 +162,13 @@ function Row({ s, onOpen }: { s: StudyListItem; onOpen?: () => void }) {
         <div style={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
           <RiskBadge risk={s.risk} status={s.status} />
           <span style={{ color: 'var(--ms-muted)', fontSize: 12 }}>
-            {s.triage && s.status !== 'unreliable'
-              ? `ризик ${s.triage.score.toFixed(2)}`
-              : s.status === 'unreliable'
-                ? 'не оцінено'
-                : '—'}
+            {s.triage && s.status !== 'unreliable' ? (
+              <ScoreLabel score={s.triage.score} />
+            ) : s.status === 'unreliable' ? (
+              'не оцінено'
+            ) : (
+              '—'
+            )}
           </span>
         </div>
       </td>
@@ -243,11 +245,15 @@ export function WorklistPage({ live }: { live: LiveState }) {
     fontWeight: on ? 700 : 400,
     borderBottom: `2px solid ${on ? 'var(--ms-accent)' : 'transparent'}`,
   });
+  // лічильники вкладок і фільтрів — з урахуванням пошуку (відповідь списку); поки її немає — загальні
+  const counts =
+    data?.counts ??
+    (summary ? { main: summary.main, unreliable: summary.unreliable, byRisk: summary.byRisk } : undefined);
   const chips: { id: Risk | undefined; label: string; n?: number }[] = [
-    { id: undefined, label: 'Усі', n: summary?.main },
-    { id: 'high', label: 'Першочергово', n: summary?.byRisk?.high },
-    { id: 'mid', label: 'Переглянути', n: summary?.byRisk?.mid },
-    { id: 'low', label: 'Можна відкласти', n: summary?.byRisk?.low },
+    { id: undefined, label: 'Усі', n: counts?.main },
+    { id: 'high', label: 'Першочергово', n: counts?.byRisk?.high },
+    { id: 'mid', label: 'Переглянути', n: counts?.byRisk?.mid },
+    { id: 'low', label: 'Можна відкласти', n: counts?.byRisk?.low },
   ];
   const pages = data ? Math.max(1, Math.ceil(data.total / PAGE_SIZE)) : 1;
 
@@ -263,15 +269,18 @@ export function WorklistPage({ live }: { live: LiveState }) {
           </span>
         </div>
         <TextInput
-          aria-label="Пошук"
-          placeholder="Пошук за номером пацієнта або дослідження"
+          aria-label="Пошук за номером дослідження або кодом пацієнта"
+          placeholder="№ дослідження або код пацієнта (П-0187)"
+          title="№0043, 43, П-0187, p187 — з нулями чи без; часткові збіги"
           value={search}
           onChange={(e) => {
             setSearch(e.currentTarget.value);
             setPage(1);
           }}
-          w={320}
+          w={380}
+          maw="100%"
           size="md"
+          styles={{ input: { textOverflow: 'ellipsis' } }}
           leftSection={
             <svg
               width="16"
@@ -315,7 +324,7 @@ export function WorklistPage({ live }: { live: LiveState }) {
             setPage(1);
           }}
         >
-          Основна черга{summary ? ` · ${summary.main}` : ''}
+          Основна черга{counts ? ` · ${counts.main}` : ''}
         </button>
         <button
           type="button"
@@ -327,7 +336,7 @@ export function WorklistPage({ live }: { live: LiveState }) {
             setPage(1);
           }}
         >
-          Ненадійні знімки{summary ? ` · ${summary.unreliable}` : ''}
+          Ненадійні знімки{counts ? ` · ${counts.unreliable}` : ''}
         </button>
       </div>
 

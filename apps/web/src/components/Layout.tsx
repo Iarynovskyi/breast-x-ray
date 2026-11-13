@@ -1,10 +1,11 @@
-import { ActionIcon, Tooltip, useComputedColorScheme, useMantineColorScheme } from '@mantine/core';
+import { ActionIcon, Switch, Tooltip, useComputedColorScheme, useMantineColorScheme } from '@mantine/core';
 import type { ReactNode } from 'react';
 import { NavLink, useNavigate } from 'react-router';
 
 import { useHealth, useSummary } from '../api/client';
 import type { LiveState } from '../api/events';
 import { useAuth } from '../auth/AuthProvider';
+import { setAlertsEnabled, useAlertsEnabled } from '../lib/alerts';
 import { Logo } from './Logo';
 
 const navItem = (active: boolean, disabled = false): React.CSSProperties => ({
@@ -159,6 +160,7 @@ function UserBlock() {
           Вийти
         </button>
       </div>
+      {me.user.roles.includes('doctor') && <AlertsToggle />}
     </div>
   );
 }
@@ -319,5 +321,22 @@ export function Layout({ live, children }: { live: LiveState; children: ReactNod
         {children}
       </main>
     </div>
+  );
+}
+
+/** Сигнал про новий першочерговий знімок з критичним станом (звук + плашка); налаштування — у цьому браузері. */
+function AlertsToggle() {
+  const on = useAlertsEnabled();
+  return (
+    <Switch
+      size="xs"
+      checked={on}
+      onChange={(e) => setAlertsEnabled(e.currentTarget.checked)}
+      // підпис Mantine — span, тож доступна назва поля — явно
+      aria-label="Сигнал: критичний першочерговий"
+      label="Сигнал: критичний першочерговий"
+      description="звук і плашка, коли модель вважає ймовірним пневмоторакс, випіт чи набряк"
+      styles={{ root: { paddingLeft: 44 }, label: { fontSize: 12 }, description: { fontSize: 11 } }}
+    />
   );
 }

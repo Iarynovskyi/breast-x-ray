@@ -88,7 +88,11 @@ describe('WorklistPage', () => {
     expect(screen.getByRole('tab', { name: 'Основна черга · 3' })).toHaveAttribute('aria-selected', 'true');
     expect(screen.getByRole('tab', { name: 'Ненадійні знімки · 1' })).toBeInTheDocument();
     expect(screen.getByText(DISCLAIMER)).toBeInTheDocument();
-    expect(screen.getByText('ризик 0.96')).toBeInTheDocument();
+    // «бал» (а не «ризик») з підказкою: 1 − P(без патологій)
+    const score = screen.getAllByTestId('triage-score')[0];
+    expect(score).toHaveTextContent(/^бал 0\.96/);
+    expect(score).toHaveTextContent('1 − P(без патологій)');
+    expect(screen.queryByText(/^ризик 0\./)).not.toBeInTheDocument();
 
     await userEvent.click(screen.getByRole('button', { name: 'Першочергово · 1' }));
     await waitFor(() => expect(fetch.mock.calls.some(([u]) => String(u).includes('risk=high'))).toBe(true));

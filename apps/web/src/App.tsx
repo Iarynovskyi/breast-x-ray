@@ -3,8 +3,10 @@ import { lazy, type ReactNode, Suspense } from 'react';
 import { BrowserRouter, Route, Routes } from 'react-router';
 
 import { useLiveEvents } from './api/events';
+import { PAGE_ROLES } from './auth/access';
 import { RequireAuth } from './auth/RequireAuth';
 import { SessionWatcher } from './auth/SessionWatcher';
+import { CriticalAlerts } from './components/CriticalAlerts';
 import { Disclaimer } from './components/Disclaimer';
 import { Layout } from './components/Layout';
 import { ChangePasswordPage } from './pages/ChangePasswordPage';
@@ -57,6 +59,7 @@ function SignedIn() {
   return (
     <>
       <SessionWatcher />
+      <CriticalAlerts />
       <Routes>
         <Route
           path="/"
@@ -69,7 +72,7 @@ function SignedIn() {
         <Route
           path="/studies/:id"
           element={
-            <RequireAuth roles={['doctor']}>
+            <RequireAuth roles={PAGE_ROLES.study}>
               <Lazy>
                 <StudyPage />
               </Lazy>
@@ -79,7 +82,7 @@ function SignedIn() {
         <Route
           path="/upload"
           element={
-            <RequireAuth roles={['technician', 'doctor']}>
+            <RequireAuth roles={PAGE_ROLES.upload}>
               <Layout live={live}>
                 <UploadPage />
               </Layout>
@@ -89,7 +92,7 @@ function SignedIn() {
         <Route
           path="/uploads/:id"
           element={
-            <RequireAuth roles={['technician', 'doctor']}>
+            <RequireAuth roles={PAGE_ROLES.upload}>
               <Layout live={live}>
                 <UploadViewPage />
               </Layout>
@@ -99,7 +102,7 @@ function SignedIn() {
         <Route
           path="/m"
           element={
-            <RequireAuth roles={['technician', 'doctor']}>
+            <RequireAuth roles={PAGE_ROLES.mobile}>
               <Lazy>
                 <MobilePage />
               </Lazy>
@@ -109,7 +112,7 @@ function SignedIn() {
         <Route
           path="/stats"
           element={
-            <RequireAuth roles={['doctor', 'admin']}>
+            <RequireAuth roles={PAGE_ROLES.stats}>
               <Layout live={live}>
                 <Lazy>
                   <StatsPage />
@@ -121,7 +124,7 @@ function SignedIn() {
         <Route
           path="/admin"
           element={
-            <RequireAuth roles={['admin']}>
+            <RequireAuth roles={PAGE_ROLES.admin}>
               <Layout live={live}>
                 <Lazy>
                   <AdminPage />

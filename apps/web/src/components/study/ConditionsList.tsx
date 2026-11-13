@@ -2,7 +2,7 @@ import { TextInput, Tooltip } from '@mantine/core';
 import { useState } from 'react';
 
 import type { Prediction, VerdictValue } from '../../api/types';
-import { levelOf, pct } from '../../lib/format';
+import { LEVEL_UK, levelOf, pct } from '../../lib/format';
 import { LevelBadge, LowAccuracyBadge } from '../badges';
 import type { DraftVerdict } from './useReview';
 
@@ -151,6 +151,7 @@ export function ConditionsList({
               <button
                 type="button"
                 aria-pressed={on}
+                aria-label={`${p.name_uk}: ${LEVEL_UK[level]}, ${pct(p.probability)}${p.low_accuracy ? ', низька точність моделі' : ''}. Показати теплову карту`}
                 onClick={() => onSelect(p.id)}
                 style={{
                   flex: 1,

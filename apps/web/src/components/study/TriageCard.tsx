@@ -1,6 +1,6 @@
 import type { StudyDetail } from '../../api/types';
 import { levelOf } from '../../lib/format';
-import { RISK_UK } from '../badges';
+import { RISK_UK, ScoreLabel } from '../badges';
 
 const NOT_FINDINGS = new Set(['No Finding', 'Support Devices']);
 
@@ -60,7 +60,11 @@ export function TriageCard({ s }: { s: StudyDetail }) {
         {(tone === 'high' || tone === 'unrel') && <Warn />}
         <span style={{ fontWeight: 700, fontSize: 16 }}>{title}</span>
         <div style={{ flex: 1 }} />
-        {t && s.status !== 'unreliable' && <span style={{ fontSize: 13 }}>ризик {t.score.toFixed(2)}</span>}
+        {t && s.status !== 'unreliable' && (
+          <span style={{ fontSize: 13 }}>
+            <ScoreLabel score={t.score} />
+          </span>
+        )}
       </div>
       {s.status === 'failed' && (
         <span style={{ fontSize: 13 }}>{s.error ?? 'Помилка аналізу'}. Перегляньте знімок без моделі.</span>
@@ -74,9 +78,12 @@ export function TriageCard({ s }: { s: StudyDetail }) {
         <span style={{ fontSize: 13, color: 'var(--ms-text-soft)' }}>
           Поріг «можна відкласти» {t.threshold.toFixed(2)}
           {t.targetSensitivity ? ` (чутливість ${Math.round(t.targetSensitivity * 100)}%)` : ''}.
-          {t.decision === 'deferrable' &&
-            s.risk === 'mid' &&
-            ' Бал нижче порогу, але є патологія з рівнем «ймовірно» — тому «Переглянути».'}
+        </span>
+      )}
+      {/* чому такий ризик — рахує api тим самим правилом (analysis/risk.ts) */}
+      {s.riskReason && (
+        <span style={{ fontSize: 13, fontWeight: 600 }} data-testid="risk-reason">
+          {s.riskReason}
         </span>
       )}
       {noClearFindings && (

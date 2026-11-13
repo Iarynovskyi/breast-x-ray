@@ -1,6 +1,7 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
 
+import { pushCriticalAlert } from '../lib/alerts';
 import { apiFetch } from './client';
 
 export type LiveState = 'connecting' | 'live' | 'reconnecting';
@@ -20,7 +21,12 @@ export function useLiveEvents(): LiveState {
     const onStudy = (e: MessageEvent<string>) => {
       let studyId: string | undefined;
       try {
-        studyId = (JSON.parse(e.data) as { studyId?: string }).studyId;
+        const d = JSON.parse(e.data) as { studyId?: string; number?: number; critical?: string[] | null };
+        studyId = d.studyId;
+        // новий «першочерговий» з критичним станом — звуковий і візуальний сигнал (якщо увімкнено в меню)
+        if (e.type === 'study.analyzed' && d.studyId && d.critical?.length) {
+          pushCriticalAlert({ studyId: d.studyId, number: d.number ?? 0, critical: d.critical });
+        }
       } catch {
         /* ігноруємо зіпсовану подію */
       }

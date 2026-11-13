@@ -73,6 +73,8 @@ export interface StudyList {
   total: number;
   page: number;
   pageSize: number;
+  /** лічильники вкладок і фільтрів з урахуванням пошуку */
+  counts?: { main: number; unreliable: number; byRisk: { high: number; mid: number; low: number } | null };
 }
 
 export interface StudiesSummary {
@@ -172,6 +174,8 @@ export interface StudyDetail extends StudyListItem {
   summaryUk: string | null;
   /** Службове речення про автоматичний шаблон — окрема примітка, не частина висновку. */
   summaryNote?: string | null;
+  /** чому такий ризик (api, analysis/risk.ts) */
+  riskReason?: string | null;
   /** демо: мітки NIH проти рівнів моделі (лише з DEMO_SHOW_TRUTH=true) */
   demoTruth?: DemoTruth | null;
   /** Після підтвердження надійшли нові знімки (фаза 3). */

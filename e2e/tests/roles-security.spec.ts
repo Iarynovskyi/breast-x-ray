@@ -36,8 +36,12 @@ test.describe('без входу', () => {
 test('лаборант бачить статуси, але не результати моделі й висновки', async ({ page }) => {
   const creds = credentials();
   await login(page, creds.technician);
+  // домашня сторінка лаборанта — завантаження (ручне тестування, п. 2); робочий список — лише статуси
+  await expect(page).toHaveURL(/\/upload$/);
+  await page.goto('/');
   await expect(page.getByText('лаборант')).toBeVisible();
   await expect(page.locator('tbody tr').first()).toBeVisible();
+  await expect(page.locator('[data-status="done"]').first()).toContainText('Проаналізовано');
   await expect(page.getByRole('columnheader', { name: 'Ризик' })).toHaveCount(0);
   await expect(page.getByRole('columnheader', { name: 'Основні знахідки моделі' })).toHaveCount(0);
   await expect(page.getByRole('button', { name: /^Першочергово/ })).toHaveCount(0);

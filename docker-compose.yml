@@ -47,6 +47,7 @@ services:
       ORTHANC_USER: ${ORTHANC_USER:-mediscan}
       ORTHANC_PASSWORD: ${ORTHANC_PASSWORD:?задайте ORTHANC_PASSWORD у .env}
       PUBLIC_URL: ${PUBLIC_URL:-http://localhost:8080}
+      TRUSTED_PROXIES: ${TRUSTED_PROXIES:-}
     command:
       [
         '/bin/sh',
@@ -170,6 +171,8 @@ services:
       PACS_DESTINATION: ${PACS_DESTINATION:-}
       # демо на NIH: панель «Мітки NIH (демо)» у картці лікаря; файл відповідності пише симулятор (поза git)
       DEMO_SHOW_TRUTH: ${DEMO_SHOW_TRUTH:-false}
+      # X-Forwarded-For приймається лише від контейнерів nginx (IP — з DNS compose); nginx пише туди адресу з'єднання
+      TRUST_PROXY_HOSTS: web,viewer
       DEMO_TRUTH_FILE: /demo-truth/nih_truth.jsonl
     volumes:
       - ./demo-truth:/demo-truth:ro
@@ -186,6 +189,9 @@ services:
     restart: unless-stopped
     depends_on:
       - api
+    environment:
+      # зовнішній проксі / балансувальник лікарні перед MediScan (IP / CIDR через кому); порожньо — немає
+      TRUSTED_PROXIES: ${TRUSTED_PROXIES:-}
     volumes:
       - ./infra/tls:/etc/nginx/tls:ro
     ports:

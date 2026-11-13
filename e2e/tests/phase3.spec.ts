@@ -77,6 +77,8 @@ test('лаборант завантажує JPEG: стан і якість, св
   const dctx = await browser.newContext();
   const doc = await dctx.newPage();
   await login(doc, creds.doctor);
+  // досліджень багато — шукаємо саме це за номером (воно може бути не на першій сторінці)
+  await doc.getByRole('textbox', { name: /Пошук/ }).fill(numberLabel);
   const drow = doc.locator('tbody tr').filter({ hasText: numberLabel });
   await expect(drow).toBeVisible();
   await expect(drow).toContainText('Вручну');

@@ -1,6 +1,7 @@
 import { Skeleton, Table } from '@mantine/core';
 
 import { useAbout } from '../api/client';
+import { LowAccuracyBadge } from '../components/badges';
 import { Disclaimer } from '../components/Disclaimer';
 
 /** 14 станів моделі (CheXpert) українською. */
@@ -64,6 +65,8 @@ const nf = new Intl.NumberFormat('uk-UA');
 export function AboutPage() {
   const { data: a, isLoading } = useAbout();
   const m = a?.model;
+  const low = new Set(a?.lowAccuracy?.classes ?? []);
+  const ukName = new Map(CLASSES);
   return (
     <>
       <header style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
@@ -149,6 +152,20 @@ export function AboutPage() {
             <li>
               Текст моделі англійською — чернетка; речення, що суперечать її ж класифікації, позначаються.
             </li>
+            {a?.levelRule && (
+              // правило — з api (common/levels.ts), без копії в інтерфейсі
+              <li data-testid="about-level-rule">
+                <b>Рівні станів.</b> {a.levelRule} «Першочергово» — лише за патологією з рівнем «ймовірно».
+              </li>
+            )}
+            {low.size > 0 && (
+              <li data-testid="about-low-accuracy">
+                <b>Низька точність моделі</b> (AUROC на тестовій вибірці нижче{' '}
+                {String(a?.lowAccuracy?.auroc ?? 0.75).replace('.', ',')}):{' '}
+                {[...low].map((en) => (ukName.get(en) ?? en).toLowerCase()).join(', ')}. У картці ці стани
+                позначені — оцінюйте їх за знімком, а не за рівнем.
+              </li>
+            )}
           </ul>
           <details>
             <summary style={{ cursor: 'pointer' }}>14 станів, які розпізнає модель</summary>
@@ -158,7 +175,10 @@ export function AboutPage() {
                   <Table.Tr key={en}>
                     <Table.Td>{uk}</Table.Td>
                     <Table.Td style={{ color: 'var(--ms-muted)' }}>{en}</Table.Td>
-                    <Table.Td style={{ textAlign: 'right' }}>{f3(m?.perClassTest?.[en])}</Table.Td>
+                    <Table.Td style={{ textAlign: 'right' }}>
+                      {low.has(en) && <LowAccuracyBadge hint={a?.lowAccuracy?.hint} />}{' '}
+                      {f3(m?.perClassTest?.[en])}
+                    </Table.Td>
                   </Table.Tr>
                 ))}
               </Table.Tbody>

@@ -11,7 +11,14 @@ export interface Prediction {
   probability: number;
   threshold: number;
   is_detected: boolean;
+  /** рівень за правилом API (≥ 50 % — «ймовірно», від порогу до 50 % — «можливо») */
   level: Level | null;
+  /** рівень сервісу моделі (довідково, не показується) */
+  model_level?: Level | null;
+  /** AUROC стану на тестовій вибірці (картка моделі) */
+  test_auroc?: number | null;
+  /** test AUROC < 0.75 — позначка «низька точність моделі» */
+  low_accuracy?: boolean;
 }
 
 export interface InputWarning {
@@ -150,6 +157,7 @@ export interface StudyDetail extends StudyListItem {
   analysis: {
     modelVersion: string;
     thresholdMethod: string;
+    lowAccuracyHint?: string;
     processingMs: number;
     createdAt: string;
     predictions: Prediction[];
@@ -164,6 +172,8 @@ export interface StudyDetail extends StudyListItem {
   summaryUk: string | null;
   /** Службове речення про автоматичний шаблон — окрема примітка, не частина висновку. */
   summaryNote?: string | null;
+  /** демо: мітки NIH проти рівнів моделі (лише з DEMO_SHOW_TRUTH=true) */
+  demoTruth?: DemoTruth | null;
   /** Після підтвердження надійшли нові знімки (фаза 3). */
   newImagesAfterReview?: { count: number; at: string } | null;
   analysisHistory?: {
@@ -401,4 +411,21 @@ export interface AuditFilters {
   study?: string;
   from?: string; // YYYY-MM-DD
   to?: string;
+}
+
+export type TruthOutcome = 'hit' | 'miss' | 'false_alarm' | 'negative';
+
+export interface DemoTruth {
+  file: string;
+  labels: string[];
+  unmapped: string[];
+  rows: {
+    name_en: string;
+    name_uk: string;
+    truth: boolean;
+    level: Level;
+    probability: number;
+    outcome: TruthOutcome;
+  }[];
+  counts: { hit: number; miss: number; false_alarm: number; false_alarm_likely: number };
 }

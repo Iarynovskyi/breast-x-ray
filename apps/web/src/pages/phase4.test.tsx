@@ -158,7 +158,12 @@ const CONN: Connections = {
   redis: { ok: true, analysisQueue: { waiting: 0, active: 1 }, resultsQueue: {} },
   db: { ok: true },
   lastStudy: { numberLabel: '№0024', receivedAt: '2026-11-12T10:00:00Z', source: 'manual' },
-  lastDeviceStudy: { numberLabel: '№0020', receivedAt: '2026-11-12T09:00:00Z', source: 'dicom' },
+  // «сьогодні» — відносно поточного часу (тест не залежить від дати запуску)
+  lastDeviceStudy: {
+    numberLabel: '№0020',
+    receivedAt: new Date(Date.now() - 60_000).toISOString(),
+    source: 'dicom',
+  },
   publicUrl: 'http://localhost:8080',
   pacs: { resultsToPacs: 'confirmed', destination: null, lastExport: null, note: '' },
 };
@@ -241,7 +246,7 @@ describe('адміністрування', () => {
     expect(screen.getByTestId('target-0.95')).toHaveTextContent('відкладає ~9.5% знімків');
     expect(screen.getByTestId('settings-usage')).toHaveTextContent('F1 · 98% — 24');
     expect(await screen.findByText('AE MEDISCAN · порт 4242')).toBeInTheDocument();
-    expect(screen.getByText('останній №0020 о 11:00')).toBeInTheDocument();
+    expect(screen.getByText(/^останній №0020 о \d\d:\d\d$/)).toBeInTheDocument();
     expect(screen.getByTestId('pacs-note')).toHaveTextContent(
       'діють після перезапуску api — тому тут лише показ',
     );
@@ -284,7 +289,8 @@ describe('адміністрування', () => {
     expect(rows.map((r) => r.getAttribute('data-login'))).toEqual(['admin', 'radiolog1']);
     expect(rows[0]).toHaveTextContent('(ви)');
     await user.click(screen.getByRole('button', { name: 'Додати' }));
-    await user.type(screen.getByLabelText(/Логін/), 'lab2');
+    // модальне вікно Mantine відкривається з переходом — чекаємо поле
+    await user.type(await screen.findByLabelText(/Логін/), 'lab2');
     await user.click(screen.getByRole('button', { name: 'Створити' }));
     expect(await screen.findByTestId('temp-password')).toHaveTextContent('Tmp-pass-123456');
     await user.click(screen.getByRole('button', { name: 'Готово' }));

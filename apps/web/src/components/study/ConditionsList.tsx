@@ -3,15 +3,15 @@ import { useState } from 'react';
 
 import type { Prediction, VerdictValue } from '../../api/types';
 import { levelOf, pct } from '../../lib/format';
-import { LevelBadge } from '../badges';
+import { LevelBadge, LowAccuracyBadge } from '../badges';
 import type { DraftVerdict } from './useReview';
 
 const FIRST = 4;
 
 /** Підказка до відсотка: головне — рівень, відсоток — калібрована ймовірність (рішення від 11.11.2026). */
 export const PROBABILITY_HINT =
-  'Калібрована ймовірність. Рівень визначається порогом моделі для цього стану: для рідкісних станів навіть ' +
-  '20–30% — це значно вище звичайної частоти';
+  'Калібрована ймовірність. «Ймовірно» — від 50 %; «можливо» — вище порогу моделі для цього стану (для рідкісних ' +
+  'станів поріг 15–30 % — це вже значно вище звичайної частоти), але менше 50 %.';
 const BAR: Record<string, string> = { likely: '#FF8A80', possible: '#F2C14E', unlikely: '#5B6676' };
 
 export interface VerdictProps {
@@ -102,8 +102,10 @@ export function ConditionsList({
   selected,
   onSelect,
   review,
+  lowAccuracyHint,
 }: {
   predictions: Prediction[];
+  lowAccuracyHint?: string;
   selected: number | null;
   onSelect: (id: number) => void;
   review?: VerdictProps;
@@ -197,6 +199,8 @@ export function ConditionsList({
                     }}
                   />
                 </span>
+                {/* окремим рядком: поруч із довгою назвою стану позначка насувалась на відсоток */}
+                {p.low_accuracy && <LowAccuracyBadge hint={lowAccuracyHint} />}
               </button>
               {review && (
                 <>

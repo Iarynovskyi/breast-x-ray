@@ -7,6 +7,7 @@ import type { Prediction, StudyDetail } from '../api/types';
 import { Disclaimer } from '../components/Disclaimer';
 import { Conclusion } from '../components/study/Conclusion';
 import { useReview } from '../components/study/useReview';
+import { DemoTruthPanel } from '../components/study/DemoTruthPanel';
 import { ConditionsList } from '../components/study/ConditionsList';
 import { DynamicsCard } from '../components/study/DynamicsCard';
 import { TriageCard } from '../components/study/TriageCard';
@@ -238,11 +239,13 @@ function ResultsPanel({
       {s.analysis && (
         <ConditionsList
           predictions={s.analysis.predictions}
+          lowAccuracyHint={s.analysis.lowAccuracyHint}
           selected={cls}
           onSelect={onSelect}
           review={{ verdicts: api.verdicts, editable, onVerdict: api.setVerdict, onComment: api.setComment }}
         />
       )}
+      {s.demoTruth && <DemoTruthPanel t={s.demoTruth} />}
       <Conclusion s={s} api={api} heatmap={heatmap} />
       <Disclaimer />
     </>

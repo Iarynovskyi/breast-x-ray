@@ -1,3 +1,4 @@
+import { Tooltip } from '@mantine/core';
 import type { CSSProperties } from 'react';
 
 import type { DynamicsLabel, Level, Risk, StudyStatus } from '../api/types';
@@ -59,6 +60,26 @@ export function LevelBadge({ level }: { level: Level }) {
     >
       {LEVEL_UK[level]}
     </span>
+  );
+}
+
+export const LOW_ACCURACY_HINT =
+  'Низька точність моделі для цього стану (AUROC на тестовій вибірці нижче 0,75): модель часто помиляється — ' +
+  'оцінюйте за знімком, а не за рівнем.';
+
+/** «Низька точність»: стани з test AUROC < 0.75; підказка — і в спливаючому вікні, і для читача екрана. */
+export function LowAccuracyBadge({ hint = LOW_ACCURACY_HINT }: { hint?: string }) {
+  return (
+    <Tooltip label={hint} multiline w={300} withArrow>
+      <span
+        className="ms-tag"
+        data-testid="low-accuracy"
+        style={{ ...tone('unrel'), fontSize: 11, cursor: 'help', alignSelf: 'flex-start' }}
+      >
+        низька точність
+        <span className="ms-visually-hidden">: {hint}</span>
+      </span>
+    </Tooltip>
   );
 }
 

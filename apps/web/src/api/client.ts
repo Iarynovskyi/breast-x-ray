@@ -312,6 +312,8 @@ export function useAudit(f: AuditFilters, page: number, pageSize = 25) {
 export interface About {
   version: string;
   facility: string;
+  levelRule?: string;
+  lowAccuracy?: { auroc: number; hint: string; classes: string[] };
   model: {
     run: string | null;
     arch: string | null;

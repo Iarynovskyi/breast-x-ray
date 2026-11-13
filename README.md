@@ -17,12 +17,16 @@
 ```bash
 pnpm demo            # підняти стек, користувачі doctor / lab / admin, 20 знімків NIH симулятором (~1 хв аналізу)
 pnpm demo --reset    # те саме з чистими даними (видаляє ВСІ дані стеку: БД, знімки Orthanc)
+pnpm demo:check      # рівні моделі проти міток NIH по кожному дослідженню: влучання / пропуски / хибні тривоги
+pnpm demo:pack --out D:/mediscan-demo   # ~200 знімків NIH (з повторними) + CSV — для перенесення на інший комп'ютер
 ```
 
 Потрібні Docker, Node.js 22+ і пакет моделі в `model-bundle/`. Якщо `.env` / `.env.demo` немає, скрипт створить їх із
 шаблонів з випадковими секретами. У `.env.demo` вкажіть `DEMO_NIH_DIR` (тека NIH ChestX-ray14); паролі демо-користувачів
 — там само. Бекап і відновлення: `pnpm backup`, `pnpm backup verify <тека>`, `pnpm backup restore <тека>`
-([docs/thesis/deployment.md](docs/thesis/deployment.md), розд. 5).
+([docs/thesis/deployment.md](docs/thesis/deployment.md), розд. 5). Панель «Мітки NIH (демо)» у картці лікаря —
+`DEMO_SHOW_TRUTH=true` у `.env` (за замовчуванням вимкнено; файл відповідності `demo-truth/` пише симулятор, у git не
+потрапляє). macOS (Apple Silicon) — [docs/thesis/deployment.md](docs/thesis/deployment.md), розд. 7.
 
 ```
 Апарат / PACS / симулятор ──DICOM C-STORE :4242──▶ Orthanc ──/changes──▶ api (NestJS) ──черга──▶ inference (модель)
@@ -34,7 +38,8 @@ pnpm demo --reset    # те саме з чистими даними (видал�
 |---|---|
 | `apps/api/` | NestJS: прийом з Orthanc, черга аналізу, вхід і ролі, рецензія, PDF, журнал дій, REST + SSE ([README](apps/api/README.md)) |
 | `apps/web/` | React + Vite + Mantine: вхід, робочий список, картка, завантаження, телефон, статистика, адміністрування ([README](apps/web/README.md)) |
-| `scripts/` | `demo.mjs` (`pnpm demo`), `backup.mjs` (`pnpm backup`) |
+| `scripts/` | `demo.mjs` (`pnpm demo`), `demo-check.mjs` (`pnpm demo:check`), `demo-pack.mjs` (`pnpm demo:pack`), `backup.mjs` (`pnpm backup`) |
+| `tools/eval/` | `level_ppv.py` — PPV рівня «ймовірно» до / після зміни правила рівнів (на готових прогнозах, без знімків) |
 | `docs/thesis/` | документація для диплома: архітектура, розгортання, інструкція, тести |
 | `e2e/` | браузерні e2e (Playwright) на запущеному compose ([README](e2e/README.md)) |
 | `services/inference/` | Python-сервіс моделі: JPEG / PNG / DICOM -> 14 станів, triage, Grad-CAM ([README](services/inference/README.md)) |

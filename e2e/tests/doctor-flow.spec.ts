@@ -93,10 +93,16 @@ test('вхід -> список -> картка -> оцінки -> підтвер
   expect(pdf.length).toBeGreaterThan(20_000);
 
   // у списку — «Переглянуто»
+  // переглянуті сортуються в кінець і при багатьох дослідженнях не на першій сторінці — шукаємо саме це за номером
+  const { numberLabel } = (await (await page.request.get(`/api/studies/${id}`)).json()) as {
+    numberLabel: string;
+  };
   await page.goto('/');
   await page.getByLabel('Сховати переглянуті').uncheck();
+  await page.getByRole('textbox', { name: 'Пошук' }).fill(numberLabel);
   const row = page.locator('tbody tr', { has: page.locator('[data-status="reviewed"]') }).first();
   await expect(row).toBeVisible();
+  await expect(row).toContainText(numberLabel);
 
   // прибирання: скасувати підтвердження з причиною (запис у журналі)
   await page.goto(`/studies/${id}`);

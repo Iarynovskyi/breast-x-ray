@@ -6,11 +6,11 @@ import { credentials, ROOT } from '../stack';
 import { login } from './helpers';
 
 /**
- * Скріншоти звіту фази 4 (docs/reports/img/phase4_*.png): статистика, адміністрування, «Про систему», світла тема
+ * Скріншоти звіту фази 4 (screenshots/phase4_*.png): статистика, адміністрування, «Про систему», світла тема
  * (робочий список, картка, статистика). Дані — знімки NIH у демо-БД.
  *   pnpm --filter @mediscan/e2e shots:phase4
  */
-const IMG = join(ROOT, 'docs', 'reports', 'img');
+const IMG = join(ROOT, 'screenshots');
 const shot = (page: Page, name: string, fullPage = false) =>
   page.screenshot({ path: join(IMG, name), fullPage });
 

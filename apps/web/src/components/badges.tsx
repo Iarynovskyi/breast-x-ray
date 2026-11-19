@@ -92,7 +92,7 @@ const STATUS_TONE: Record<StudyStatus, Tone> = {
   reviewed: 'low',
 };
 
-/** Статус (макет Main.dc.html): «Новий», «В роботі · логін» (жовтий), «Переглянуто» (зелений)… */
+/** Статус: «Новий», «В роботі · логін» (жовтий), «Переглянуто» (зелений)… */
 export function StatusBadge({
   status,
   label,

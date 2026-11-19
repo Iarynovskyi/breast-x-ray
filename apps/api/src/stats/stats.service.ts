@@ -11,7 +11,7 @@ import { PrismaService } from '../prisma/prisma.service';
 
 const NO_FINDING = 'No Finding';
 const NOT_PATHOLOGY = new Set([NO_FINDING, 'Support Devices']);
-/** Згода нижче цього порогу підсвічується (макет Stats.dc.html). */
+/** Згода нижче цього порогу підсвічується. */
 export const LOW_AGREEMENT = 0.85;
 const DAY = 86_400_000;
 

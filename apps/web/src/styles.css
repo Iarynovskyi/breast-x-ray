@@ -1,4 +1,4 @@
-/* Токени з docs/design/mockups/README.md. Темна тема — за замовчуванням; світла — власні значення. */
+/* Кольорові токени. Темна тема — за замовчуванням; світла — власні значення. */
 :root,
 [data-mantine-color-scheme='dark'] {
   --ms-bg: #0d1117;
@@ -36,7 +36,7 @@
   --ms-new-bg: #1b2a42;
   --ms-ok: #5fd39a;
 
-  /* графіки статистики (макет Stats.dc.html) */
+  /* графіки статистики */
   --ms-chart-high: #ff8a80;
   --ms-chart-mid: #f2c14e;
   --ms-chart-low: #3e9c6c;
@@ -246,7 +246,7 @@ a {
   border: 0;
 }
 
-/* картки адміністрування (макет Admin.dc.html) */
+/* картки адміністрування */
 .ms-admin-card {
   background: var(--ms-surface);
   border: 1px solid var(--ms-border);

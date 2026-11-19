@@ -41,7 +41,7 @@ docker compose up -d
 pnpm --filter @mediscan/e2e test                       # браузерні сценарії (проєкт e2e)
 pnpm --filter @mediscan/e2e exec playwright test doctor-flow --project=e2e --repeat-each=20   # стабільність рецензії
 docker compose --env-file .env --env-file e2e/session-short.env up -d api; pnpm --filter @mediscan/e2e exec playwright test timeout --project=e2e; docker compose up -d api
-pnpm --filter @mediscan/e2e shots:phase4              # скріншоти звіту (перезаписують docs/reports/img/phase4_*.png)
+pnpm --filter @mediscan/e2e shots:phase4              # скріншоти звіту (перезаписують screenshots/phase4_*.png)
 ```
 
 ## 3. Що свідомо не покрито автоматичними тестами

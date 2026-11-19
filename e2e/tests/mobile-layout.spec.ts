@@ -11,7 +11,7 @@ import { login } from './helpers';
  * Список завантажень підмінено (page.route) — так перевіряється найдовша причина з input_guard моделі і штучний
  * рядок без пробілів, яких на стеку не відтворити по-справжньому. Вхід, сторінка й решта API — справжні.
  *
- *   E2E_SHOTS=before|after — зберегти скріншот /m на 390 px у docs/reports/img/phone_m_390_<before|after>.png
+ *   E2E_SHOTS=before|after — зберегти скріншот /m на 390 px у screenshots/phone_m_390_<before|after>.png
  */
 
 /** Найдовше повідомлення input_guard (not_frontal), як його віддає api: з малої літери, без крапки. */
@@ -120,7 +120,7 @@ for (const width of [360, 390, 430]) {
     await expect(rows).toHaveCount(UPLOADS.length);
 
     if (process.env.E2E_SHOTS && width === 390) {
-      const dir = join(ROOT, 'docs', 'reports', 'img');
+      const dir = join(ROOT, 'screenshots');
       mkdirSync(dir, { recursive: true });
       // ширина екрана телефона (те, що бачить лаборант), уся висота сторінки
       const height = await page.evaluate(() =>

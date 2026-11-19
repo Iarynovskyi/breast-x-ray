@@ -1,4 +1,4 @@
-// Схема БД MediScan (фаза 1). Специфікація — docs/product/2026-11-11_product_spec.md, розд. 7.
+// Схема БД MediScan.
 // Імен і ідентифікаторів пацієнтів з DICOM тут немає: лише HMAC від PatientID (Patient.idHash).
 
 generator client {

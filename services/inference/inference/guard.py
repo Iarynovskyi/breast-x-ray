@@ -12,8 +12,7 @@
   Для білого шуму структура ≈ σ / (2·√π·4) ≈ 0.07·σ за будь-якої амплітуди й роздільності, тож правило
   відносне: structure < max(STRUCTURE_ABS, STRUCTURE_NOISE_RATIO · noise).
 
-Пороги підібрано із запасом до реальних знімків MIMIC / CheXpert / NIH (розподіли —
-docs/reports/2026-11-11_guard_v2.md).
+Пороги підібрано із запасом до реальних знімків MIMIC / CheXpert / NIH.
 """
 
 from __future__ import annotations

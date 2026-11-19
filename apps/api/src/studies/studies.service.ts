@@ -30,7 +30,7 @@ import type {
 import { type CachedImage, ImageCache } from './image-cache';
 import { searchWhere } from './search';
 
-/** Статуси як у макеті Main.dc.html; «В роботі · логін» — поверх статусу, поки лікар має картку відкритою. */
+/** «В роботі · логін» показується поверх статусу, поки лікар має картку відкритою. */
 export const STATUS_LABEL_UK: Record<string, string> = {
   received: 'В обробці',
   analyzing: 'В обробці',

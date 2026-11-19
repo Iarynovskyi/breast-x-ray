@@ -33,7 +33,6 @@ coverage/
 *.tsbuildinfo
 apps/api/src/generated/
 
-!docs/reports/img/*.png
 
 # Сертифікати й ключі TLS — лише локально (у git — README і .gitkeep)
 infra/tls/*
@@ -52,3 +51,6 @@ backups/
 *.zip
 docs/tasks/
 docs/reports/
+docs/design/
+docs/product/
+screenshots/

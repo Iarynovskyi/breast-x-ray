@@ -1,7 +1,7 @@
 import { createTheme, type CSSVariablesResolver, type MantineColorsTuple } from '@mantine/core';
 
 /**
- * Кольори — з docs/design/mockups/README.md (темна тема). Колір лише за змістом: ризик і рівні станів;
+ * Кольори темної теми. Колір лише за змістом: ризик і рівні станів;
  * значення завжди дублюється текстом. Решту токенів (поверхні, рамки, ризик) задано CSS-змінними в styles.css,
  * щоб світла тема мала власні значення.
  */
@@ -25,7 +25,7 @@ const brand: MantineColorsTuple = [
   '#6B9FEF',
   '#4485E9',
   '#3A7BE0',
-  '#2F6FD6', // primary з макетів
+  '#2F6FD6', // primary
   '#265DB6',
   '#1E4C95',
   '#153A74',

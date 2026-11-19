@@ -5,7 +5,7 @@ import { UsersSection } from '../components/admin/UsersSection';
 import { Disclaimer } from '../components/Disclaimer';
 
 /**
- * Адміністрування (лише адміністратор; макет Admin.dc.html): модель і пороги, підключення, користувачі, журнал дій.
+ * Адміністрування (лише адміністратор): модель і пороги, підключення, користувачі, журнал дій.
  * Кожна зміна записується в журнал.
  */
 export function AdminPage() {

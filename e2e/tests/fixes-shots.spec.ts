@@ -6,12 +6,12 @@ import { credentials, ROOT } from '../stack';
 import { login } from './helpers';
 
 /**
- * Скріншоти звіту виправлень після ручної перевірки (docs/reports/img/fixes_*.png): картка з позначкою «низька
+ * Скріншоти звіту виправлень після ручної перевірки (screenshots/fixes_*.png): картка з позначкою «низька
  * точність» і панеллю «Мітки NIH (демо)» (потрібні DEMO_SHOW_TRUTH=true і знімки симулятора — pnpm demo),
  * «Про систему» з правилом рівнів. Дані — NIH.
  *   pnpm --filter @mediscan/e2e shots:fixes
  */
-const IMG = join(ROOT, 'docs', 'reports', 'img');
+const IMG = join(ROOT, 'screenshots');
 
 interface CheckStudy {
   numberLabel: string;

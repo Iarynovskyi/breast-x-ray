@@ -7,11 +7,11 @@ import { credentials, ROOT } from '../stack';
 import { login, openFirstNewStudy, waitSaved } from './helpers';
 
 /**
- * Скріншоти для звіту фази 2 (docs/reports/img/phase2_*.png) на даних NIH із симулятора:
+ * Скріншоти для звіту фази 2 (screenshots/phase2_*.png) на даних NIH із симулятора:
  * вхід, картка з оцінками, підтверджена картка, PDF (зберігається поруч; сторінку рендерить окремий скрипт),
  * робочий список зі статусами, вигляд лаборанта. Запуск: pnpm --filter @mediscan/e2e shots
  */
-const IMG = join(ROOT, 'docs', 'reports', 'img');
+const IMG = join(ROOT, 'screenshots');
 
 test('скріншоти звіту фази 2', async ({ page, browser }, testInfo) => {
   test.setTimeout(240_000);

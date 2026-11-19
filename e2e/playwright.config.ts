@@ -6,7 +6,7 @@ import { defineConfig, devices } from '@playwright/test';
  * надсилає знімки NIH симулятором. Після тестів облікові записи вимикаються.
  *
  *   pnpm --filter @mediscan/e2e test                 # усі сценарії
- *   pnpm --filter @mediscan/e2e shots                # скріншоти для звіту (docs/reports/img/phase2_*.png)
+ *   pnpm --filter @mediscan/e2e shots                # скріншоти для звіту (screenshots/phase2_*.png)
  *
  * Тест тайм-ауту потребує скороченої сесії: docker compose --env-file .env --env-file e2e/session-short.env up -d api
  */

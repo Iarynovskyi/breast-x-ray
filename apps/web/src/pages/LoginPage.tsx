@@ -8,7 +8,7 @@ import { useAuth } from '../auth/AuthProvider';
 import { DISCLAIMER } from '../components/Disclaimer';
 import { Logo } from '../components/Logo';
 
-/** Сторінка входу (макет Login.dc.html). */
+/** Сторінка входу. */
 export function LoginPage() {
   const { me, reason, login } = useAuth();
   const [params] = useSearchParams();

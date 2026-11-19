@@ -8,12 +8,12 @@ import { login } from './helpers';
 import { jpegWithExif } from './phase3-helpers';
 
 /**
- * Скріншоти для звіту фази 3 (docs/reports/img/phase3_*.png) на знімках NIH:
+ * Скріншоти для звіту фази 3 (screenshots/phase3_*.png) на знімках NIH:
  *   pnpm --filter @mediscan/e2e shots:phase3
  * Для сторінки завантаження з QR api запускається з PUBLIC_URL у мережі лікарні (див. звіт), інакше на ній
  * попередження «Телефон цю адресу не відкриє».
  */
-const IMG = join(ROOT, 'docs', 'reports', 'img');
+const IMG = join(ROOT, 'screenshots');
 const shot = (page: Page, name: string, fullPage = false) =>
   page.screenshot({ path: join(IMG, name), fullPage });
 

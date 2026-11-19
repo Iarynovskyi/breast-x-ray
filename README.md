@@ -7,8 +7,7 @@
 
 **Не є медичним виробом. Рішення приймає лікар.**
 
-Специфікація — [docs/product/2026-11-11_product_spec.md](docs/product/2026-11-11_product_spec.md); звіти фаз —
-[docs/reports/](docs/reports/). Документація для диплома — [docs/thesis/](docs/thesis/):
+Документація — [docs/thesis/](docs/thesis/):
 [архітектура](docs/thesis/architecture.md), [розгортання](docs/thesis/deployment.md),
 [інструкція користувача](docs/thesis/user_guide.md), [тести](docs/thesis/testing.md).
 

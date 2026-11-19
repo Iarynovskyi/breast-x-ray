@@ -4,6 +4,7 @@ import { Link, Navigate, useLocation } from 'react-router';
 
 import type { Role } from '../api/types';
 import { Disclaimer } from '../components/Disclaimer';
+import { afterLogout } from './access';
 import { useAuth } from './AuthProvider';
 
 /**
@@ -31,7 +32,8 @@ export function RequireAuth({
   }
   if (!me) {
     // «Вийти» — на чисту сторінку входу: наступний користувач не має потрапити на сторінку попереднього
-    if (reason === 'logout') return <Navigate to="/login" replace />;
+    // (з телефонної сторінки /m — назад на неї: це той самий телефон лаборанта)
+    if (reason === 'logout') return <Navigate to={afterLogout(loc.pathname)} replace />;
     const next = `${loc.pathname}${loc.search}`;
     return <Navigate to={next === '/' ? '/login' : `/login?next=${encodeURIComponent(next)}`} replace />;
   }

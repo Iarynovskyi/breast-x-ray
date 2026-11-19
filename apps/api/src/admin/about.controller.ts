@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { Controller, Get, Inject } from '@nestjs/common';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
 
+import { riskPolicy, riskRuleUk } from '../analysis/risk';
 import { APP_CONFIG, type AppConfig } from '../config/config';
 import { LEVEL_RULE_UK } from '../common/levels';
 import { LOW_ACCURACY_AUROC, LOW_ACCURACY_HINT_UK, lowAccuracyClasses } from '../common/model-quality';
@@ -50,6 +51,8 @@ export class AboutController {
       version: VERSION,
       facility: this.config.FACILITY_NAME,
       levelRule: LEVEL_RULE_UK,
+      // правило ризику словами — з тих самих констант і налаштувань, що й riskOf (analysis/risk.ts)
+      riskRule: riskRuleUk(riskPolicy(this.config)).full,
       lowAccuracy: {
         auroc: LOW_ACCURACY_AUROC,
         hint: LOW_ACCURACY_HINT_UK,

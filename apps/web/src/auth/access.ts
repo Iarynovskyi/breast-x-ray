@@ -27,10 +27,22 @@ export function canOpen(path: string, roles: readonly Role[]): boolean {
   return !rule || rule[1].some((r) => roles.includes(r));
 }
 
-/** Домашня сторінка: лікар — робочий список, лаборант — завантаження, адміністратор — адміністрування. */
-export function homeFor(roles: readonly Role[]): string {
+/** Вузький екран (телефон): < 768 px. */
+export const NARROW_QUERY = '(max-width: 767px)';
+
+export function isNarrowScreen(): boolean {
+  return typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+    ? window.matchMedia(NARROW_QUERY).matches
+    : false;
+}
+
+/**
+ * Домашня сторінка: лікар — робочий список, лаборант — завантаження (на телефоні — /m), адміністратор —
+ * адміністрування.
+ */
+export function homeFor(roles: readonly Role[], narrow = false): string {
   if (roles.includes('doctor')) return '/';
-  if (roles.includes('technician')) return '/upload';
+  if (roles.includes('technician')) return narrow ? '/m' : '/upload';
   if (roles.includes('admin')) return '/admin';
   return '/';
 }
@@ -43,8 +55,19 @@ export function safeNext(next: string | null): string | null {
   return next;
 }
 
-/** Куди після входу: ?next=, якщо його можна відкрити з цими ролями, інакше — домашня сторінка ролі. */
-export function afterLogin(next: string | null, roles: readonly Role[]): string {
+/**
+ * Куди після входу: ?next=, якщо його можна відкрити з цими ролями (зокрема next=/m після виходу з телефонної
+ * сторінки — має перевагу над домашньою), інакше — домашня сторінка ролі.
+ */
+export function afterLogin(next: string | null, roles: readonly Role[], narrow = false): string {
   const n = safeNext(next);
-  return n && canOpen(n, roles) ? n : homeFor(roles);
+  return n && canOpen(n, roles) ? n : homeFor(roles, narrow);
+}
+
+/**
+ * Куди після «Вийти»: зі сторінки телефона (/m) — назад на неї після входу (той самий лаборант або зміна на
+ * телефоні); з решти — на чисту сторінку входу, щоб наступний користувач не потрапив на сторінку попереднього.
+ */
+export function afterLogout(path: string): string {
+  return /^\/m(\/|$)/.test(path) ? `/login?next=${encodeURIComponent('/m')}` : '/login';
 }

@@ -1,5 +1,7 @@
 import { readFileSync } from 'node:fs';
 
+import { request } from './http.mjs';
+
 /** KEY=value з .env-файлу (коментарі й порожні рядки пропускаються). */
 export function parseEnv(file) {
   return Object.fromEntries(
@@ -11,30 +13,26 @@ export function parseEnv(file) {
   );
 }
 
-/** Вхід у MediScan: { cookie, csrf, logout() }. */
-export async function login(base, user, password) {
-  const r = await fetch(`${base}/api/auth/login`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ login: user, password }),
-  });
+/**
+ * Вхід у MediScan через web: { cookie, get(path), logout() }. target — з webTarget() (scripts/lib/http.mjs):
+ * по HTTPS довіряє лише сертифікату цього сервера і кореню mkcert.
+ */
+export async function login(target, user, password) {
+  const r = await request(target, '/api/auth/login', { method: 'POST', body: { login: user, password } });
   if (!r.ok) throw new Error(`вхід ${user}: HTTP ${r.status}`);
-  const cookie = r.headers
-    .getSetCookie()
-    .map((c) => c.split(';')[0])
-    .join('; ');
+  const cookie = r.setCookies.map((c) => c.split(';')[0]).join('; ');
   const { csrfToken } = await r.json();
   return {
     cookie,
     get: async (path) => {
-      const res = await fetch(`${base}${path}`, { headers: { Cookie: cookie } });
+      const res = await request(target, path, { headers: { Cookie: cookie } });
       if (!res.ok) throw new Error(`${path}: HTTP ${res.status}`);
       return res.json();
     },
     logout: () =>
-      fetch(`${base}/api/auth/logout`, {
+      request(target, '/api/auth/logout', {
         method: 'POST',
         headers: { Cookie: cookie, 'X-CSRF-Token': csrfToken },
-      }),
+      }).catch(() => null),
   };
 }

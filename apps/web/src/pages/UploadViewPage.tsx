@@ -9,6 +9,9 @@ import { uploadMeta, UploadStatus, UploadWarnings } from '../components/uploads/
 import { clampZoom, DEFAULT_VIEW, Viewer, type ViewState } from '../components/viewer/Viewer';
 import { dateTimeLabel, viewLabel } from '../lib/format';
 
+/** «проєкція PA», «проєкція фронтальна (авто)», але «проєкція не визначена» без повтору. */
+const viewPrefix = (l: string) => (l.startsWith('проєкція') ? l : `проєкція ${l}`);
+
 const btn: React.CSSProperties = {
   height: 36,
   minWidth: 36,
@@ -70,7 +73,7 @@ export function UploadViewPage() {
         <UploadStatus u={u} />
         <span style={{ color: 'var(--ms-muted)', fontSize: 13, flexBasis: '100%' }}>
           {uploadMeta(u)} · завантажено {dateTimeLabel(u.createdAt)}
-          {u.viewPosition ? ` · проєкція ${viewLabel(u.viewPosition)}` : ''}
+          {u.studyId || u.viewPosition ? ` · ${viewPrefix(viewLabel(u))}` : ''}
         </span>
       </header>
       {u.warnings.length > 0 && (

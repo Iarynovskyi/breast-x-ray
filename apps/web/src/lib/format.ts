@@ -39,7 +39,10 @@ export function dateTimeLabel(iso: string): string {
   return `${two(d.getDate())}.${two(d.getMonth() + 1)}.${d.getFullYear()}, ${two(d.getHours())}:${two(d.getMinutes())}`;
 }
 
-/** Проєкція для UI: PA, AP, LL…; невідома — «проєкція не вказана». */
-export function viewLabel(view: string | null | undefined): string {
-  return view ? view.toUpperCase() : 'проєкція не вказана';
+/**
+ * Проєкція для UI. Підпис рахує api (common/view.ts — те саме правило, що в PDF і SR): «PA», «AP»,
+ * «фронтальна (авто)», «проєкція не визначена». Без підпису (старий api) — з ViewPosition.
+ */
+export function viewLabel(s: { viewLabel?: string | null; viewPosition?: string | null }): string {
+  return s.viewLabel || (s.viewPosition ? s.viewPosition.toUpperCase() : 'проєкція не визначена');
 }

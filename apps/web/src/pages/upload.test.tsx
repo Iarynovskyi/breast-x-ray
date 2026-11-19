@@ -34,10 +34,12 @@ function upload(over: Partial<Upload> = {}): Upload {
     numberLabel: '№0398',
     stage: 'done',
     stageLabel: 'Готово',
+    stageReason: null,
     warnings: [],
     risk: null,
     riskLabel: null,
     viewPosition: 'PA',
+    viewLabel: 'PA',
     error: null,
     ...over,
   };
@@ -58,6 +60,7 @@ describe('сторінка «Завантаження»', () => {
             id: 'up-2',
             stage: 'unreliable',
             stageLabel: 'Ненадійний: низький контраст',
+            stageReason: 'низький контраст',
             warnings: [{ code: 'low_contrast', severity: 'severe', message: 'Низький контраст.' }],
           }),
           upload(),
@@ -74,8 +77,10 @@ describe('сторінка «Завантаження»', () => {
     expect(screen.getByText('Як сфотографувати екран')).toBeInTheDocument();
     const rows = await screen.findAllByTestId('upload-row');
     expect(rows).toHaveLength(2);
-    expect(within(rows[0]).getByTestId('upload-status')).toHaveTextContent('Ненадійний: низький контраст');
-    // попередження показано один раз — у плашці стану (без дубля списком)
+    // бейдж — короткий стан, причина — окремим рядком під назвою
+    expect(within(rows[0]).getByTestId('upload-status')).toHaveTextContent(/^Ненадійний$/);
+    expect(within(rows[0]).getByTestId('upload-reason')).toHaveTextContent('Низький контраст');
+    // попередження показано один раз — у рядку причини (без дубля списком)
     expect(within(rows[0]).queryByTestId('upload-warnings')).not.toBeInTheDocument();
     expect(within(rows[0]).getAllByText(/низький контраст/i)).toHaveLength(1);
     // лаборант: лише власний знімок, без переходу в картку
@@ -226,7 +231,13 @@ describe('мобільна сторінка /m', () => {
       {
         '/api/uploads/config': CONFIG,
         '/api/uploads': [
-          upload({ id: 'up-m1', device: 'mobile', stage: 'unreliable', stageLabel: 'Ненадійний: розмито' }),
+          upload({
+            id: 'up-m1',
+            device: 'mobile',
+            stage: 'unreliable',
+            stageLabel: 'Ненадійний: розмито',
+            stageReason: 'розмито',
+          }),
           upload({ id: 'up-other', device: 'mobile' }),
         ],
       },
@@ -240,8 +251,13 @@ describe('мобільна сторінка /m', () => {
     expect(screen.getByTestId('gallery-input')).not.toHaveAttribute('capture');
     const rows = await screen.findAllByTestId('mobile-upload');
     expect(rows).toHaveLength(1);
-    expect(rows[0]).toHaveTextContent('П-0201 · №0398');
-    expect(rows[0]).toHaveTextContent('Перезняти: розмито');
+    expect(within(rows[0]).getByTestId('mobile-upload-number')).toHaveTextContent('П-0201 · №0398');
+    expect(within(rows[0]).getByTestId('mobile-upload-number')).toHaveStyle({ whiteSpace: 'nowrap' });
+    // короткий бейдж справа, причина — окремим рядком з переносом
+    expect(within(rows[0]).getByTestId('upload-status')).toHaveTextContent(/^Перезняти$/);
+    const reason = within(rows[0]).getByTestId('upload-reason');
+    expect(reason).toHaveTextContent('Розмито');
+    expect(reason).toHaveStyle({ whiteSpace: 'normal', overflowWrap: 'anywhere' });
   });
 });
 

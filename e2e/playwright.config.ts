@@ -29,6 +29,8 @@ export default defineConfig({
     trace: 'retain-on-failure',
     screenshot: 'only-on-failure',
     ignoreHTTPSErrors: process.env.E2E_IGNORE_HTTPS_ERRORS === '1',
+    // E2E_BROWSER_CHANNEL=chrome — встановлений Google Chrome замість завантаженого Playwright Chromium
+    channel: process.env.E2E_BROWSER_CHANNEL || undefined,
   },
   projects: [
     {

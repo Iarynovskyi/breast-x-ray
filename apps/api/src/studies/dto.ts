@@ -116,6 +116,11 @@ export class StudyListItemDto {
   @ApiProperty() hasPrevious!: boolean;
   @ApiPropertyOptional({ description: 'ViewPosition проаналізованої серії (PA / AP / …)' })
   viewPosition!: string | null;
+  @ApiProperty({
+    description:
+      'підпис проєкції (common/view.ts): «PA», «AP», «фронтальна (авто)» (детектор), «проєкція не визначена»',
+  })
+  viewLabel!: string;
 }
 
 export class StudyListDto {
@@ -194,6 +199,8 @@ export class AnalysisDto {
       'test_auroc, low_accuracy (test AUROC < 0.75)',
   })
   predictions!: unknown[];
+  @ApiProperty({ description: 'правило «Без патологій» не вище «можливо» одним реченням (легенда рівнів)' })
+  noFindingRule!: string;
   @ApiPropertyOptional({ type: TriageDto }) triage!: TriageDto | null;
   @ApiProperty() inputWarnings!: unknown[];
   @ApiProperty() unreliable!: boolean;

@@ -198,6 +198,9 @@ def sr_lines(payload: dict[str, Any]) -> dict[str, Any]:
     out: dict[str, Any] = {"comments": [AI_DISCLAIMER], "triage": None, "findings": [], "conclusion": None}
     if kind == "ai":
         out["comments"].append("Висновок лікаря ще не підтверджено.")
+    # підпис проєкції — з api (common/view.ts): «PA (задньо-передня)», «фронтальна (авто)», «проєкція не визначена»
+    if payload.get("view"):
+        out["comments"].append(f"Проєкція: {payload['view']}")
     if kind == "revoked":
         r = payload.get("revoked") or {}
         out["comments"].insert(

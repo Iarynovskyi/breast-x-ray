@@ -20,6 +20,7 @@
     "demo": "node scripts/demo.mjs",
     "demo:check": "node scripts/demo-check.mjs",
     "demo:pack": "node scripts/demo-pack.mjs",
+    "lan": "node scripts/lan-setup.mjs",
     "backup": "node scripts/backup.mjs"
   },
   "devDependencies": {

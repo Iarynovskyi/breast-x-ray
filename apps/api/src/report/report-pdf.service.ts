@@ -1,3 +1,4 @@
+import { viewInfo } from '../common/view';
 import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -33,12 +34,6 @@ const LEVEL_UK: Record<string, string> = {
 };
 const VERDICT_UK: Record<string, string> = { agree: 'згоден', disagree: 'не згоден' };
 const SOURCE_UK: Record<string, string> = { dicom: 'апарат (DICOM)', manual: 'вручну' };
-const VIEW_UK: Record<string, string> = {
-  PA: 'PA (задньо-передня)',
-  AP: 'AP (передньо-задня)',
-  LL: 'бічна',
-  LATERAL: 'бічна',
-};
 
 const C = {
   text: '#1B2430',
@@ -270,10 +265,7 @@ export class ReportPdfService {
               [...info('Пацієнт (внутр. №)', s.patient.code), ...info('Дослідження', studyLabel(s.number))],
               [
                 ...info('Дата знімка', this.dt(studyAt)),
-                ...info(
-                  'Проєкція',
-                  s.viewPosition ? (VIEW_UK[s.viewPosition] ?? s.viewPosition) : 'не вказано',
-                ),
+                ...info('Проєкція', viewInfo(s.viewPosition, s.analysis).labelLong),
               ],
               [
                 ...info('Джерело', SOURCE_UK[s.source] ?? s.source),

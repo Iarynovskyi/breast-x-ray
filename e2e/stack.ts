@@ -102,13 +102,17 @@ export function psql(sql: string): string {
   ).trim();
 }
 
-/** Знімок NIH ChestX-ray14 (демо-дані) за номером у теці images_001. */
+/**
+ * Знімок NIH ChestX-ray14 (демо-дані) за номером: тека images_001/images набору NIH (E2E_NIH_DIR), а якщо її немає
+ * (Mac з компактною текою) — demo-pack/images цього репозиторію (pnpm demo:pack, ті самі знімки NIH).
+ */
 export function nihPng(n = 0): { name: string; buffer: Buffer } {
-  const dir = join(
+  const nih = join(
     process.env.E2E_NIH_DIR ?? 'D:/diploma/breast-x-ray-analysis/BE/data/raw/nih-cxr14',
     'images_001',
     'images',
   );
+  const dir = existsSync(nih) ? nih : join(ROOT, 'demo-pack', 'images');
   const files = readdirSync(dir)
     .filter((f) => f.endsWith('.png'))
     .sort();

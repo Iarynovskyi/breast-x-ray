@@ -103,9 +103,12 @@ export function ConditionsList({
   onSelect,
   review,
   lowAccuracyHint,
+  noFindingRule,
 }: {
   predictions: Prediction[];
   lowAccuracyHint?: string;
+  /** правило «Без патологій» (з api) — до легенди рівнів у підказці відсотка */
+  noFindingRule?: string;
   selected: number | null;
   onSelect: (id: number) => void;
   review?: VerdictProps;
@@ -115,13 +118,17 @@ export function ConditionsList({
   // оцінені стани не ховаються, навіть якщо список згорнуто
   const shown = all ? sorted : sorted.filter((p, i) => i < FIRST || review?.verdicts.has(p.id));
   const rated = review ? [...review.verdicts.values()] : [];
+  const legend = noFindingRule ? `${PROBABILITY_HINT} ${noFindingRule}` : PROBABILITY_HINT;
   return (
     <section aria-label="Стани" style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
       <div style={{ display: 'flex', alignItems: 'baseline', gap: 8 }}>
         <h2 style={{ margin: 0, fontSize: 15, fontWeight: 700 }}>Стани</h2>
-        <span style={{ color: 'var(--ms-muted)', fontSize: 12 }}>
-          рівень · клік — теплова карта · ваша оцінка
-        </span>
+        <Tooltip label={legend} multiline w={320} withArrow>
+          <span style={{ color: 'var(--ms-muted)', fontSize: 12, cursor: 'help' }} data-testid="level-legend">
+            рівень · клік — теплова карта · ваша оцінка
+            <span className="ms-visually-hidden">. {legend}</span>
+          </span>
+        </Tooltip>
         <span style={{ flex: 1 }} />
         {review && rated.length > 0 && (
           <span style={{ color: 'var(--ms-muted)', fontSize: 12 }} data-testid="verdict-count">
@@ -152,6 +159,7 @@ export function ConditionsList({
                 type="button"
                 aria-pressed={on}
                 aria-label={`${p.name_uk}: ${LEVEL_UK[level]}, ${pct(p.probability)}${p.low_accuracy ? ', низька точність моделі' : ''}. Показати теплову карту`}
+                aria-describedby={p.level_note ? `level-note-${p.id}` : undefined}
                 onClick={() => onSelect(p.id)}
                 style={{
                   flex: 1,
@@ -171,6 +179,31 @@ export function ConditionsList({
                 <span style={{ display: 'flex', alignItems: 'center', gap: 8, width: '100%' }}>
                   <span style={{ fontWeight: 600 }}>{p.name_uk}</span>
                   <LevelBadge level={level} />
+                  {p.level_note && (
+                    <Tooltip label={p.level_note} multiline w={300} withArrow>
+                      <span
+                        data-testid="level-note"
+                        style={{
+                          color: 'var(--ms-muted)',
+                          fontSize: 12,
+                          cursor: 'help',
+                          border: '1px solid var(--ms-border-strong)',
+                          borderRadius: 8,
+                          width: 16,
+                          height: 16,
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          flex: '0 0 16px',
+                        }}
+                      >
+                        <span aria-hidden>i</span>
+                        <span className="ms-visually-hidden" id={`level-note-${p.id}`}>
+                          {p.level_note}
+                        </span>
+                      </span>
+                    </Tooltip>
+                  )}
                   <span style={{ flex: 1 }} />
                   <Tooltip label={PROBABILITY_HINT} multiline w={300} withArrow>
                     <span

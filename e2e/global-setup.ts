@@ -32,7 +32,13 @@ export default async function globalSetup(): Promise<void> {
     return body.items.filter((s) => s.status === 'done' && !s.lock).length;
   };
   if ((await ready()) < 2) {
-    const py = join(ROOT, 'tools', 'simulator', '.venv', 'Scripts', 'python.exe');
+    const py = join(
+      ROOT,
+      'tools',
+      'simulator',
+      '.venv',
+      ...(process.platform === 'win32' ? ['Scripts', 'python.exe'] : ['bin', 'python']),
+    );
     if (!existsSync(py) || !existsSync(NIH)) {
       throw new Error('Немає досліджень для тестів і не знайдено симулятор / знімки NIH (E2E_NIH_DIR)');
     }

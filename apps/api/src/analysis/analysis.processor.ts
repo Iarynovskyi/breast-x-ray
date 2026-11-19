@@ -111,6 +111,8 @@ export class AnalysisProcessor extends WorkerHost {
       });
     });
     this.log.log(`${studyLabel(study.number)}: ${status}, ризик ${risk}, ${processingMs} мс`);
+    // надійний знімок стає «попереднім» для пізніших знімків пацієнта, ненадійний — перестає (dynamics/previous.ts)
+    await this.ingest.relinkPrevious(study.patientId);
     const critical = risk === 'high' ? criticalLikely(predictions, riskPolicy(this.config)) : [];
     this.events.emit({
       type: 'study.analyzed',
@@ -162,6 +164,7 @@ export class AnalysisProcessor extends WorkerHost {
       where: { id: study.id },
       data: { status: 'failed', risk: null, sortRank: sortRank('failed', null), error },
     });
+    await this.ingest.relinkPrevious(study.patientId);
     this.log.error(`${studyLabel(study.number)}: помилка аналізу — ${error}`);
     this.events.emit({
       type: 'study.failed',

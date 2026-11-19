@@ -11,8 +11,10 @@ describe('format', () => {
 
   it('відсотки й проєкція', () => {
     expect(pct(0.856)).toBe('86%');
-    expect(viewLabel('pa')).toBe('PA');
-    expect(viewLabel(null)).toBe('проєкція не вказана');
+    expect(viewLabel({ viewPosition: 'pa' })).toBe('PA');
+    expect(viewLabel({ viewPosition: null })).toBe('проєкція не визначена');
+    // підпис з api має перевагу (детектор: фронтальна, PA / AP не відрізняє)
+    expect(viewLabel({ viewPosition: null, viewLabel: 'фронтальна (авто)' })).toBe('фронтальна (авто)');
   });
 
   it('час: сьогодні — лише година, інакше з датою', () => {

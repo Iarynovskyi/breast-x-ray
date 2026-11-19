@@ -9,7 +9,13 @@ import { Disclaimer } from '../components/Disclaimer';
 import { ConflictModal } from '../components/uploads/ConflictModal';
 import { PatientField } from '../components/uploads/PatientField';
 import { QrCode } from '../components/uploads/QrCode';
-import { sizeLabel, uploadMeta, UploadStatus, UploadWarnings } from '../components/uploads/UploadStatus';
+import {
+  sizeLabel,
+  uploadMeta,
+  UploadReason,
+  UploadStatus,
+  UploadWarnings,
+} from '../components/uploads/UploadStatus';
 import { type LocalRow, useUploader } from '../components/uploads/useUploader';
 import { timeLabel } from '../lib/format';
 
@@ -64,17 +70,22 @@ function Row({ u, local, doctor }: { u: Upload | null; local: LocalRow | null; d
       <FileIcon />
       <div style={{ flex: '1 1 220px', minWidth: 0, display: 'flex', flexDirection: 'column', gap: 2 }}>
         <span style={{ fontWeight: 600, overflowWrap: 'anywhere' }}>{name}</span>
-        <span style={{ color: 'var(--ms-muted)', fontSize: 12 }}>{meta}</span>
-        {/* ненадійний: причина вже в плашці стану — не дублюємо; інакше (Готово із зауваженнями) — список */}
+        <span style={{ color: 'var(--ms-muted)', fontSize: 12, overflowWrap: 'anywhere' }}>{meta}</span>
+        {/* ненадійний / помилка: причина окремим рядком під назвою (з переносом), бейдж справа — короткий;
+            «Готово» із зауваженнями — список попереджень */}
+        {u && <UploadReason u={u} />}
         {u && u.stage !== 'unreliable' && <UploadWarnings u={u} />}
         {local?.error && (
-          <span style={{ color: 'var(--ms-high-fg)', fontSize: 12 }} data-testid="upload-error">
+          <span
+            style={{ color: 'var(--ms-high-fg)', fontSize: 12, overflowWrap: 'anywhere' }}
+            data-testid="upload-error"
+          >
             {local.error}
           </span>
         )}
       </div>
       {u ? (
-        <UploadStatus u={u} />
+        <UploadStatus u={u} short />
       ) : (
         <UploadStatus
           local={

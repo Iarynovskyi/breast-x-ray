@@ -87,7 +87,7 @@ function Header({ s }: { s: StudyDetail }) {
       <span style={{ width: 1, height: 22, background: 'var(--ms-border-strong)' }} />
       <div style={{ display: 'flex', flexDirection: 'column', gap: 2, flex: '1 1 320px' }}>
         <h1 style={{ margin: 0, fontWeight: 700, fontSize: 16 }}>
-          Пацієнт {s.patientCode} · дослідження {s.numberLabel} · {viewLabel(s.viewPosition)}
+          Пацієнт {s.patientCode} · дослідження {s.numberLabel} · {viewLabel(s)}
         </h1>
         <span style={{ color: 'var(--ms-muted)', fontSize: 13 }}>
           {dateTimeLabel(s.studyDate ?? s.receivedAt)} · {s.sourceLabel}
@@ -240,6 +240,7 @@ function ResultsPanel({
         <ConditionsList
           predictions={s.analysis.predictions}
           lowAccuracyHint={s.analysis.lowAccuracyHint}
+          noFindingRule={s.analysis.noFindingRule}
           selected={cls}
           onSelect={onSelect}
           review={{ verdicts: api.verdicts, editable, onVerdict: api.setVerdict, onComment: api.setComment }}

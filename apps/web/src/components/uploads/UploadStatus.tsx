@@ -18,18 +18,70 @@ export function stageTone(u: Pick<Upload, 'stage' | 'risk'>): Tone {
   return byStage[u.stage];
 }
 
-/** «Завантажено → Аналіз… → Готово / Ненадійний: <причина>» (тексти — з API). */
-export function UploadStatus({ u, local }: { u?: Upload | null; local?: { label: string; tone: Tone } }) {
+/**
+ * Короткий текст бейджа стану в списку. Причина (ненадійний знімок, помилка) — окремим рядком під номером
+ * ({@link UploadReason}), бо довга причина в бейджі не переноситься й розширює сторінку на телефоні.
+ * На телефоні ненадійний — «Перезняти»: лаборанту важлива дія.
+ */
+export function stageShort(u: Pick<Upload, 'stage' | 'stageLabel'>, mobile = false): string {
+  switch (u.stage) {
+    case 'unreliable':
+      return mobile ? 'Перезняти' : 'Ненадійний';
+    case 'error':
+      return 'Помилка';
+    case 'done':
+      return u.stageLabel; // «Готово» або (лікарю) «Готово · першочергово»
+    default:
+      return u.stageLabel;
+  }
+}
+
+/**
+ * «Завантажено → Аналіз… → Готово / Ненадійний: <причина>» (тексти — з API). `short` — лише стан без причини
+ * (для рядків списку, причина — в {@link UploadReason}).
+ */
+export function UploadStatus({
+  u,
+  local,
+  short,
+  mobile,
+}: {
+  u?: Upload | null;
+  local?: { label: string; tone: Tone };
+  short?: boolean;
+  mobile?: boolean;
+}) {
   const t = u ? stageTone(u) : (local?.tone ?? 'neutral');
-  const label = u ? u.stageLabel : (local?.label ?? '');
+  const label = u ? (short ? stageShort(u, mobile) : u.stageLabel) : (local?.label ?? '');
   return (
     <span
       className="ms-status"
       data-testid="upload-status"
       data-stage={u?.stage ?? 'local'}
-      style={{ ...tone(t), whiteSpace: 'nowrap' }}
+      style={{ ...tone(t), whiteSpace: 'nowrap', flexShrink: 0 }}
     >
       {label}
+    </span>
+  );
+}
+
+/** Причина ненадійності / помилки окремим рядком: з переносом слів, за будь-якої довжини не ширша за рядок. */
+export function UploadReason({ u }: { u: Upload }) {
+  const r = u.stageReason?.trim();
+  if (!r) return null;
+  return (
+    <span
+      data-testid="upload-reason"
+      style={{
+        color: u.stage === 'unreliable' ? 'var(--ms-unrel-fg)' : 'var(--ms-high-fg)',
+        fontSize: 12,
+        lineHeight: 1.4,
+        whiteSpace: 'normal',
+        overflowWrap: 'anywhere',
+        minWidth: 0,
+      }}
+    >
+      {r.charAt(0).toLocaleUpperCase('uk-UA') + r.slice(1)}
     </span>
   );
 }

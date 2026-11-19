@@ -1,3 +1,4 @@
+import { viewInfo } from '../common/view';
 import {
   BadRequestException,
   ConflictException,
@@ -394,9 +395,11 @@ export class UploadsService {
     }));
     let stage: string;
     let stageLabel: string;
+    let stageReason: string | null = null;
     if (u.error) {
       stage = 'error';
       stageLabel = `Помилка: ${u.error}`;
+      stageReason = u.error;
     } else if (!s) {
       stage = 'uploaded';
       stageLabel = 'Завантажено';
@@ -408,7 +411,8 @@ export class UploadsService {
       stageLabel = 'Помилка аналізу';
     } else if (s.unreliable) {
       stage = 'unreliable';
-      stageLabel = `Ненадійний: ${unreliableReason(warnings)}`;
+      stageReason = unreliableReason(warnings);
+      stageLabel = `Ненадійний: ${stageReason}`;
     } else if (s.status === 'reviewed') {
       stage = 'reviewed';
       stageLabel = 'Переглянуто лікарем';
@@ -429,10 +433,12 @@ export class UploadsService {
       numberLabel: s ? studyLabel(s.number) : null,
       stage,
       stageLabel,
+      stageReason,
       warnings,
       risk: withResults ? (s?.risk ?? null) : null,
       riskLabel: withResults && s?.risk ? RISK_LABEL_UK[s.risk] : null,
       viewPosition: u.viewPosition,
+      viewLabel: viewInfo(u.viewPosition ?? s?.viewPosition, s?.analysis ?? null).label,
       error: s?.status === 'failed' ? s.error : u.error,
     };
   }

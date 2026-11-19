@@ -141,7 +141,7 @@ function Row({ s, onOpen }: { s: StudyListItem; onOpen?: () => void }) {
           )}
         </td>
         <td style={{ color: 'var(--ms-text-soft)' }}>{s.sourceLabel}</td>
-        <td style={{ color: 'var(--ms-text-soft)' }}>{viewLabel(s.viewPosition)}</td>
+        <td style={{ color: 'var(--ms-text-soft)' }}>{viewLabel(s)}</td>
         <td>
           <StatusBadge status={s.status} label={s.statusLabel} locked={Boolean(s.lock)} />
         </td>
@@ -178,7 +178,7 @@ function Row({ s, onOpen }: { s: StudyListItem; onOpen?: () => void }) {
             {s.patientCode} · {s.numberLabel}
           </span>
           <span style={{ color: 'var(--ms-muted)', fontSize: 12 }}>
-            {viewLabel(s.viewPosition)} · {s.hasPrevious ? 'є попередній' : 'перший знімок'}
+            {viewLabel(s)} · {s.hasPrevious ? 'є попередній' : 'перший знімок'}
           </span>
         </div>
       </td>

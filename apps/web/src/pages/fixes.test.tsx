@@ -120,7 +120,7 @@ describe('«Про систему»: правило рівнів і низька
     });
     renderUi(<AboutPage />);
     expect(await screen.findByTestId('about-level-rule')).toHaveTextContent(
-      'Рівні станів. «Ймовірно» — калібрована ймовірність не менше 50 %; тест. «Першочергово» — лише за патологією',
+      'Рівні станів. «Ймовірно» — калібрована ймовірність не менше 50 %; тест.',
     );
     expect(screen.getByTestId('about-low-accuracy')).toHaveTextContent(
       'Низька точність моделі (AUROC на тестовій вибірці нижче 0,75): затемнення в легенях, пневмонія.',

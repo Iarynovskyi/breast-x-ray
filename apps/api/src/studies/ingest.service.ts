@@ -5,6 +5,7 @@ import { AuditService } from '../audit/audit.service';
 import { OPAQUE_PID_RE } from '../common/dicom';
 import { parseDicomDateTime, studyLabel } from '../common/format';
 import { APP_CONFIG, type AppConfig } from '../config/config';
+import { previousLinks } from '../dynamics/previous';
 import { EventsService } from '../events/events.service';
 import type { Study } from '../generated/prisma/client';
 import { imageInstanceCount, isMediScanSeries, viewRank } from '../orthanc/frontal';
@@ -303,21 +304,41 @@ export class IngestService {
   }
 
   /**
-   * previousStudyId = найновіше попереднє дослідження того самого пацієнта (за датою з DICOM, інакше — за часом
-   * надходження). Перераховується для всіх досліджень пацієнта: знімок може прийти не в хронологічному порядку.
+   * previousStudyId = найновіше раніше надійне дослідження того самого пацієнта з завершеним аналізом (правило —
+   * dynamics/previous.ts). Перераховується для всіх досліджень пацієнта: знімок може прийти не в хронологічному
+   * порядку, а придатність для порівняння з'являється лише після аналізу. Повертає кількість змінених зв'язків.
    */
-  async relinkPrevious(patientId: string): Promise<void> {
+  async relinkPrevious(patientId: string): Promise<number> {
     const studies = await this.prisma.study.findMany({
       where: { patientId },
-      select: { id: true, number: true, studyDate: true, receivedAt: true, previousStudyId: true },
+      select: {
+        id: true,
+        number: true,
+        studyDate: true,
+        receivedAt: true,
+        status: true,
+        unreliable: true,
+        analysisId: true,
+        previousStudyId: true,
+      },
     });
-    const key = (s: (typeof studies)[number]) => (s.studyDate ?? s.receivedAt).getTime();
-    studies.sort((a, b) => key(a) - key(b) || a.number - b.number);
-    for (let i = 0; i < studies.length; i++) {
-      const prev = i > 0 ? studies[i - 1].id : null;
-      if (studies[i].previousStudyId !== prev) {
-        await this.prisma.study.update({ where: { id: studies[i].id }, data: { previousStudyId: prev } });
+    const links = previousLinks(studies);
+    let changed = 0;
+    for (const s of studies) {
+      const prev = links.get(s.id) ?? null;
+      if (s.previousStudyId !== prev) {
+        changed++;
+        await this.prisma.study.update({ where: { id: s.id }, data: { previousStudyId: prev } });
       }
     }
+    return changed;
+  }
+
+  /** Перерахувати зв'язки всіх пацієнтів (при старті api: старі зв'язки могли вказувати на ненадійний знімок). */
+  async relinkAllPrevious(): Promise<number> {
+    const patients = await this.prisma.patient.findMany({ select: { id: true } });
+    let changed = 0;
+    for (const p of patients) changed += await this.relinkPrevious(p.id);
+    return changed;
   }
 }

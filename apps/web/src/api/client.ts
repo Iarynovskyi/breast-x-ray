@@ -313,6 +313,8 @@ export interface About {
   version: string;
   facility: string;
   levelRule?: string;
+  /** правило ризику словами — з констант analysis/risk.ts і налаштувань api */
+  riskRule?: string;
   lowAccuracy?: { auroc: number; hint: string; classes: string[] };
   model: {
     run: string | null;

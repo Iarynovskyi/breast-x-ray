@@ -18,6 +18,7 @@ import { InferenceClient } from './inference/inference.client';
 import { OrthancClient } from './orthanc/orthanc.client';
 import { OrthancPoller } from './orthanc/orthanc.poller';
 import { LevelsBackfill } from './analysis/levels.backfill';
+import { PreviousBackfill } from './dynamics/previous.backfill';
 import { TrustedProxies } from './common/trusted-proxies';
 import { DemoController } from './demo/demo.controller';
 import { DemoTruthService } from './demo/demo-truth.service';
@@ -97,6 +98,7 @@ export class CoreModule {}
     StudiesService,
     OrthancPoller,
     LevelsBackfill,
+    PreviousBackfill,
     // проксі, яким довіряємо X-Forwarded-For (main.ts): loopback + контейнери web / viewer з DNS compose
     {
       provide: TrustedProxies,

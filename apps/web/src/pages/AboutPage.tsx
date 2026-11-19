@@ -155,7 +155,13 @@ export function AboutPage() {
             {a?.levelRule && (
               // правило — з api (common/levels.ts), без копії в інтерфейсі
               <li data-testid="about-level-rule">
-                <b>Рівні станів.</b> {a.levelRule} «Першочергово» — лише за патологією з рівнем «ймовірно».
+                <b>Рівні станів.</b> {a.levelRule}
+              </li>
+            )}
+            {a?.riskRule && (
+              // правило ризику — з api (analysis/risk.ts, ті самі константи, що й розрахунок)
+              <li data-testid="about-risk-rule">
+                <b>Ризик сортування.</b> {a.riskRule}
               </li>
             )}
             {low.size > 0 && (

@@ -230,6 +230,15 @@ def test_sr_ai_has_no_doctor_data():
     assert not any("лікар:" in t for _, t in texts)
 
 
+def test_sr_view_label():
+    raw = make_dicom(_gray())
+    texts = sr_texts(as_dataset(dicom_out.build_sr(raw, sr_payload("ai", view="фронтальна (авто)"))))
+    assert ("Comment", "Проєкція: фронтальна (авто)") in texts
+    # без підпису (старий api) — без рядка
+    texts = sr_texts(as_dataset(dicom_out.build_sr(raw, sr_payload("ai"))))
+    assert not any(t.startswith("Проєкція") for _, t in texts)
+
+
 def test_sr_revoked_references_previous_version():
     raw = make_dicom(_gray())
     prev = {"series_uid": generate_uid(), "sop_uid": generate_uid()}

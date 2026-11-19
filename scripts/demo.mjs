@@ -14,7 +14,8 @@ import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { parseEnv } from './lib/env.mjs';
+import { login, parseEnv } from './lib/env.mjs';
+import { describeError, request, webTarget } from './lib/http.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const args = new Set(process.argv.slice(2));
@@ -66,7 +67,7 @@ const docker = findDocker();
 const compose = (a, opts = {}) => {
   const r = spawnSync(docker, ['compose', ...a], {
     cwd: ROOT,
-    stdio: opts.input ? ['pipe', 'pipe', 'pipe'] : 'inherit',
+    stdio: opts.input || opts.quiet ? ['pipe', 'pipe', 'pipe'] : 'inherit',
     input: opts.input,
     encoding: 'utf8',
   });
@@ -122,16 +123,27 @@ if (RESET) {
 say(`Запуск стеку${BUILD ? ' (зі збіркою образів)' : ''}`);
 compose(['up', '-d', ...(BUILD ? ['--build'] : [])]);
 
-const base = `http://localhost:${env.WEB_PORT || 8080}`;
-say(`Очікування готовності (${base}/api/health; модель завантажується до ~1 хв)`);
-for (let i = 0; ; i++) {
-  try {
-    const r = await fetch(`${base}/api/health`);
-    if (r.ok && (await r.json()).status === 'ok') break;
-  } catch {
-    /* ще стартує */
+// Готовність — зсередини контейнера api (http://127.0.0.1:3000): не залежить від HTTPS web і сертифіката, тож з
+// --reset користувачі створюються одразу, щойно api готовий, навіть якщо до web з цього комп'ютера не достукатись.
+say('Очікування готовності api (модель завантажується до ~1 хв)');
+const apiHealth = () =>
+  compose(
+    [
+      'exec',
+      '-T',
+      'api',
+      'node',
+      '-e',
+      "fetch('http://127.0.0.1:3000/api/health').then(async r=>{const b=await r.json();process.exit(r.ok&&b.status==='ok'?0:1)}).catch(()=>process.exit(1))",
+    ],
+    { allowFail: true, quiet: true },
+  ).status === 0;
+for (let i = 0; !apiHealth(); i++) {
+  if (i > 150) {
+    fail(
+      'api не готовий за 5 хв. Подивіться: docker compose ps; docker compose logs --tail 50 api inference migrate',
+    );
   }
-  if (i > 150) fail('Стек не готовий за 5 хв: docker compose ps / docker compose logs api inference');
   await new Promise((r) => setTimeout(r, 2000));
 }
 
@@ -157,6 +169,25 @@ for (const u of users) {
   console.log(
     `  ${u.login.padEnd(8)} — ${u.label}${r.stdout?.includes('оновлено') ? ' (пароль оновлено)' : ''}`,
   );
+}
+
+// web — та адреса, якою користуються люди (з сертифікатом — HTTPS з довірою саме до нього, scripts/lib/http.mjs)
+const target = webTarget(ROOT, env);
+say(`Перевірка web (${target.base}${target.tls ? ', HTTPS' : ''})`);
+for (let i = 0; ; i++) {
+  try {
+    const r = await request(target, '/api/health');
+    if (r.ok && (await r.json()).status === 'ok') break;
+    if (i > 30) fail(`${target.base}/api/health: HTTP ${r.status}. docker compose logs --tail 50 web`);
+  } catch (e) {
+    if (i > 30) {
+      fail(
+        `web недоступний: ${describeError(target, e)}\n  Користувачі вже створені; стан — docker compose ps, ` +
+          'docker compose logs --tail 50 web.',
+      );
+    }
+  }
+  await new Promise((r) => setTimeout(r, 2000));
 }
 
 // ------------------------------------------------------------------ 4. симулятор апарата
@@ -236,33 +267,38 @@ if (s.status !== 0) fail('Симулятор завершився з помил�
 
 // ------------------------------------------------------------------ 5. готово
 say('Очікування аналізу');
-const login = await fetch(`${base}/api/auth/login`, {
-  method: 'POST',
-  headers: { 'Content-Type': 'application/json' },
-  body: JSON.stringify({ login: users[0].login, password: users[0].password }),
-});
-if (login.ok) {
-  const cookie = login.headers
-    .getSetCookie()
-    .map((c) => c.split(';')[0])
-    .join('; ');
-  for (let i = 0; i < 90; i++) {
-    const sum = await (await fetch(`${base}/api/studies/summary`, { headers: { Cookie: cookie } })).json();
-    if (sum.pending === 0 && sum.main + sum.unreliable >= 20) break;
-    await new Promise((r) => setTimeout(r, 2000));
+try {
+  const doc = await login(target, users[0].login, users[0].password);
+  try {
+    for (let i = 0; i < 90; i++) {
+      const sum = await doc.get('/api/studies/summary');
+      if (sum.pending === 0 && sum.main + sum.unreliable >= 20) break;
+      await new Promise((r) => setTimeout(r, 2000));
+    }
+  } finally {
+    await doc.logout();
   }
-  await fetch(`${base}/api/auth/logout`, {
-    method: 'POST',
-    headers: { Cookie: cookie, 'X-CSRF-Token': (await login.json()).csrfToken },
-  });
+} catch (e) {
+  console.log(`  не вдалося дочекатися аналізу через web: ${describeError(target, e)}`);
 }
 const sec = Math.round((Date.now() - t0) / 1000);
+const publicUrl = env.PUBLIC_URL || target.base;
+const tlsNote = target.tls
+  ? `
+  HTTPS увімкнено (infra/tls/server.crt). Телефон відкриє ${publicUrl.replace(/\/$/, '')}/m без попереджень, лише якщо
+  довіряє центру сертифікації mkcert: rootCA.pem з «mkcert -CAROOT» — на телефон (НЕ rootCA-key.pem),
+  кроки для Android / iOS — infra/tls/README.md, розд. 6.`
+  : `
+  Без HTTPS MediScan відкривається лише на цьому комп'ютері. Демо з телефона в одній Wi-Fi: pnpm lan
+  (README, «Демо з телефона в одній Wi-Fi»).`;
 console.log(`
 ✔ Демо готове за ${Math.floor(sec / 60)} хв ${sec % 60} с.
 
-  MediScan:  ${env.PUBLIC_URL || base}
+  MediScan:  ${publicUrl}
+  Телефон:   ${publicUrl.replace(/\/$/, '')}/m  (лаборант)
   OHIF:      ${env.OHIF_PUBLIC_URL || 'http://localhost:8043/ohif/viewer'}  (після входу лікаря)
   Вхід:      ${users.map((u) => `${u.login} (${u.label})`).join(', ')} — паролі в .env.demo${createdDemo ? ' (щойно згенеровано)' : ''}
+${tlsNote}
 
   Сценарій: лікар — робочий список -> картка -> ✓ / ✗ -> висновок -> «Підтвердити» -> PDF;
   лаборант — «Завантаження» (JPEG / PNG / DICOM) і телефон (/m); адміністратор — статистика й адміністрування.

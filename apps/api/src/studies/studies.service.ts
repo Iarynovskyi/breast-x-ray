@@ -9,6 +9,9 @@ import { classQuality, LOW_ACCURACY_HINT_UK } from '../common/model-quality';
 import { DemoTruthService } from '../demo/demo-truth.service';
 import { APP_CONFIG, type AppConfig } from '../config/config';
 import { compareAnalyses } from '../dynamics/dynamics';
+import { comparableAsPrevious } from '../dynamics/previous';
+import { NO_FINDING_CAP_RULE_UK, noFindingCapNote } from '../common/levels';
+import { viewInfo } from '../common/view';
 import { contradictingSentences, sentences } from '../report/contradictions';
 import type { Analysis, Patient, Prisma, Review, Study, User } from '../generated/prisma/client';
 import { InferenceClient } from '../inference/inference.client';
@@ -255,6 +258,7 @@ export class StudiesService {
       unreliable: r.unreliable,
       hasPrevious: r.previousStudyId !== null,
       viewPosition: r.viewPosition,
+      viewLabel: viewInfo(r.viewPosition, r.analysis).label,
     };
   }
 
@@ -286,9 +290,12 @@ export class StudiesService {
       }),
       this.prisma.pacsExport.findMany({ where: { studyId: r.id }, orderBy: { version: 'asc' } }),
     ]);
-    const prev = r.previousStudyId
+    // зв'язок перераховується за правилом dynamics/previous.ts; перевірка тут — на випадок зв'язку, що ще не
+    // перераховано (напр., аналіз попереднього саме повторюється)
+    const linked = r.previousStudyId
       ? await this.prisma.study.findUnique({ where: { id: r.previousStudyId }, include: { analysis: true } })
       : null;
+    const prev = linked && comparableAsPrevious(linked) ? linked : null;
     const preds = (a?.predictions ?? []) as unknown as Prediction[];
     // AUROC станів — з картки поточної моделі; сервіс моделі недоступний — без позначки
     const testAuroc = a ? ((await this.inference.modelInfo().catch(() => null))?.testAuroc ?? null) : null;
@@ -313,7 +320,13 @@ export class StudiesService {
             thresholdMethod: a.thresholdMethod,
             processingMs: a.processingMs,
             createdAt: a.createdAt,
-            predictions: withLevels(preds).map((p) => ({ ...p, ...classQuality(p.name_en, testAuroc) })),
+            predictions: withLevels(preds).map((p) => ({
+              ...p,
+              ...classQuality(p.name_en, testAuroc),
+              // «Без патологій · можливо · 60 %»: чому не «ймовірно» (common/levels.ts)
+              level_note: noFindingCapNote(p, preds),
+            })),
+            noFindingRule: NO_FINDING_CAP_RULE_UK,
             lowAccuracyHint: LOW_ACCURACY_HINT_UK,
             triage: this.triage(a),
             inputWarnings: warnings,

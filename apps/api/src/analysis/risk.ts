@@ -1,14 +1,11 @@
 import type { Prediction, Triage } from '../common/types';
-import { levelOf } from '../common/levels';
+import { CLASS_NAME_UK, classNameLower } from '../common/class-names';
+import { levelOf, NON_PATHOLOGY } from '../common/levels';
+
+export { NON_PATHOLOGY };
 
 export type Risk = 'high' | 'mid' | 'low';
 export type StudyStatus = 'received' | 'analyzing' | 'done' | 'unreliable' | 'failed' | 'reviewed';
-
-/**
- * Стани, що не є патологією: «Без патологій» і «Медичні пристрої» (трубки, катетери, дренажі — у реанімації
- * вони є майже на кожному знімку). Їхній рівень «ймовірно» не робить знімок першочерговим.
- */
-export const NON_PATHOLOGY = new Set(['No Finding', 'Support Devices']);
 
 export const RISK_LABEL_UK: Record<Risk, string> = {
   high: 'Першочергово',
@@ -58,6 +55,32 @@ export function riskOf(
     pathology.some((p) => levelOf(p) === 'likely') || critical.some((p) => levelOf(p) !== 'unlikely');
   if (triage?.decision === 'deferrable' && !blocksDeferral) return 'low';
   return 'mid';
+}
+
+/** «70 %» */
+const pctLabel = (p: number) => `${Math.round(p * 100)} %`;
+
+/**
+ * Правило ризику словами — з тих самих констант, що й riskOf (як LEVEL_RULE_UK у common/levels.ts), щоб текст у
+ * «Про систему», PDF і документації не розходився з кодом. Критичні стани й межа — з налаштувань api.
+ */
+export function riskRuleUk(policy: RiskPolicy = DEFAULT_RISK_POLICY): {
+  high: string;
+  mid: string;
+  low: string;
+  full: string;
+} {
+  const crit = [...policy.critical].map((en) => classNameLower(en, CLASS_NAME_UK[en])).join(', ');
+  const nonPath = [...NON_PATHOLOGY].map((en) => `«${CLASS_NAME_UK[en] ?? en}»`).join(' і ');
+  const high =
+    `«${RISK_LABEL_UK.high}» — критичний стан (${crit}) з рівнем «ймовірно» або будь-яка патологія ` +
+    `з імовірністю від ${pctLabel(policy.highProbability)}.`;
+  const low =
+    `«${RISK_LABEL_UK.low}» — бал нижче порогу сортування, жодної патології «ймовірно» і жодного критичного ` +
+    `стану «можливо» / «ймовірно».`;
+  const mid = `«${RISK_LABEL_UK.mid}» — решта, зокрема ненадійні знімки.`;
+  const note = `${nonPath} патологією не вважаються.`;
+  return { high, mid, low, full: `${high} ${low} ${mid} ${note}` };
 }
 
 /** Критичні стани з рівнем «ймовірно» (name_uk) — для сигналу лікарю про новий першочерговий знімок. */

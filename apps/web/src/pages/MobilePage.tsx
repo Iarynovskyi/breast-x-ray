@@ -2,12 +2,11 @@ import { Alert, Button } from '@mantine/core';
 import { useEffect, useRef, useState } from 'react';
 
 import { useUploadConfig, useUploads } from '../api/client';
-import type { Upload } from '../api/types';
 import { useAuth } from '../auth/AuthProvider';
 import { DISCLAIMER } from '../components/Disclaimer';
 import { Logo } from '../components/Logo';
 import { PatientField } from '../components/uploads/PatientField';
-import { UploadStatus } from '../components/uploads/UploadStatus';
+import { UploadReason, UploadStatus } from '../components/uploads/UploadStatus';
 import { useUploader } from '../components/uploads/useUploader';
 import { timeLabel } from '../lib/format';
 import {
@@ -176,11 +175,6 @@ function Editor({
   );
 }
 
-/** «Перезняти: …» замість «Ненадійний: …» — лаборанту на телефоні важлива дія. */
-function mobileLabel(u: Upload): string {
-  return u.stage === 'unreliable' ? u.stageLabel.replace(/^Ненадійний: /, 'Перезняти: ') : u.stageLabel;
-}
-
 /**
  * Мобільна сторінка /m (макет UploadMobile.dc.html, 390 px): номер пацієнта, «Зробити фото» (камера) або «Обрати з
  * галереї», попередній перегляд з поворотом і обрізанням, список «Надіслано з цього телефона» зі статусами.
@@ -223,8 +217,11 @@ export function MobilePage() {
       className="ms-narrow-ok"
       style={{
         maxWidth: 480,
+        width: '100%',
+        minWidth: 0,
         margin: '0 auto',
         minHeight: '100vh',
+        overflowWrap: 'anywhere',
         boxSizing: 'border-box',
         padding: '24px 20px',
         display: 'flex',
@@ -379,22 +376,37 @@ export function MobilePage() {
             data-testid="mobile-upload"
             style={{
               display: 'flex',
-              alignItems: 'center',
-              gap: 10,
+              flexDirection: 'column',
+              gap: 4,
+              minWidth: 0,
               background: 'var(--ms-surface)',
               border: '1px solid var(--ms-border)',
               borderRadius: 10,
               padding: 12,
             }}
           >
-            <span style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: 2 }}>
-              <span style={{ fontWeight: 600 }}>
-                {u.patientCode}
-                {u.numberLabel ? ` · ${u.numberLabel}` : ''}
+            <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '4px 10px' }}>
+              <span
+                style={{ flex: '1 1 auto', minWidth: 0, display: 'flex', flexWrap: 'wrap', gap: '0 8px' }}
+              >
+                <span style={{ fontWeight: 600, whiteSpace: 'nowrap' }} data-testid="mobile-upload-number">
+                  {u.patientCode}
+                  {u.numberLabel ? ` · ${u.numberLabel}` : ''}
+                </span>
+                <span
+                  style={{
+                    color: 'var(--ms-muted)',
+                    fontSize: 12,
+                    whiteSpace: 'nowrap',
+                    alignSelf: 'center',
+                  }}
+                >
+                  {timeLabel(u.createdAt)}
+                </span>
               </span>
-              <span style={{ color: 'var(--ms-muted)', fontSize: 12 }}>{timeLabel(u.createdAt)}</span>
-            </span>
-            <UploadStatus u={{ ...u, stageLabel: mobileLabel(u) }} />
+              <UploadStatus u={u} short mobile />
+            </div>
+            <UploadReason u={u} />
           </div>
         ))}
       </section>

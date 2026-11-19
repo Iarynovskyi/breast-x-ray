@@ -3,7 +3,7 @@ import { type FormEvent, useState } from 'react';
 import { Navigate, useSearchParams } from 'react-router';
 
 import { ApiError } from '../api/client';
-import { afterLogin } from '../auth/access';
+import { afterLogin, isNarrowScreen } from '../auth/access';
 import { useAuth } from '../auth/AuthProvider';
 import { DISCLAIMER } from '../components/Disclaimer';
 import { Logo } from '../components/Logo';
@@ -19,7 +19,7 @@ export function LoginPage() {
   if (me) {
     const to = me.user.mustChangePassword
       ? '/change-password'
-      : afterLogin(params.get('next'), me.user.roles);
+      : afterLogin(params.get('next'), me.user.roles, isNarrowScreen());
     return <Navigate to={to} replace />;
   }
 

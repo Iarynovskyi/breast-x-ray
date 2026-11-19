@@ -19,6 +19,8 @@ export interface Prediction {
   test_auroc?: number | null;
   /** test AUROC < 0.75 — позначка «низька точність моделі» */
   low_accuracy?: boolean;
+  /** «Без патологій» обмежено «можливо»: чому (з api, common/levels.ts), напр. «… можливу патологію: перелом (21 %).» */
+  level_note?: string | null;
 }
 
 export interface InputWarning {
@@ -66,6 +68,8 @@ export interface StudyListItem {
   unreliable: boolean;
   hasPrevious: boolean;
   viewPosition: string | null;
+  /** Підпис проєкції з api: «PA», «AP», «фронтальна (авто)», «проєкція не визначена». */
+  viewLabel: string;
 }
 
 export interface StudyList {
@@ -160,6 +164,8 @@ export interface StudyDetail extends StudyListItem {
     modelVersion: string;
     thresholdMethod: string;
     lowAccuracyHint?: string;
+    /** правило «Без патологій» не вище «можливо» одним реченням (легенда рівнів) */
+    noFindingRule?: string;
     processingMs: number;
     createdAt: string;
     predictions: Prediction[];
@@ -261,11 +267,14 @@ export interface Upload {
   numberLabel: string | null;
   stage: UploadStage;
   stageLabel: string;
+  /** Причина окремо від стану: ненадійний знімок, помилка завантаження. */
+  stageReason: string | null;
   warnings: InputWarning[];
   /** Лише для лікаря. */
   risk: Risk | null;
   riskLabel: string | null;
   viewPosition: string | null;
+  viewLabel: string;
   error: string | null;
 }
 

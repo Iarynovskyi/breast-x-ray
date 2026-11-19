@@ -71,6 +71,7 @@ export function item(over: Partial<StudyListItem> = {}): StudyListItem {
     unreliable: false,
     hasPrevious: true,
     viewPosition: 'PA',
+    viewLabel: 'PA',
     ...over,
   };
 }

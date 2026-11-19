@@ -28,6 +28,35 @@ pnpm demo:pack --out D:/mediscan-demo   # ~200 знімків NIH (з повто
 `DEMO_SHOW_TRUTH=true` у `.env` (за замовчуванням вимкнено; файл відповідності `demo-truth/` пише симулятор, у git не
 потрапляє). macOS (Apple Silicon) — [docs/thesis/deployment.md](docs/thesis/deployment.md), розд. 7.
 
+## Демо з телефона в одній Wi-Fi
+
+Лаборант фотографує знімок телефоном (`/m`), лікар дивиться результат на ноутбуці. Телефону потрібен HTTPS із
+сертифікатом, якому він довіряє (без HTTPS браузер не дасть увійти й відкрити камеру). Повністю — `infra/tls/README.md`.
+
+```bash
+pnpm lan              # IP + сертифікат mkcert + 4 змінні в .env + перезапуск web viewer api
+pnpm lan -- --dry-run # лише показати, що буде змінено
+pnpm lan -- --ip 192.168.1.20   # якщо визначилась не та адреса (VPN, кілька мереж)
+```
+
+`pnpm lan` (`scripts/lan-setup.mjs`) робить лише ці кроки; брандмауер, `mkcert -install` і телефон — вручну:
+
+| Крок | macOS | Windows |
+|---|---|---|
+| 1. mkcert і локальний центр сертифікації (один раз) | `brew install mkcert`, `mkcert -install` | `winget install FiloSottile.mkcert`, `mkcert -install` |
+| 2. IP у Wi-Fi | `ipconfig getifaddr en0` | `ipconfig` -> «IPv4-адреса» адаптера Wi-Fi |
+| 3. Сертифікат | `mkcert -cert-file infra/tls/server.crt -key-file infra/tls/server.key <IP> localhost 127.0.0.1` | те саме |
+| 4. `.env` | `WEB_BIND=0.0.0.0`, `VIEWER_BIND=0.0.0.0`, `PUBLIC_URL=https://<IP>:8080`, `OHIF_PUBLIC_URL=https://<IP>:8043/ohif/viewer` | те саме |
+| 5. Перезапуск | `docker compose up -d web viewer api` | те саме |
+| 6. Брандмауер | Системні параметри -> Мережа -> Брандмауер: дозволити Docker | правило на 8080, 8043 лише для підмережі (`infra/tls/README.md`, розд. 2) |
+| 7. Сертифікат на телефон | лише `rootCA.pem` з `mkcert -CAROOT` (**не** `rootCA-key.pem`): `infra/tls/README.md`, розд. 6 | те саме |
+
+Кроки 2–5 і робить `pnpm lan`. Після цього `pnpm demo` працює як звичайно: скрипт ходить на `https://localhost:8080` і
+довіряє саме `infra/tls/server.crt` і кореню mkcert (перевірку сертифікатів не вимкнено), а наприкінці друкує адресу з
+`PUBLIC_URL` і нагадування про сертифікат на телефоні. Користувачі створюються зсередини контейнера `api`, тож навіть
+`pnpm demo --reset` без доступу до web не лишить систему без входу. Сертифікат випущено mkcert на іншому
+комп'ютері — `NODE_EXTRA_CA_CERTS=<шлях до його rootCA.pem> pnpm demo`.
+
 ```
 Апарат / PACS / симулятор ──DICOM C-STORE :4242──▶ Orthanc ──/changes──▶ api (NestJS) ──черга──▶ inference (модель)
                                                        │                    │      ▲
@@ -38,7 +67,7 @@ pnpm demo:pack --out D:/mediscan-demo   # ~200 знімків NIH (з повто
 |---|---|
 | `apps/api/` | NestJS: прийом з Orthanc, черга аналізу, вхід і ролі, рецензія, PDF, журнал дій, REST + SSE ([README](apps/api/README.md)) |
 | `apps/web/` | React + Vite + Mantine: вхід, робочий список, картка, завантаження, телефон, статистика, адміністрування ([README](apps/web/README.md)) |
-| `scripts/` | `demo.mjs` (`pnpm demo`), `demo-check.mjs` (`pnpm demo:check`), `demo-pack.mjs` (`pnpm demo:pack`), `backup.mjs` (`pnpm backup`) |
+| `scripts/` | `demo.mjs` (`pnpm demo`), `demo-check.mjs` (`pnpm demo:check`), `demo-pack.mjs` (`pnpm demo:pack`), `lan-setup.mjs` (`pnpm lan`), `backup.mjs` (`pnpm backup`) |
 | `tools/eval/` | `level_ppv.py` — PPV рівня «ймовірно» до / після зміни правила рівнів (на готових прогнозах, без знімків) |
 | `docs/thesis/` | документація для диплома: архітектура, розгортання, інструкція, тести |
 | `e2e/` | браузерні e2e (Playwright) на запущеному compose ([README](e2e/README.md)) |

@@ -1,3 +1,4 @@
+import { viewInfo } from '../common/view';
 import { Inject, Injectable, Logger } from '@nestjs/common';
 
 import { RISK_LABEL_UK } from '../analysis/risk';
@@ -142,6 +143,7 @@ export class PacsExportService {
         sop_uid: row.srSopUid,
         series_number: 9000 + row.version * 2,
         triage,
+        view: viewInfo(s.viewPosition, a).labelLong,
         unreliable: a.unreliable,
         warnings: (a.inputWarnings as unknown as InputWarning[]).map((w) => w.message),
         predictions: preds.map((p) => ({

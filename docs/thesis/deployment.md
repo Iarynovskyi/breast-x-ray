@@ -135,7 +135,26 @@ pnpm demo:check                                       # рівні моделі 
 - збирає образи під arm64 — вперше 10–20 хв: Node, Python, PyTorch, ONNX Runtime;
 - піднімає стек, створює користувачів `doctor` / `lab` / `admin` і надсилає 20 знімків із теки.
 
-Паролі — у `.env.demo`. Адреса — http://localhost:8080.
+Паролі — у `.env.demo`. Адреса — http://localhost:8080 (з HTTPS — `PUBLIC_URL`, розд. 7.2а).
+
+### 7.2а. Демо з телефона в одній Wi-Fi
+
+Коротко (докладно — `infra/tls/README.md`, розд. 1, 2, 6; таблиця кроків для macOS і Windows — README, «Демо з
+телефона в одній Wi-Fi»):
+
+1. Один раз: встановити mkcert і виконати `mkcert -install` (macOS: `brew install mkcert`; Windows:
+   `winget install FiloSottile.mkcert`).
+2. `pnpm lan` — визначає IP у Wi-Fi, випускає сертифікат на цю IP і `localhost`, прописує в `.env` `WEB_BIND`,
+   `VIEWER_BIND`, `PUBLIC_URL`, `OHIF_PUBLIC_URL` і перезапускає `web viewer api`. Нічого іншого не робить
+   (`--dry-run` — лише показати зміни).
+3. Дозволити вхідні 8080 / 8043 у брандмауері для локальної мережі.
+4. На телефон — лише `rootCA.pem` з `mkcert -CAROOT` (не `rootCA-key.pem`); на iOS — ще й повна довіра в «Параметри
+   довіри сертифікатам».
+5. На телефоні — `https://<IP>:8080/m`, на ноутбуці — `https://<IP>:8080` (або `https://localhost:8080`).
+
+`pnpm demo` і `pnpm demo:check` з HTTPS ходять на `https://localhost:<WEB_PORT>` і довіряють лише
+`infra/tls/server.crt` + кореню mkcert (`NODE_EXTRA_CA_CERTS` або `mkcert -CAROOT`). Готовність api і створення
+користувачів — через `docker compose exec api`, без web.
 
 ### 7.3. Що перевірено (13.11.2026, без справжнього Mac)
 

@@ -48,3 +48,7 @@ e2e/playwright-report/
 
 # резервні копії (дані пацієнтів!) — ніколи не в git
 backups/
+.idea/
+*.zip
+docs/tasks/
+docs/reports/

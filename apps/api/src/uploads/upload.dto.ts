@@ -95,11 +95,18 @@ export class UploadDto {
   stage!: string;
   @ApiProperty({ description: '«Завантажено», «Аналіз…», «Готово», «Ненадійний: …», «Помилка …»' })
   stageLabel!: string;
+  @ApiPropertyOptional({
+    description:
+      'причина окремо від стану (ненадійний знімок, помилка завантаження) — для показу під номером',
+  })
+  stageReason!: string | null;
   @ApiProperty({ type: [UploadWarningDto], description: 'попередження про якість знімка' })
   warnings!: InputWarning[];
   @ApiPropertyOptional({ description: 'лише для лікаря' }) risk!: string | null;
   @ApiPropertyOptional({ description: 'лише для лікаря' }) riskLabel!: string | null;
   @ApiPropertyOptional() viewPosition!: string | null;
+  @ApiProperty({ description: 'підпис проєкції: вибрана / з DICOM або «фронтальна (авто)» / «не визначена»' })
+  viewLabel!: string;
   @ApiPropertyOptional() error!: string | null;
 }
 

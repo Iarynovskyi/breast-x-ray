@@ -1,0 +1,208 @@
+{
+  "title": "Administration",
+  "intro": "Users, the model and thresholds, connections. Every change is written to the audit log.",
+  "method": {
+    "f1": "F1",
+    "youden": "Youden",
+    "spec90": "specificity 90%"
+  },
+  "methods": {
+    "f1": {
+      "title": "Balance (F1), default",
+      "desc": "The best compromise between misses and false alarms."
+    },
+    "youden": {
+      "title": "Youden",
+      "desc": "Equal weight of sensitivity and specificity: more “detected”, more false alarms."
+    },
+    "spec90": {
+      "title": "High specificity (90%)",
+      "desc": "Fewer false alarms but more misses."
+    }
+  },
+  "settings": {
+    "saved": "{{what}}. Applies to new studies; already assessed ones keep the previous settings.",
+    "changedBy": "Changed: {{login}}, {{date}}.",
+    "defaults": "Not changed: the model service defaults apply ({{method}}, {{pct}}).",
+    "usage": "Studies assessed with the settings:",
+    "notRecomputed": "Older studies are not recomputed."
+  },
+  "model": {
+    "title": "Model",
+    "unavailable": "Model service unavailable",
+    "noAnswer": "No response from the model service.",
+    "classifier": "Classifier",
+    "classifierValue": "{{arch}}, 14 conditions",
+    "params": " · {{n}} M parameters",
+    "text": "Text generation",
+    "decoder": "decoder {{decoder}}",
+    "notLoaded": " (not loaded)",
+    "nihNote": " (NIH: 10 conditions)",
+    "bundle": "Bundle version",
+    "runtimeMismatch": " · runtime does not match the bundle",
+    "service": "Model service",
+    "serviceValue": "version {{version}} · {{device}} · input guard v{{guard}}",
+    "aurocAuto": "Macro AUROC, automatic labels (val / test MIMIC / NIH)"
+  },
+  "threshold": {
+    "title": "“Detected” threshold (sorting)",
+    "changed": "Threshold: {{method}}"
+  },
+  "display": {
+    "title": "Display threshold",
+    "spec90": {
+      "title": "Stricter (90% specificity), default",
+      "desc": "“Possible” in the card, list, PDF and SR is shown from the stricter of the sorting threshold and the 90% specificity threshold. Fewer vague “possible” findings.",
+      "short": "display spec90"
+    },
+    "risk": {
+      "title": "Same as sorting",
+      "desc": "The physician sees “possible” exactly at the sorting threshold.",
+      "short": "display = sorting"
+    },
+    "changed": "Display threshold: {{method}}",
+    "note": "Does not change the sorting or the risk. Critical conditions (pneumothorax, pleural effusion, pulmonary edema) are always shown at the sorting threshold and cannot be hidden from the physician. Stored with each analysis."
+  },
+  "triage": {
+    "title": "Sorting: “can wait”",
+    "sensitivity": "Sensitivity {{pct}}",
+    "desc": "defers ~{{deferred}} of images; specificity {{spec}}",
+    "changed": "Triage target: {{pct}}",
+    "note": "Numbers from the MIMIC validation set. In a population with fewer sick patients the system will defer more images. At 98% there are fewer missed pathologies, but also fewer “can wait” images."
+  },
+  "conn": {
+    "title": "Connections",
+    "notConfigured": ": not configured",
+    "works": ": working",
+    "down": ": unavailable",
+    "worksShort": "working",
+    "orthanc": "DICOM node (Orthanc)",
+    "orthancValue": "AE {{aet}} · port {{port}}",
+    "devices": "Images from devices",
+    "lastDevice": "last {{number}} at {{time}}",
+    "noDevice": "none yet",
+    "model": "Model service",
+    "modelValue": "{{device}} · queue {{queue}}",
+    "redis": "Redis (queues, sessions)",
+    "db": "Database",
+    "pacs": "Returning results to PACS",
+    "mode": {
+      "off": "off",
+      "ai": "right after analysis (AI result)",
+      "confirmed": "after physician confirmation"
+    },
+    "orthancOnly": " · Orthanc / OHIF only",
+    "resultsLang": "Language of SR / Secondary Capture for PACS",
+    "pacsNote": "The results mode, their language and the PACS address are changed only in the server settings (.env: RESULTS_TO_PACS, RESULTS_LANG, PACS_DESTINATION) and apply after restarting the api, so this is display only.",
+    "lastError": " Last error: {{error}}",
+    "lastStudy": "Last study in the system: {{number}} at {{time}} ({{source}}).",
+    "sourceManual": "uploaded manually",
+    "sourceDevice": "from a device"
+  },
+  "users": {
+    "title": "Users",
+    "add": "Add",
+    "roles": "Roles",
+    "role": {
+      "doctor": "Physician",
+      "technician": "Radiographer",
+      "admin": "Administrator"
+    },
+    "tempTitle": "Temporary password",
+    "tempFor": "Password for",
+    "tempText": "Hand it over in person; at the first sign-in the system asks to change it.",
+    "tempOnce": "After closing this window the password is no longer shown. If it is lost, reset it again.",
+    "copied": "Copied",
+    "copy": "Copy",
+    "done": "Done",
+    "status": {
+      "disabled": "disabled",
+      "locked": "locked",
+      "mustChange": "password change",
+      "active": "active"
+    },
+    "login": "Login",
+    "state": "State",
+    "lastLogin": "Last sign-in",
+    "actions": "Actions",
+    "actionsFor": "Actions: {{login}}",
+    "you": " (you)",
+    "changeRoles": "Change roles",
+    "resetPassword": "Reset password",
+    "disable": "Disable",
+    "enable": "Enable",
+    "new": "New user",
+    "loginHint": "Lowercase Latin letters, digits, “.”, “-”, “_”; 3-32 characters",
+    "tempNote": "A temporary password will be generated and shown once; it must be changed at the first sign-in.",
+    "create": "Create",
+    "rolesFor": "Roles: {{login}}",
+    "rolesNote": "After the change the user’s open sessions are closed, the new permissions apply from the next sign-in.",
+    "rolesSelf": " This is your account: you will be signed out."
+  },
+  "audit": {
+    "act": {
+      "login": "sign-in",
+      "login_failed": "failed sign-in",
+      "login_rate_limited": "sign-in blocked by IP",
+      "logout": "sign-out",
+      "session_expired": "session ended (timeout)",
+      "password_changed": "password changed",
+      "password_reset": "password reset",
+      "user_created": "user created",
+      "user_disabled": "user disabled",
+      "user_enabled": "user enabled",
+      "user_roles_changed": "roles changed",
+      "locale_changed": "language changed",
+      "study_opened": "study opened",
+      "study_taken_over": "study taken over",
+      "review_saved": "draft saved",
+      "review_confirmed": "conclusion confirmed",
+      "review_unconfirmed": "confirmation revoked",
+      "pdf_exported": "PDF export",
+      "ohif_opened": "OHIF opened",
+      "study_uploaded": "images uploaded",
+      "study_extra_images": "extra images",
+      "study_reanalyzed": "re-analysis",
+      "results_exported": "results to PACS",
+      "settings_changed": "settings changed",
+      "stats_exported": "statistics export",
+      "audit_exported": "audit log export"
+    },
+    "title": "Audit log",
+    "csv": "Export CSV",
+    "user": "User",
+    "loginPlaceholder": "login",
+    "action": "Action",
+    "all": "all",
+    "study": "Study",
+    "apply": "Apply",
+    "empty": "No records match these filters.",
+    "time": "Time",
+    "details": "Details",
+    "system": "system",
+    "total_one": "Total {{count}}",
+    "total_few": "Total {{count}}",
+    "total_many": "Total {{count}}",
+    "total_other": "Total {{count}}",
+    "prev": "Previous page",
+    "next": "Next page",
+    "first": "First page",
+    "last": "Last page",
+    "page": "Page {{page}}",
+    "setting": {
+      "threshold_method": "threshold",
+      "triage_target": "triage target",
+      "display_method": "display threshold"
+    },
+    "roles": "roles: {{list}}",
+    "reason": "reason: {{reason}}",
+    "files_one": "{{count}} file",
+    "files_few": "{{count}} files",
+    "files_many": "{{count}} files",
+    "files_other": "{{count}} files",
+    "rows_one": "{{count}} row",
+    "rows_few": "{{count}} rows",
+    "rows_many": "{{count}} rows",
+    "rows_other": "{{count}} rows"
+  }
+}

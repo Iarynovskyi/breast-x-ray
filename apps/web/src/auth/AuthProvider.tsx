@@ -10,8 +10,8 @@ import {
   UNAUTHORIZED_EVENT,
 } from '../api/client';
 import type { Me, Role } from '../api/types';
+import { applyLang, consumeChosenLang, isLang, type Lang, markLangChosen } from '../i18n';
 
-/** Чому користувач зараз не в системі: вийшов сам або сесію закрив сервер (тайм-аут). */
 export type SignedOutReason = 'expired' | 'logout' | null;
 
 export interface AuthState {
@@ -21,9 +21,9 @@ export interface AuthState {
   login(login: string, password: string): Promise<Me>;
   logout(): Promise<void>;
   changePassword(currentPassword: string, newPassword: string): Promise<Me>;
-  /** Оновлені строки сесії (після heartbeat / повторного запиту me). */
   setMe(me: Me): void;
   refresh(): Promise<Me | null>;
+  setLanguage(lang: Lang): Promise<void>;
   hasRole(...roles: Role[]): boolean;
 }
 
@@ -31,7 +31,6 @@ const AuthContext = createContext<AuthState | null>(null);
 
 export const ME_KEY = ['me'] as const;
 
-/** GET /api/auth/me без сповіщення про 401: «не в системі» — нормальний стан, а не помилка. */
 export async function fetchMe(): Promise<Me | null> {
   try {
     const res = await apiFetch('/api/auth/me', { headers: { Accept: 'application/json' } }, false);
@@ -55,8 +54,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [reason, setReason] = useState<SignedOutReason>(null);
 
   useEffect(() => setCsrfToken(me?.csrfToken ?? ''), [me]);
+  const profileLang = me?.user.locale;
+  useEffect(() => {
+    if (isLang(profileLang)) void applyLang(profileLang);
+  }, [profileLang]);
 
-  /** Після виходу в пам'яті браузера не лишається даних досліджень (спільні робочі станції). */
   const signOut = useCallback(
     (why: SignedOutReason) => {
       setReason(why);
@@ -88,18 +90,20 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       loading: isLoading,
       reason,
       async login(login, password) {
-        const m = await send<Me>('POST', '/api/auth/login', { login, password }, { notify: false });
+        let m = await send<Me>('POST', '/api/auth/login', { login, password }, { notify: false });
         setReason(null);
         setCsrfToken(m.csrfToken);
+        const chosen = consumeChosenLang();
+        if (chosen && chosen !== m.user.locale) {
+          m = await send<Me>('PATCH', '/api/auth/me', { locale: chosen }).catch(() => m);
+        }
         qc.setQueryData(ME_KEY, m);
         return m;
       },
       async logout() {
         try {
           await send('POST', '/api/auth/logout', undefined, { notify: false });
-        } catch {
-          /* сесія могла вже закінчитися — виходимо все одно */
-        }
+        } catch {}
         signOut('logout');
       },
       async changePassword(currentPassword, newPassword) {
@@ -114,6 +118,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         else if (qc.getQueryData(ME_KEY)) signOut('expired');
         return m;
       },
+      async setLanguage(lang) {
+        await applyLang(lang);
+        if (!qc.getQueryData(ME_KEY)) {
+          markLangChosen(lang);
+          return;
+        }
+        const m = await send<Me>('PATCH', '/api/auth/me', { locale: lang }).catch(() => null);
+        if (m) qc.setQueryData(ME_KEY, m);
+        void qc.invalidateQueries({ predicate: (q) => q.queryKey[0] !== ME_KEY[0] });
+      },
       hasRole: (...roles) => Boolean(me?.user.roles.some((r) => roles.includes(r))),
     }),
     [me, isLoading, reason, qc, setMe, signOut],
@@ -124,6 +138,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
 export function useAuth(): AuthState {
   const ctx = useContext(AuthContext);
-  if (!ctx) throw new Error('useAuth: немає AuthProvider');
+  if (!ctx) throw new Error('useAuth: no AuthProvider');
   return ctx;
 }

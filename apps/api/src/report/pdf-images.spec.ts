@@ -13,9 +13,9 @@ function png(w: number, h: number, v: (x: number, y: number) => number): Buffer 
 
 describe('зображення для PDF', () => {
   it('зменшення до maxSide усередненням блоків', () => {
-    const src = new Uint8Array([0, 100, 200, 100, 0, 100, 200, 100]); // 4×2
+    const src = new Uint8Array([0, 100, 200, 100, 0, 100, 200, 100]);
     expect(downscale(src, 4, 2, 2)).toEqual({ px: new Uint8Array([50, 150]), w: 2, h: 1 });
-    expect(downscale(src, 4, 2, 10).w).toBe(4); // менше — без змін
+    expect(downscale(src, 4, 2, 10).w).toBe(4);
   });
 
   it('знімок у PDF не більший за maxSide і лишається сірим', () => {
@@ -29,14 +29,14 @@ describe('зображення для PDF', () => {
     expect(out.data[0]).toBe(out.data[1]);
   });
 
-  it('теплова карта: слабка активація прозора, сильна — червона', () => {
+  it('теплова карта: слабка активація прозора, сильна: червона', () => {
     const base = png(4, 1, () => 128);
     const mask = png(4, 1, (x) => [0, 40, 200, 255][x]);
     const out = PNG.sync.read(reportOverlay(base, mask, 10, 1));
     const px = (i: number) => Array.from(out.data.subarray(i * 4, i * 4 + 3));
     expect(px(0)).toEqual([128, 128, 128]);
     expect(px(1)).toEqual([128, 128, 128]);
-    expect(px(3)[0]).toBeGreaterThan(px(3)[2]); // червоне переважає
+    expect(px(3)[0]).toBeGreaterThan(px(3)[2]);
     expect(jet(255)[0]).toBe(128);
     expect(alphaOf(40)).toBe(0);
     expect(alphaOf(200)).toBe(1);

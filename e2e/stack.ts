@@ -5,7 +5,6 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 export const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
-/** Облікові дані прогону: лише в test-results (не в git), паролі випадкові. */
 const CREDS = join(ROOT, 'e2e', 'test-results', '.credentials.json');
 
 export interface Account {
@@ -27,7 +26,6 @@ export const LOGINS = {
 } as const;
 const ROLES = { doctor: 'doctor', doctor2: 'doctor', technician: 'technician', admin: 'admin' } as const;
 
-/** Команда CLI користувачів у контейнері api (docker compose exec). */
 export function usersCli(args: string[], input?: string): string {
   return execFileSync('docker', ['compose', 'exec', '-T', 'api', 'node', 'dist/cli/users.js', ...args], {
     cwd: ROOT,
@@ -42,7 +40,17 @@ export function createAccounts(): Credentials {
   for (const key of Object.keys(LOGINS) as (keyof typeof LOGINS)[]) {
     const password = `e2e-${randomBytes(12).toString('base64url')}`;
     usersCli(
-      ['create', '--login', LOGINS[key], '--role', ROLES[key], '--password-stdin', '--update'],
+      [
+        'create',
+        '--login',
+        LOGINS[key],
+        '--role',
+        ROLES[key],
+        '--password-stdin',
+        '--update',
+        '--locale',
+        'uk',
+      ],
       `${password}\n`,
     );
     creds[key] = { login: LOGINS[key], password };
@@ -61,15 +69,11 @@ export function disableAccounts(): void {
   for (const login of Object.values(LOGINS)) {
     try {
       usersCli(['disable', '--login', login]);
-    } catch {
-      /* немає — нічого вимикати */
-    }
+    } catch {}
   }
   writeFileSync(CREDS, '{}');
 }
 
-// ---------------------------------------------------------------------------------------------- фаза 3
-/** Змінні кореневого .env (паролі Orthanc для перевірок через REST; у тести не логуються). */
 function rootEnv(): Record<string, string> {
   const text = readFileSync(join(ROOT, '.env'), 'utf8');
   return Object.fromEntries(
@@ -80,7 +84,6 @@ function rootEnv(): Record<string, string> {
   );
 }
 
-/** REST Orthanc (127.0.0.1:8042, лише з цієї машини) — перевірити, що саме збережено. */
 export async function orthanc(path: string, init: RequestInit = {}): Promise<Response> {
   const env = rootEnv();
   const auth = Buffer.from(`${env.ORTHANC_USER || 'mediscan'}:${env.ORTHANC_PASSWORD}`).toString('base64');
@@ -90,7 +93,6 @@ export async function orthanc(path: string, init: RequestInit = {}): Promise<Res
   });
 }
 
-/** Запит до БД від суперкористувача в контейнері postgres (лише читання в тестах). */
 export function psql(sql: string): string {
   return execFileSync(
     'docker',
@@ -102,10 +104,6 @@ export function psql(sql: string): string {
   ).trim();
 }
 
-/**
- * Знімок NIH ChestX-ray14 (демо-дані) за номером: тека images_001/images набору NIH (E2E_NIH_DIR), а якщо її немає
- * (Mac з компактною текою) — demo-pack/images цього репозиторію (pnpm demo:pack, ті самі знімки NIH).
- */
 export function nihPng(n = 0): { name: string; buffer: Buffer } {
   const nih = join(
     process.env.E2E_NIH_DIR ?? 'D:/diploma/breast-x-ray-analysis/BE/data/raw/nih-cxr14',

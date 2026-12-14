@@ -1,8 +1,11 @@
+import { useTranslation } from 'react-i18next';
 import { Autocomplete } from '@mantine/core';
 
 import { usePatients } from '../../api/client';
+import { patientLabel } from '../../lib/format';
 
-/** «Номер пацієнта в системі»: автодоповнення за П-… (лише внутрішні номери). Порожньо — новий пацієнт. */
+const CODE_QUERY = /^\s*(?:[ПпPp]\s*-?\s*)?№?\s*\d*\s*$/;
+
 export function PatientField({
   value,
   onChange,
@@ -17,19 +20,21 @@ export function PatientField({
   size?: 'md' | 'lg';
 }) {
   const { data } = usePatients(value);
-  const counts = new Map((data ?? []).map((p) => [p.code, p.studies]));
+  const { t } = useTranslation('upload');
+  const counts = new Map((data ?? []).map((p) => [patientLabel(p.code), p.studies]));
   return (
     <Autocomplete
       label={label}
       placeholder={placeholder}
       value={value}
       onChange={onChange}
-      data={(data ?? []).map((p) => p.code)}
+      data={CODE_QUERY.test(value) ? [...counts.keys()] : []}
+      filter={({ options }) => options}
       renderOption={({ option }) => (
         <span>
           {option.value}{' '}
           <span style={{ color: 'var(--ms-muted)', fontSize: 12 }}>
-            · досліджень: {counts.get(option.value) ?? 0}
+            · {t('patientStudies', { count: counts.get(option.value) ?? 0 })}
           </span>
         </span>
       )}

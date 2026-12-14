@@ -3,21 +3,12 @@ import { BlockList, isIP } from 'node:net';
 
 import { Logger } from '@nestjs/common';
 
-/**
- * Від кого api приймає X-Forwarded-For / X-Forwarded-Proto (Express «trust proxy»).
- *
- * Лише від власних проксі: loopback (розробка, тести) і контейнери nginx мережі compose (`web`, `viewer` —
- * TRUST_PROXY_HOSTS, їхні IP читаються з DNS docker і оновлюються кожні 30 с, бо після перезапуску контейнер може
- * отримати іншу адресу). Раніше довірялися всі приватні мережі (uniquelocal), тож будь-який комп'ютер лікарні міг
- * підставити собі чужу IP. nginx перезаписує X-Forwarded-For адресою з'єднання (apps/web/nginx/locations.conf).
- */
 export class TrustedProxies {
   private static readonly log = new Logger('TrustedProxies');
   private fixed = new BlockList();
   private hostIps = new Set<string>();
   private timer: NodeJS.Timeout | null = null;
 
-  /** spec — «loopback», IP або CIDR через кому (TRUST_PROXY); hosts — імена DNS (TRUST_PROXY_HOSTS). */
   constructor(
     spec: string,
     private readonly hosts: string[],
@@ -40,7 +31,6 @@ export class TrustedProxies {
     }
   }
 
-  /** Для express.set('trust proxy', …): чи довіряти адресі (безпосереднього співрозмовника або проксі в ланцюжку). */
   readonly trust = (addr: string): boolean => {
     const a = normalize(addr);
     const v = isIP(a);
@@ -48,15 +38,12 @@ export class TrustedProxies {
     return this.hostIps.has(a) || this.fixed.check(a, v === 4 ? 'ipv4' : 'ipv6');
   };
 
-  /** IP імен із TRUST_PROXY_HOSTS (ім'я, що не резолвиться, — пропускається: сервіс ще не запущено). */
   async refresh(): Promise<void> {
     const next = new Set<string>();
     for (const h of this.hosts) {
       try {
         for (const r of await lookup(h, { all: true })) next.add(normalize(r.address));
-      } catch {
-        /* контейнера ще немає — спробуємо при наступному оновленні */
-      }
+      } catch {}
     }
     const before = [...this.hostIps].sort().join(',');
     this.hostIps = next;
@@ -65,7 +52,6 @@ export class TrustedProxies {
       TrustedProxies.log.log(`Довірені проксі ${this.hosts.join(', ')}: ${after || 'немає'}`);
   }
 
-  /** Перше оновлення й далі кожні intervalMs (таймер не тримає процес). */
   async start(intervalMs = 30_000): Promise<void> {
     if (!this.hosts.length) return;
     await this.refresh();
@@ -79,7 +65,6 @@ export class TrustedProxies {
   }
 }
 
-/** «::ffff:172.18.0.5» -> «172.18.0.5». */
 function normalize(addr: string): string {
   return addr.startsWith('::ffff:') && isIP(addr.slice(7)) === 4 ? addr.slice(7) : addr;
 }

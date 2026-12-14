@@ -10,7 +10,6 @@ import { EventsService } from './events.service';
 @ApiTags('events')
 @Controller('events')
 export class EventsController {
-  /** Як часто перевіряти, чи сесія ще жива: після виходу або тайм-ауту потік закривається. */
   static sessionCheckMs = 15_000;
 
   constructor(
@@ -24,7 +23,7 @@ export class EventsController {
     summary: 'Потік подій (SSE), лише після входу',
     description:
       'Події: study.received, study.analyzed, study.failed, study.updated (data: {studyId, number, status, risk, ' +
-      'critical — критичні стани «ймовірно» для сигналу лікарю}); для ролей без «лікаря» risk і critical = null. ping — кожні 25 с. Після виходу чи тайм-ауту сесії потік закривається.',
+      'critical: критичні стани «ймовірно» для сигналу лікарю}); для ролей без «лікаря» risk і critical = null. ping: кожні 25 с. Після виходу чи тайм-ауту сесії потік закривається.',
   })
   stream(@CurrentSession() s: Session): Observable<MessageEvent> {
     const gone = interval(EventsController.sessionCheckMs).pipe(

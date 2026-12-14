@@ -1,15 +1,3 @@
-"""python -m simulator send --source <тека з PNG/JPG> --rate 10s --host localhost --port 4242 [--followups] [--bits 16]
-
-Приклади:
-  # 5 знімків NIH, з них 2 повторні (follow-up) для 2 пацієнтів — порівняння з попереднім знімком;
-  # попередні знімки датуються на добу раніше (--no-backdate-followups — усі сьогоднішньою датою)
-  python -m simulator send --source D:/data/nih-cxr14 --count 5 --followups --rate 3s
-  # потік «як з апарата»: знімок кожні 10 с, доки не зупините (Ctrl+C)
-  python -m simulator send --source D:/data/nih-cxr14 --count 0 --rate 10s
-  # 16-бітні DICOM (значення × 257) — повний шлях конвертації 12–16 біт
-  python -m simulator send --source D:/data/nih-cxr14 --count 3 --bits 16
-"""
-
 from __future__ import annotations
 
 import argparse
@@ -31,7 +19,6 @@ _RATE = re.compile(r"^\s*(\d+(?:\.\d+)?)\s*(ms|s|m)?\s*$")
 
 
 def parse_rate(text: str) -> float:
-    """'10s' / '500ms' / '2m' / '3' (секунди) -> секунди."""
     m = _RATE.match(text)
     if not m:
         raise argparse.ArgumentTypeError(f"інтервал: очікується 10s, 500ms, 2m або число секунд, отримано {text!r}")
@@ -50,7 +37,7 @@ def parser() -> argparse.ArgumentParser:
     s.add_argument(
         "--rate", type=parse_rate, default=10.0, help="інтервал між знімками: 10s, 500ms, 2m (за замовч. 10s)"
     )
-    s.add_argument("--count", type=int, default=5, help="скільки знімків надіслати; 0 — без кінця (за замовч. 5)")
+    s.add_argument("--count", type=int, default=5, help="скільки знімків надіслати; 0: без кінця (за замовч. 5)")
     s.add_argument("--followups", action="store_true", help="лише пацієнти з кількома знімками, по черзі (A1, B1, A2…)")
     s.add_argument("--per-patient", type=int, default=2, help="знімків на пацієнта в режимі --followups (за замовч. 2)")
     s.add_argument(
@@ -58,10 +45,16 @@ def parser() -> argparse.ArgumentParser:
         action=argparse.BooleanOptionalAction,
         default=None,
         help="попередні знімки пацієнта датуються на 1 добу раніше за кожен наступний "
-        "(за замовч. увімкнено з --followups; --no-backdate-followups — вимкнути)",
+        "(за замовч. увімкнено з --followups; --no-backdate-followups вимикає)",
     )
     s.add_argument("--bits", type=int, choices=(8, 16), default=8, help="8 (за замовч.) або 16 (значення × 257)")
     s.add_argument("--seed", type=int, default=2026, help="seed вибору знімків (детермінований)")
+    s.add_argument(
+        "--include-patients",
+        default="",
+        help="Patient ID NIH через кому, які обов'язково надіслати (з --followups), напр. 30437,2075",
+    )
+    s.add_argument("--exclude-patients", default="", help="Patient ID NIH через кому, яких не брати")
     s.add_argument("--host", default="localhost")
     s.add_argument("--port", type=int, default=4242)
     s.add_argument("--aet", default="SIMULATOR", help="AE Title симулятора (calling)")
@@ -80,16 +73,23 @@ def parser() -> argparse.ArgumentParser:
 
 
 def backdate_days(patient_keys: list[str]) -> list[int]:
-    """Скільки діб відняти від дати кожного знімка: стільки, скільки в черзі ще наступних знімків того самого
-    пацієнта. A1, B1, A2, B2 -> 1, 1, 0, 0: останній знімок пацієнта — сьогодні, попередній — учора і т. д.
-    Так у демо картка показує «порівняно з 10.11», а не з сьогоднішнім часом."""
     return [patient_keys[i + 1 :].count(k) for i, k in enumerate(patient_keys)]
 
 
 def run_send(args: argparse.Namespace) -> int:
     endless = args.count == 0
     batch = args.count if not endless else 1000
-    shots = select(args.source, batch, args.followups, args.per_patient, args.seed, args.csv)
+    split = lambda v: [x for x in (v or "").split(",") if x.strip()]  # noqa: E731
+    shots = select(
+        args.source,
+        batch,
+        args.followups,
+        args.per_patient,
+        args.seed,
+        args.csv,
+        include_patients=split(args.include_patients),
+        exclude_patients=split(args.exclude_patients),
+    )
     backdate = args.followups if args.backdate_followups is None else args.backdate_followups
     days_back = backdate_days([s.patient_key for s in shots]) if backdate else [0] * len(shots)
     patients = {k: i + 1 for i, k in enumerate(dict.fromkeys(s.patient_key for s in shots))}
@@ -130,21 +130,21 @@ def run_send(args: argparse.Namespace) -> int:
             label = f"[{i + 1}{'' if endless else '/' + str(len(shots))}] пацієнт {patients[shot.patient_key]}"
             label += f", знімок {shot.followup + 1 if args.followups else 1}, {shot.view}, {ds.Rows}×{ds.Columns}"
             if back:
-                label += f", дата −{back} доб."
+                label += f", дата -{back} доб."
             if args.save_dir:
                 (args.save_dir / f"{i + 1:04d}.dcm").write_bytes(to_bytes(ds))
             if args.dry_run:
-                log.info("%s — dry-run", label)
+                log.info("%s: dry-run", label)
             else:
                 try:
                     store(ae, ds, args.host, args.port, args.called_aet)
                     sent += 1
                     if truth_file is not None:
                         append_truth(truth_file, str(ds.StudyInstanceUID), shot)
-                    log.info("%s — надіслано", label)
+                    log.info("%s: надіслано", label)
                 except StoreError as e:
                     failed += 1
-                    log.error("%s — помилка: %s", label, e)
+                    log.error("%s: помилка: %s", label, e)
             i += 1
             if not endless and i >= len(shots):
                 break

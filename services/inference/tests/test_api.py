@@ -1,5 +1,3 @@
-"""Контракт HTTP-ендпоінтів і налаштувань (без еталонів; тести з моделлю пропускаються без пакета)."""
-
 from __future__ import annotations
 
 import sys
@@ -20,7 +18,6 @@ def _png(h: int = 300, w: int = 240) -> bytes:
     return buf.tobytes()
 
 
-# ------------------------------------------------------------------ без моделі
 def test_strip_paths():
     card = {
         "a": "C:\\data\\x.jpg",
@@ -54,7 +51,6 @@ def test_settings_defaults(monkeypatch):
     assert (s.device, s.threshold_method, s.triage_target, s.triage_key) == ("cpu", "f1", "0.98", "sens_98")
 
 
-# ------------------------------------------------------------------ з моделлю
 def test_health(client):
     r = client.get("/v1/health")
     assert r.status_code == 200
@@ -108,7 +104,7 @@ def test_heatmap_rejects_bad_class(client, disease_id):
 def test_triage_never_defers_unreliable(service):
     names = service.bundle.names
     probs = np.full(len(names), 0.01, np.float32)
-    probs[names.index("No Finding")] = 0.99  # score 0.01 — нижче будь-якого порогу
+    probs[names.index("No Finding")] = 0.99
     assert service.triage(probs, unreliable=False)["decision"] == "deferrable"
     assert service.triage(probs, unreliable=True)["decision"] == "review"
 
@@ -123,16 +119,13 @@ def test_mediscan_not_installed():
     assert importlib.util.find_spec("mediscan") is None, "у середовищі сервісу не має бути пакета mediscan"
 
 
-# ------------------------------------------------------------------ фаза 4: налаштування на запит
 def test_threshold_method_and_triage_target_per_request(client):
-    """Адміністратор змінює пороги й ціль сортування в api без перезапуску: вони приходять у запиті."""
     files = {"file": ("x.png", _png())}
     base = client.post("/v1/analyze", files=files).json()
     assert base["threshold_method"] == "f1"
     spec = client.post("/v1/analyze", files=files, data={"threshold_method": "spec90", "triage_target": "0.95"}).json()
     assert spec["threshold_method"] == "spec90"
     assert spec["triage"]["target_sensitivity"] == 0.95
-    # ті самі ймовірності, інший набір порогів
     by = lambda r: {p["name_en"]: p for p in r["predictions"]}  # noqa: E731
     b, sp = by(base), by(spec)
     assert {k: v["probability"] for k, v in sp.items()} == {k: v["probability"] for k, v in b.items()}
@@ -146,3 +139,26 @@ def test_health_lists_options(client):
     assert set(h["threshold_methods"]) == {"f1", "youden", "spec90"}
     assert set(h["triage_points"]) == {"0.95", "0.98"}
     assert 0 < h["triage_points"]["0.98"]["deferred_share"] < h["triage_points"]["0.95"]["deferred_share"] < 1
+    assert set(h["triage_points_test"]) == {"0.95", "0.98"}
+    test98 = h["triage_points_test"]["0.98"]
+    assert 0.9 < test98["sensitivity"] < 1 and test98["missed_abnormal"] > 0
+
+
+def test_health_thresholds_and_class_stats(client):
+    h = client.get("/v1/health").json()
+    assert {"f1", "spec90"} <= set(h["thresholds"])
+    assert 0 < h["thresholds"]["spec90"]["Fracture"] < 1
+    assert h["class_stats"] is None or all(0 < v["prevalence"] < 1 for v in h["class_stats"].values())
+
+
+def test_load_class_stats(tmp_path):
+    from inference.service import load_class_stats
+
+    assert load_class_stats(tmp_path) is None
+    (tmp_path / "class_stats.json").write_text(
+        '{"Fracture": {"prevalence": 0.04, "source": "mimic_trainval"}, "Bad": {"prevalence": 2}, "X": 1}',
+        encoding="utf-8",
+    )
+    assert load_class_stats(tmp_path) == {"Fracture": {"prevalence": 0.04, "source": "mimic_trainval"}}
+    (tmp_path / "class_stats.json").write_text("{not json", encoding="utf-8")
+    assert load_class_stats(tmp_path) is None

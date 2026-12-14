@@ -5,10 +5,6 @@ export interface CachedImage {
   etag: string;
 }
 
-/**
- * LRU-кеш PNG у пам'яті, обмежений за байтами. На диск нічого не пишеться: знімки зберігаються лише в Orthanc.
- * Після рестарту кеш порожній — PNG перераховуються сервісом моделі (render ~0.1 с, маска ~0.5 с).
- */
 export class ImageCache {
   private readonly items = new Map<string, CachedImage>();
   private bytes = 0;
@@ -19,7 +15,7 @@ export class ImageCache {
     const hit = this.items.get(key);
     if (hit) {
       this.items.delete(key);
-      this.items.set(key, hit); // свіжий — у кінець
+      this.items.set(key, hit);
     }
     return hit;
   }
@@ -42,7 +38,6 @@ export class ImageCache {
     return value;
   }
 
-  /** Спільний виклик для однакових ключів, поки PNG рахується (щоб 2 запити не рахували його двічі). */
   private readonly pending = new Map<string, Promise<CachedImage>>();
 
   async getOrCreate(key: string, make: () => Promise<Buffer>): Promise<CachedImage> {

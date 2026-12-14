@@ -1,9 +1,13 @@
-/** №0042 — внутрішній номер дослідження для UI. */
+import type { Lang } from '../i18n/messages';
+
 export function studyLabel(n: number): string {
   return `№${String(n).padStart(4, '0')}`;
 }
 
-/** Зсув поясу tz у момент utcMs, хвилини: настінний час у tz мінус UTC (Київ узимку = +120). */
+export function patientCodeLabel(code: string, lang: Lang): string {
+  return lang === 'en' ? code.replace(/^П-/, 'P-') : code;
+}
+
 export function tzOffsetMinutes(timeZone: string, utcMs: number): number {
   const parts = new Intl.DateTimeFormat('en-US', {
     timeZone,
@@ -27,19 +31,15 @@ export function tzOffsetMinutes(timeZone: string, utcMs: number): number {
   return Math.round((asUtc - utcMs) / 60_000);
 }
 
-/**
- * Настінний час у поясі timeZone -> момент UTC. Друга ітерація потрібна біля переходу на літній / зимовий час:
- * зсув у «наївний» момент і в справжній можуть відрізнятися на годину.
- */
 export function zonedWallTimeToUtc(wallAsUtcMs: number, timeZone: string): Date {
   const first = tzOffsetMinutes(timeZone, wallAsUtcMs);
   let utc = wallAsUtcMs - first * 60_000;
+  // Другий прохід потрібен біля переходу на літній і зимовий час
   const second = tzOffsetMinutes(timeZone, utc);
   if (second !== first) utc = wallAsUtcMs - second * 60_000;
   return new Date(utc);
 }
 
-/** «+0200» / «-0530» (DICOM TimezoneOffsetFromUTC) -> хвилини, або null. */
 export function parseDicomOffset(offset?: string | null): number | null {
   const m = /^([+-])(\d{2})(\d{2})$/.exec((offset ?? '').trim());
   if (!m) return null;
@@ -48,16 +48,10 @@ export function parseDicomOffset(offset?: string | null): number | null {
 }
 
 export interface DicomTimeOptions {
-  /** Пояс лікарні (IANA, напр. Europe/Kyiv): у ньому апарат записує StudyDate / StudyTime. */
   timeZone: string;
-  /** TimezoneOffsetFromUTC з DICOM, якщо апарат його пише — має перевагу над timeZone. */
   offset?: string | null;
 }
 
-/**
- * StudyDate (YYYYMMDD) + StudyTime (HHMMSS[.ffffff]) з DICOM -> момент UTC або null.
- * DICOM зберігає місцевий настінний час апарата без поясу, тож його треба тлумачити як час лікарні, а не як UTC.
- */
 export function parseDicomDateTime(
   date: string | null | undefined,
   time: string | null | undefined,
@@ -70,7 +64,6 @@ export function parseDicomDateTime(
   const [hh, mm, ss] = [Number(t.slice(0, 2) || 0), Number(t.slice(2, 4) || 0), Number(t.slice(4, 6) || 0)];
   const wall = Date.UTC(y, mo - 1, day, hh, mm, ss);
   const check = new Date(wall);
-  // відкидаємо неіснуючі дати й час (20261332, 256000) замість тихого переносу на наступний день
   if (
     check.getUTCFullYear() !== y ||
     check.getUTCMonth() !== mo - 1 ||

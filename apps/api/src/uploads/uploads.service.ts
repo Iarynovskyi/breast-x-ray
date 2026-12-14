@@ -8,7 +8,6 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 
-import { RISK_LABEL_UK } from '../analysis/risk';
 import { AuditService } from '../audit/audit.service';
 import { hasRole } from '../auth/roles';
 import type { Session } from '../auth/session.store';
@@ -21,7 +20,7 @@ import {
   OPAQUE_PID_RE,
   sniffKind,
 } from '../common/dicom';
-import { studyLabel } from '../common/format';
+import { patientCodeLabel, studyLabel } from '../common/format';
 import type { InputWarning } from '../common/types';
 import { APP_CONFIG, type AppConfig } from '../config/config';
 import type { Analysis, Patient, Study, Upload } from '../generated/prisma/client';
@@ -38,8 +37,10 @@ import type {
   UploadFormDto,
   UploadItemResultDto,
 } from './upload.dto';
+import { apiError } from '../common/api-error';
+import { analysisError, formatUploadError, uploadError } from '../analysis/analysis-error';
+import { warningReason, type WarningReason } from '../common/warnings';
 
-/** Файл з multipart (multer, у пам'яті). Ім'я файлу ніде не зберігається: може містити дані пацієнта. */
 export interface UploadedFileLike {
   buffer: Buffer;
   size: number;
@@ -48,18 +49,14 @@ export interface UploadedFileLike {
 export const KIND_LABEL: Record<FileKind, string> = { dicom: 'DICOM', jpeg: 'JPEG', png: 'PNG' };
 export const MAX_FILES = 20;
 
-/** «П-0187», «п0187», «187», «P-187» -> «П-0187»; null — не номер. */
 export function normalizePatientCode(raw: string | undefined): string | null {
   const m = /^\s*(?:[ПпPp]\s*-?\s*)?№?\s*0*(\d{1,9})\s*$/.exec(raw ?? '');
   return m ? `П-${m[1].padStart(4, '0')}` : null;
 }
 
-/** Причина ненадійності для статусу: перше серйозне попередження, з малої літери, без крапки. */
-function unreliableReason(warnings: InputWarning[]): string {
+function unreliableReason(warnings: InputWarning[]): WarningReason | null {
   const w = warnings.find((x) => x.severity === 'severe') ?? warnings[0];
-  if (!w) return 'потрібен повторний знімок';
-  const t = w.message.trim().replace(/[.\s]+$/, '');
-  return t.charAt(0).toLocaleLowerCase('uk-UA') + t.slice(1);
+  return w ? warningReason(w) : null;
 }
 
 interface Prepared {
@@ -67,7 +64,6 @@ interface Prepared {
   kind: FileKind;
   buffer: Buffer;
   meta?: DicomMeta;
-  /** DICOM: пацієнт за файлом (існуючий або null — новий), існуюче дослідження з тим самим UID. */
   filePatient?: Patient | null;
   filePatientHash?: string;
   existingStudy?: (Study & { patient: Patient }) | null;
@@ -79,11 +75,6 @@ type UploadRow = Upload & {
   study: (Study & { analysis: Analysis | null }) | null;
 };
 
-/**
- * Ручне завантаження: файл -> (JPEG / PNG загортається в DICOM Secondary Capture) -> Orthanc REST POST /instances ->
- * далі той самий конвеєр, що й для апарата (/changes -> черга -> аналіз). Рядок uploads створюється ДО відправки в
- * Orthanc, тож прийом бере з нього пацієнта і джерело manual (без гонок).
- */
 @Injectable()
 export class UploadsService {
   private readonly log = new Logger(UploadsService.name);
@@ -112,7 +103,6 @@ export class UploadsService {
     };
   }
 
-  // ------------------------------------------------------------------ пацієнти (автодоповнення)
   async patients(search: string): Promise<PatientOptionDto[]> {
     const digits = search.replace(/\D/g, '');
     const rows = await this.prisma.patient.findMany({
@@ -121,7 +111,6 @@ export class UploadsService {
       take: 10,
       include: { studies: { select: { receivedAt: true }, orderBy: { receivedAt: 'desc' } } },
     });
-    // «0187» шукає з початку номера: П-0187, П-1870…; спершу точний збіг
     const exact = normalizePatientCode(search);
     return rows
       .filter(
@@ -138,7 +127,6 @@ export class UploadsService {
       }));
   }
 
-  // ------------------------------------------------------------------ завантаження
   private async prepare(index: number, file: UploadedFileLike): Promise<Prepared> {
     const kind = sniffKind(file.buffer);
     if (!kind) {
@@ -146,8 +134,10 @@ export class UploadsService {
         index,
         kind: 'jpeg',
         buffer: file.buffer,
-        error:
-          'Непідтримуваний тип файлу: очікується DICOM, JPEG або PNG (перевіряється вміст, а не розширення)',
+        error: formatUploadError(
+          'UPLOAD_UNSUPPORTED_TYPE',
+          'expected DICOM, JPEG or PNG (the content is checked, not the extension)',
+        ),
       };
     }
     if (kind !== 'dicom') return { index, kind, buffer: file.buffer };
@@ -156,7 +146,12 @@ export class UploadsService {
       meta = await this.inference.dicomMeta(file.buffer);
     } catch (e) {
       if (e instanceof InferenceError && e.client) {
-        return { index, kind, buffer: file.buffer, error: `DICOM не прийнято: ${e.message}` };
+        return {
+          index,
+          kind,
+          buffer: file.buffer,
+          error: formatUploadError('UPLOAD_DICOM_REJECTED', e.message),
+        };
       }
       throw e;
     }
@@ -183,22 +178,32 @@ export class UploadsService {
     me: Session,
     ip: string | null,
   ): Promise<{ items: UploadItemResultDto[] }> {
-    if (!files.length) throw new BadRequestException('Додайте хоча б один файл');
-    if (files.length > MAX_FILES) throw new BadRequestException(`Не більше ${MAX_FILES} файлів за раз`);
+    if (!files.length) throw new BadRequestException(apiError('UPLOAD_NO_FILES', 'Add at least one file'));
+    if (files.length > MAX_FILES)
+      throw new BadRequestException(
+        apiError('UPLOAD_TOO_MANY_FILES', `At most ${MAX_FILES} files at once`, { max: MAX_FILES }),
+      );
     let selected: Patient | null = null;
     if (form.patientCode) {
       const code = normalizePatientCode(form.patientCode);
-      if (!code) throw new BadRequestException('Номер пацієнта має вигляд П-0042');
+      if (!code) {
+        throw new BadRequestException(
+          apiError('UPLOAD_BAD_PATIENT_CODE', 'Patient number looks like P-0042'),
+        );
+      }
       selected = await this.prisma.patient.findUnique({ where: { code } });
       if (!selected)
         throw new NotFoundException(
-          `Пацієнта ${code} у системі немає. Залиште поле порожнім для нового пацієнта.`,
+          apiError(
+            'UPLOAD_PATIENT_NOT_FOUND',
+            `Patient ${code} is not in the system. Leave the field empty for a new patient.`,
+            { code },
+          ),
         );
     }
     const prepared: Prepared[] = [];
     for (const [i, f] of files.entries()) prepared.push(await this.prepare(i, f));
 
-    // DICOM, де пацієнт у файлі інший, ніж вибраний у формі: без мовчазного злиття — спершу питаємо
     const conflicts = prepared.filter(
       (p) =>
         p.kind === 'dicom' && !p.error && selected && p.meta?.patient_id && p.filePatient?.id !== selected.id,
@@ -216,14 +221,12 @@ export class UploadsService {
     if (conflicts.length && !form.patientChoice) {
       throw new ConflictException({
         code: 'PATIENT_CONFLICT',
-        message:
-          `У ${conflicts.length === 1 ? 'файлі' : `${conflicts.length} файлах`} DICOM інший пацієнт, ніж ${selected!.code}. ` +
-          'Оберіть, до кого додати знімок.',
+        message: `${conflicts.length} DICOM file(s) belong to a patient other than ${patientCodeLabel(selected!.code, 'en')}. Choose where to add the image.`,
+        params: { count: conflicts.length, selected: selected!.code },
         selectedCode: selected!.code,
         conflicts: conflicts.map((c) => ({
           index: c.index,
           filePatientCode: c.filePatient?.code ?? null,
-          // знімок, що вже є в системі, лишається в дослідженні свого пацієнта
           canUseSelected: !c.existingStudy,
         })),
       });
@@ -234,7 +237,7 @@ export class UploadsService {
     let newPatient: Patient | null = null;
     for (const p of prepared) {
       if (p.error) {
-        results.push({ index: p.index, ok: false, upload: null, error: p.error });
+        results.push({ index: p.index, ok: false, upload: null, error: uploadError(p.error) });
         continue;
       }
       try {
@@ -250,7 +253,6 @@ export class UploadsService {
             patient = await this.prisma.patient.upsert({ where: { idHash }, create: { idHash }, update: {} });
           }
         } else {
-          // JPEG / PNG: вибраний пацієнт або один новий на весь запит (кілька фото одного пацієнта)
           patient = selected ?? newPatient ?? (newPatient = await this.newManualPatient());
         }
         const upload = await this.store(p, patient, form, device, me);
@@ -258,10 +260,10 @@ export class UploadsService {
       } catch (e) {
         const msg =
           e instanceof InferenceError && e.client
-            ? `Файл не прийнято: ${e.message}`
-            : `Не вдалося зберегти знімок: ${(e as Error).message}`;
+            ? formatUploadError('UPLOAD_FILE_REJECTED', e.message)
+            : formatUploadError('UPLOAD_STORE_FAILED', (e as Error).message);
         this.log.warn(`Завантаження файлу ${p.index + 1}: ${msg}`);
-        results.push({ index: p.index, ok: false, upload: null, error: msg });
+        results.push({ index: p.index, ok: false, upload: null, error: uploadError(msg) });
       }
     }
 
@@ -277,7 +279,8 @@ export class UploadsService {
         rejected: files.length - stored,
         kinds,
         device,
-        patient: selected?.code ?? (newPatient ? `${newPatient.code} (новий)` : null),
+        patient: selected?.code ?? newPatient?.code ?? null,
+        newPatient: !selected && Boolean(newPatient),
         patientChoice: form.patientChoice ?? null,
         uploads: results.filter((r) => r.ok).map((r) => r.upload!.id),
       },
@@ -288,7 +291,6 @@ export class UploadsService {
 
   private async newManualPatient(): Promise<Patient> {
     const opaqueId = newOpaqueId();
-    // idHash — від непрозорого PatientID: той самий, що отримав би прийом з цього DICOM без рядка uploads
     const idHash = patientIdHash(this.config.PATIENT_ID_SECRET, `${OPAQUE_PID_PREFIX}${opaqueId}`, '');
     return this.prisma.patient.create({ data: { idHash, opaqueId } });
   }
@@ -305,7 +307,6 @@ export class UploadsService {
     return `${OPAQUE_PID_PREFIX}${again.opaqueId}`;
   }
 
-  /** Рядок uploads («очікуване завантаження») -> Orthanc -> зв'язок з дослідженням, якщо прийом уже встиг. */
   private async store(
     p: Prepared,
     patient: Patient,
@@ -330,6 +331,7 @@ export class UploadsService {
         sop_uid: uids.sop,
         patient_id: await this.opaquePatientId(patient),
         view_position: (view ?? '') as '' | 'PA' | 'AP',
+        lang: this.config.RESULTS_LANG,
         date: now.date,
         time: now.time,
         tz_offset: now.offset,
@@ -357,69 +359,51 @@ export class UploadsService {
     } catch (e) {
       await this.prisma.upload.update({
         where: { id: row.id },
-        data: { error: 'Не вдалося передати знімок в Orthanc' },
+        data: { error: formatUploadError('UPLOAD_ORTHANC_FAILED', (e as Error).message) },
       });
       throw e;
     }
     if (p.kind !== 'dicom' && !p.existingStudy) {
-      // JPEG / PNG — нове дослідження з одного знімка: аналіз одразу (без очікування StableStudy) і першим у черзі
       const study = await this.ingest.onSingleImageUploaded(orthancStudy);
       if (study) await this.ingest.linkUploads(study);
     } else {
-      // DICOM може бути частиною дослідження з кількох файлів — чекаємо StableStudy (у черзі — теж з пріоритетом)
       const study = await this.prisma.study.findUnique({ where: { studyInstanceUid: uids.study } });
       if (study) await this.ingest.linkUploads(study);
     }
     return this.prisma.upload.findUniqueOrThrow({ where: { id: row.id } });
   }
 
-  // ------------------------------------------------------------------ список і перегляд
   private async row(id: string, me: Session): Promise<UploadRow> {
     const u = await this.prisma.upload.findUnique({
       where: { id },
       include: { patient: true, study: { include: { analysis: true } } },
     });
-    // чужі завантаження для лаборанта не існують (404, а не 403: не розкриваємо, що такий запис є)
     if (!u || (u.userId !== me.userId && !hasRole(me.roles, 'doctor'))) {
-      throw new NotFoundException('Завантаження не знайдено');
+      throw new NotFoundException(apiError('UPLOAD_NOT_FOUND', 'Upload not found'));
     }
     return u;
   }
 
   toDto(u: UploadRow, withResults: boolean): UploadDto {
     const s = u.study;
-    const warnings = ((s?.analysis?.inputWarnings ?? []) as unknown as InputWarning[]).map((w) => ({
-      code: w.code,
-      severity: w.severity,
-      message: w.message,
-    }));
+    const warnings = ((s?.analysis?.inputWarnings ?? []) as unknown as InputWarning[]).map(warningReason);
     let stage: string;
-    let stageLabel: string;
-    let stageReason: string | null = null;
+    let stageReason: WarningReason | null = null;
     if (u.error) {
       stage = 'error';
-      stageLabel = `Помилка: ${u.error}`;
-      stageReason = u.error;
     } else if (!s) {
       stage = 'uploaded';
-      stageLabel = 'Завантажено';
     } else if (s.status === 'received' || s.status === 'analyzing') {
       stage = 'analyzing';
-      stageLabel = 'Аналіз…';
     } else if (s.status === 'failed') {
       stage = 'failed';
-      stageLabel = 'Помилка аналізу';
     } else if (s.unreliable) {
       stage = 'unreliable';
       stageReason = unreliableReason(warnings);
-      stageLabel = `Ненадійний: ${stageReason}`;
     } else if (s.status === 'reviewed') {
       stage = 'reviewed';
-      stageLabel = 'Переглянуто лікарем';
     } else {
       stage = 'done';
-      stageLabel =
-        withResults && s.risk ? `Готово · ${RISK_LABEL_UK[s.risk].toLocaleLowerCase('uk-UA')}` : 'Готово';
     }
     return {
       id: u.id,
@@ -432,14 +416,12 @@ export class UploadsService {
       studyId: s?.id ?? null,
       numberLabel: s ? studyLabel(s.number) : null,
       stage,
-      stageLabel,
       stageReason,
       warnings,
       risk: withResults ? (s?.risk ?? null) : null,
-      riskLabel: withResults && s?.risk ? RISK_LABEL_UK[s.risk] : null,
       viewPosition: u.viewPosition,
-      viewLabel: viewInfo(u.viewPosition ?? s?.viewPosition, s?.analysis ?? null).label,
-      error: s?.status === 'failed' ? s.error : u.error,
+      viewCode: viewInfo(u.viewPosition ?? s?.viewPosition, s?.analysis ?? null).code,
+      error: u.error ? uploadError(u.error) : s?.status === 'failed' ? analysisError(s.error) : null,
     };
   }
 
@@ -447,7 +429,6 @@ export class UploadsService {
     return this.toDto(await this.row(id, me), hasRole(me.roles, 'doctor'));
   }
 
-  /** Мої завантаження (новіші спершу). */
   async mine(me: Session, q: { device?: 'desktop' | 'mobile'; limit: number }): Promise<UploadDto[]> {
     const rows = await this.prisma.upload.findMany({
       where: { userId: me.userId, ...(q.device ? { device: q.device } : {}) },
@@ -459,10 +440,10 @@ export class UploadsService {
     return rows.map((r) => this.toDto(r, doctor));
   }
 
-  /** PNG саме завантаженого знімка (як бачить модель) — без результатів моделі й теплової карти. */
   async image(id: string, me: Session): Promise<CachedImage> {
     const u = await this.row(id, me);
-    if (!u.orthancInstanceId) throw new NotFoundException('Знімок ще не збережено');
+    if (!u.orthancInstanceId)
+      throw new NotFoundException(apiError('UPLOAD_IMAGE_NOT_STORED', 'The image is not stored yet'));
     const inst = u.orthancInstanceId;
     return this.cache.getOrCreate(`${inst}:render`, async () =>
       this.inference.render(await this.orthanc.instanceFile(inst)),

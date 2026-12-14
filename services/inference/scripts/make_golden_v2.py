@@ -1,12 +1,3 @@
-"""Очікувані відповіді «v2» для синтетичних входів (tests/synthetic.py) -> tests/golden_v2/.
-
-Входи без даних пацієнтів і генеруються детерміновано, тож у репо лежать лише JSON-відповіді.
-Перегенеровувати лише після свідомої зміни поведінки (guard, пороги, пакет моделі) і переглядати diff.
-
-    cd services/inference
-    .venv\\Scripts\\python -X utf8 scripts/make_golden_v2.py
-"""
-
 from __future__ import annotations
 
 import json
@@ -28,8 +19,8 @@ OUT = ROOT / "tests" / "golden_v2"
 
 
 def main() -> int:
-    warnings.filterwarnings("ignore", category=FutureWarning)  # torch.jit.load deprecated
-    os.environ.setdefault("TRIAGE_TARGET", "0.95")  # еталони записані з 0.95; за замовчуванням сервісу — 0.98
+    warnings.filterwarnings("ignore", category=FutureWarning)
+    os.environ.setdefault("TRIAGE_TARGET", "0.95")
     s = Settings.from_env()
     if (s.device, s.threshold_method, s.triage_target) != ("cpu", "f1", "0.95"):
         print("Еталони v2 пишуться з DEVICE=cpu, THRESHOLD_METHOD=f1, TRIAGE_TARGET=0.95", file=sys.stderr)
@@ -50,8 +41,7 @@ def main() -> int:
         "settings": {"device": "cpu", "threshold_method": "f1", "triage_target": 0.95, "backend": s.classifier_backend},
         "bundle": {"classifier_run": card["classifier"]["run"], "created_at": card["created_at"]},
         "items": items,
-        "note": "синтетика без даних пацієнтів; synthetic_gray і synthetic_rot_noise — ті самі входи, що в еталонах "
-        "етапу A (v1), відповіді змінено guard v2",
+        "note": "синтетика без даних пацієнтів",
     }
     (OUT / "manifest.json").write_text(json.dumps(manifest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     return 0

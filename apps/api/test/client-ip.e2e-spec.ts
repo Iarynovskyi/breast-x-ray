@@ -1,8 +1,3 @@
-/**
- * e2e: справжня IP клієнта за проксі (ручне тестування на macOS, 13.11.2026). api приймає X-Forwarded-For лише від
- * довірених проксі (тут — «localhost» через DNS, як web / viewer у compose); журнал і обмеження входу за IP бачать
- * адресу клієнта, а дві різні IP не блокують одна одну.
- */
 import type { INestApplication } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import { Redis } from 'ioredis';
@@ -51,7 +46,6 @@ beforeAll(async () => {
     INFERENCE_URL: 'http://127.0.0.1:9',
     PATIENT_ID_SECRET: 'e2e-secret-0123456789abcdef',
     ORTHANC_POLL_ENABLED: 'false',
-    // як у compose: явних IP немає, проксі — за іменем (тут localhost замість web / viewer)
     TRUST_PROXY: '',
     TRUST_PROXY_HOSTS: 'localhost',
     LOGIN_IP_MAX_FAILS: '3',
@@ -75,7 +69,6 @@ describe('IP клієнта за проксі', () => {
   it('невдалі входи з IP A блокують лише A; вхід з IP B працює', async () => {
     const codes: number[] = [];
     for (let i = 0; i < 5; i++) codes.push((await login(A, `ip-nobody-${i}`, 'wrong-password-123')).status);
-    // 3 дозволені невдачі, 4-та перевищує межу (блокування), 5-та вже 429
     expect(codes.slice(0, 4)).toEqual([401, 401, 401, 401]);
     expect(codes[4]).toBe(429);
     await login(A, 'ip-doc', PASSWORD).expect(429);
@@ -94,7 +87,7 @@ describe('IP клієнта за проксі', () => {
     expect(rows.some((r) => r.ip === '127.0.0.1' || r.ip === '::ffff:127.0.0.1')).toBe(false);
   });
 
-  it('ланцюжок X-Forwarded-For: береться найправіша недовірена адреса, підставлена клієнтом ліворуч — ні', async () => {
+  it('ланцюжок X-Forwarded-For: береться найправіша недовірена адреса, підставлена клієнтом ліворуч ігнорується', async () => {
     await login('203.0.113.9, 198.51.100.30', 'ip-nobody-x', 'wrong-password-123').expect(401);
     const last = await app.get(PrismaService).auditLog.findFirst({
       where: { action: 'login_failed' },

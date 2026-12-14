@@ -21,7 +21,6 @@ import { ReviewsService } from './reviews.service';
 
 const ip = (req: Request) => req.ip ?? null;
 
-/** Рецензія лікаря: «В роботі», оцінки по станах, висновок, підтвердження. Лише для ролі «лікар». */
 @ApiTags('reviews')
 @Roles('doctor')
 @Controller('studies/:id')
@@ -64,7 +63,7 @@ export class ReviewsController {
   @Put('review')
   @ApiOperation({
     summary: 'Автозбереження чернетки: оцінки (повний набір) і висновок',
-    description: '409 — підтверджено або в роботі в іншого лікаря. У журнал — раз на 10 хв (review_saved).',
+    description: '409: підтверджено або в роботі в іншого лікаря. У журнал раз на 10 хв (review_saved).',
   })
   @ApiOkResponse({ type: ReviewStateDto })
   save(
@@ -81,7 +80,7 @@ export class ReviewsController {
   @ApiOperation({
     summary: 'Підтвердити висновок -> статус «Переглянуто»',
     description:
-      'Можна передати останні зміни разом із підтвердженням. Повторне підтвердження — 409 з поясненням.',
+      'Можна передати останні зміни разом із підтвердженням. Повторне підтвердження дає 409 з поясненням.',
   })
   @ApiOkResponse({ type: ReviewStateDto })
   confirm(
@@ -97,7 +96,8 @@ export class ReviewsController {
   @HttpCode(200)
   @ApiOperation({
     summary: 'Скасувати підтвердження (з причиною)',
-    description: 'Той самий лікар протягом 24 год або адміністратор з роллю лікаря. Причина — у журнал дій.',
+    description:
+      'Той самий лікар протягом 24 год або адміністратор з роллю лікаря. Причина пишеться в журнал дій.',
   })
   @ApiOkResponse({ type: ReviewStateDto })
   unconfirm(

@@ -1,5 +1,3 @@
-"""DICOM -> зображення (inference/dicom.py) і DICOM-ендпоінти на синтетиці (без даних пацієнтів, без GOLDEN_DIR)."""
-
 from __future__ import annotations
 
 import cv2
@@ -12,7 +10,6 @@ from tests.dicom_utils import make_dicom, make_mr
 
 
 def chest_like(h: int = 300, w: int = 240, seed: int = 3) -> np.ndarray:
-    """Плавні «структури» + шум, uint8, з повним діапазоном 0..255."""
     rng = np.random.default_rng(seed)
     yy, xx = np.mgrid[0:h, 0:w] / max(h, w)
     img = 120 + 80 * np.sin(6 * xx) * np.cos(4 * yy) + rng.normal(0, 8, (h, w))
@@ -23,10 +20,9 @@ def chest_like(h: int = 300, w: int = 240, seed: int = 3) -> np.ndarray:
 
 def raw12(h: int = 300, w: int = 240) -> np.ndarray:
     g = chest_like(h, w).astype(np.float64)
-    return np.rint(300 + g / 255 * 3500).astype(np.uint16)  # 12 біт, не на весь діапазон
+    return np.rint(300 + g / 255 * 3500).astype(np.uint16)
 
 
-# ---------------------------------------------------------------- перетворення
 def test_8bit_monochrome2_is_passthrough():
     g = chest_like()
     img = dicom_to_image(make_dicom(g))
@@ -52,7 +48,6 @@ def test_16bit_x257_equals_8bit_without_histeq(photometric):
 
 
 def test_12bit_mimic_recipe():
-    """>8 біт: min-max (відкидання дробової частини) -> equalizeHist, як у MIMIC-CXR-JPG."""
     r = raw12()
     img = dicom_to_image(make_dicom(r, bits=12))
     f = r.astype(np.float64)
@@ -65,7 +60,6 @@ def test_12bit_monochrome1_inverts_before_histeq():
     r = raw12()
     a = dicom_to_image(make_dicom(r, bits=12)).rgb
     b = dicom_to_image(make_dicom(4095 - r, bits=12, photometric="MONOCHROME1")).rgb
-    # Інверсія йде після min-max (порядок MIMIC): floor проти ceil дає ±1 рівень до вирівнювання гістограми.
     a0, b0 = a[..., 0].astype(np.float64), b[..., 0].astype(np.float64)
     assert np.abs(a0 - b0).mean() < 1.5
     assert np.corrcoef(a0.ravel(), b0.ravel())[0, 1] > 0.999
@@ -83,13 +77,12 @@ def test_voi_is_ignored_by_default_and_applied_on_request():
     r = raw12()
     plain = dicom_to_image(make_dicom(r, bits=12)).rgb
     with_window = make_dicom(r, bits=12, window=(2000.0, 1000.0))
-    assert (dicom_to_image(with_window).rgb == plain).all()  # як MIMIC: вікно не застосовується
+    assert (dicom_to_image(with_window).rgb == plain).all()
     applied = dicom_to_image(with_window, voi="apply")
     assert applied.info["voi_lut"]
     assert not (applied.rgb == plain).all()
 
 
-# JPEG Lossless SV1 / Baseline: декодер є (pylibjpeg-libjpeg), а енкодера в pydicom немає — тест-вхід не зібрати.
 @pytest.mark.parametrize("ts", [RLELossless, JPEGLSLossless, JPEG2000Lossless], ids=lambda u: u.name)
 @pytest.mark.parametrize("bits", [8, 12])
 def test_lossless_compression_is_bitwise(ts, bits):
@@ -127,7 +120,6 @@ def test_bad_input(data, msg):
         dicom_to_image(data)
 
 
-# ---------------------------------------------------------------- ендпоінти
 def _post(client, url, data, name="x.dcm", **form):
     return client.post(url, files={"file": (name, data, "application/dicom")}, data=form)
 
@@ -139,7 +131,7 @@ def test_analyze_dicom_contract(client):
     assert j["image"] == {"width": 240, "height": 300}
     assert j["dicom"]["modality"] == "DX" and j["dicom"]["bits_stored"] == 8
     assert len(j["predictions"]) == 14 and j["triage"]["decision"] in ("review", "deferrable")
-    for k in ("PatientID", "PatientName", "TEST-0001", "ANON^TEST"):  # даних пацієнта у відповіді немає
+    for k in ("PatientID", "PatientName", "TEST-0001", "ANON^TEST"):
         assert k not in r.text
 
 
@@ -173,8 +165,7 @@ def test_render_dicom_and_png(client):
         r = _post(client, "/v1/render", data)
         assert r.status_code == 200 and r.headers["content-type"] == "image/png"
         out = cv2.imdecode(np.frombuffer(r.content, np.uint8), cv2.IMREAD_UNCHANGED)
-        assert out.shape == g.shape  # одноканальна, розмір оригіналу (до resize і pad)
-    # 8 біт: render побітово дорівнює входу
+        assert out.shape == g.shape
     out = cv2.imdecode(np.frombuffer(_post(client, "/v1/render", make_dicom(g)).content, np.uint8), -1)
     assert (out == g).all()
 
@@ -192,7 +183,7 @@ def test_heatmap_mask_size_and_formats(client):
     m2 = client.post(
         "/v1/heatmap", files={"file": ("x.png", png, "image/png")}, data={"disease_id": "9", "format": "mask"}
     )
-    assert m2.status_code == 200 and m2.content == m.content  # той самий вхід — та сама маска
+    assert m2.status_code == 200 and m2.content == m.content
     old = client.post("/v1/heatmap", files={"file": ("x.png", png, "image/png")}, data={"disease_id": "9"})
     assert cv2.imdecode(np.frombuffer(old.content, np.uint8), cv2.IMREAD_COLOR).shape == (256, 256, 3)
     bad = _post(client, "/v1/heatmap-dicom", png, disease_id="9")

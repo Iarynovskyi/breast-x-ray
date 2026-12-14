@@ -3,16 +3,18 @@ import '@mantine/charts/styles.css';
 import { BarChart } from '@mantine/charts';
 import { Alert, Button, Skeleton, TextInput } from '@mantine/core';
 import { useState } from 'react';
+import { useTranslation } from 'react-i18next';
 
-import { ApiError, useStats, verdictsCsvUrl } from '../api/client';
+import { errorText, useStats, verdictsCsvUrl } from '../api/client';
 import type { Stats } from '../api/types';
 import { useAuth } from '../auth/AuthProvider';
 import { Disclaimer } from '../components/Disclaimer';
+import i18n, { intlLocale } from '../i18n';
+import { className, num, pct as pctFmt } from '../lib/format';
 
 type Preset = 'today' | '7' | '30' | 'custom';
 
 const pad = (n: number) => String(n).padStart(2, '0');
-/** Дата YYYY-MM-DD у поясі браузера (на робочих місцях лікарні — пояс лікарні). */
 export function isoDate(d: Date): string {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 }
@@ -24,12 +26,20 @@ export function presetRange(p: Exclude<Preset, 'custom'>, now = new Date()): { f
   return { from: isoDate(f), to };
 }
 
-const pct = (x: number | null) => (x === null ? '—' : `${Math.round(x * 100)}%`);
+const pct = (x: number | null) => (x === null ? '-' : pctFmt(x));
 const minutes = (x: number | null) =>
-  x === null ? '—' : x < 1 ? '< 1 хв' : x < 60 ? `${Math.round(x)} хв` : `${(x / 60).toFixed(1)} год`;
-const nf = new Intl.NumberFormat('uk-UA');
-const dayLabel = (iso: string) => `${iso.slice(8, 10)}.${iso.slice(5, 7)}`;
-const METHOD_UK: Record<string, string> = { f1: 'F1', youden: 'Youden', spec90: 'специфічність 90%' };
+  x === null
+    ? '-'
+    : x < 1
+      ? i18n.t('stats:min.lt1')
+      : x < 60
+        ? i18n.t('stats:min.m', { m: Math.round(x) })
+        : i18n.t('stats:min.h', { h: num(x / 60, 1) });
+const nf = (v: number) => new Intl.NumberFormat(intlLocale()).format(v);
+const dayLabel = (iso: string) =>
+  new Intl.DateTimeFormat(intlLocale(), { day: '2-digit', month: '2-digit', timeZone: 'UTC' }).format(
+    new Date(`${iso}T00:00:00Z`),
+  );
 
 const card: React.CSSProperties = {
   background: 'var(--ms-surface)',
@@ -38,12 +48,14 @@ const card: React.CSSProperties = {
 };
 
 function Kpi({
+  id,
   label,
   value,
   sub,
   tone,
   loading,
 }: {
+  id: string;
   label: string;
   value: string;
   sub: React.ReactNode;
@@ -68,7 +80,7 @@ function Kpi({
       {loading ? (
         <Skeleton height={30} width={90} />
       ) : (
-        <span style={{ fontSize: 28, fontWeight: 700, lineHeight: 1.1 }} data-testid={`kpi-${label}`}>
+        <span style={{ fontSize: 28, fontWeight: 700, lineHeight: 1.1 }} data-testid={`kpi-${id}`}>
           {value}
         </span>
       )}
@@ -82,34 +94,34 @@ function Kpi({
 }
 
 function DaysChart({ s }: { s: Stats }) {
+  const { t } = useTranslation('stats');
   const empty = s.byDay.every((d) => d.high + d.mid + d.low + d.other === 0);
   return (
-    <section
-      aria-label="Надходження за днями і ризиком"
-      style={{ ...card, flex: '3 1 520px', padding: 18, minWidth: 0 }}
-    >
-      <h2 style={{ margin: '0 0 12px', fontSize: 16, fontWeight: 700 }}>Надходження за днями і ризиком</h2>
+    <section aria-label={t('days.title')} style={{ ...card, flex: '3 1 480px', padding: 18, minWidth: 0 }}>
+      <h2 style={{ margin: '0 0 12px', fontSize: 16, fontWeight: 700 }}>{t('days.title')}</h2>
       {empty ? (
-        <span style={{ color: 'var(--ms-muted)' }}>За цей період досліджень не надходило.</span>
+        <span style={{ color: 'var(--ms-muted)' }}>{t('days.empty')}</span>
       ) : (
         <BarChart
-          h={260}
+          h={280}
           data={s.byDay.map((d) => ({
             day: dayLabel(d.date),
-            Першочергово: d.high,
-            Переглянути: d.mid,
-            'Можна відкласти': d.low,
-            'Ненадійні / без аналізу': d.other,
+            high: d.high,
+            mid: d.mid,
+            low: d.low,
+            other: d.other,
           }))}
           dataKey="day"
           type="stacked"
           withLegend
           legendProps={{ verticalAlign: 'top', height: 36 }}
+          xAxisLabel={t('days.xAxis')}
+          yAxisLabel={t('days.yAxis')}
           series={[
-            { name: 'Першочергово', color: 'var(--ms-chart-high)' },
-            { name: 'Переглянути', color: 'var(--ms-chart-mid)' },
-            { name: 'Можна відкласти', color: 'var(--ms-chart-low)' },
-            { name: 'Ненадійні / без аналізу', color: 'var(--ms-chart-other)' },
+            { name: 'high', label: t('common:risk.high'), color: 'var(--ms-chart-high)' },
+            { name: 'mid', label: t('common:risk.mid'), color: 'var(--ms-chart-mid)' },
+            { name: 'low', label: t('common:risk.low'), color: 'var(--ms-chart-low)' },
+            { name: 'other', label: t('days.other'), color: 'var(--ms-chart-other)' },
           ]}
           tickLine="none"
           gridAxis="y"
@@ -122,19 +134,13 @@ function DaysChart({ s }: { s: Stats }) {
 }
 
 function AgreementByClass({ s }: { s: Stats }) {
+  const { t } = useTranslation('stats');
   return (
-    <section
-      aria-label="Згода лікарів по станах"
-      style={{ ...card, flex: '2 1 360px', padding: 18, minWidth: 0 }}
-    >
-      <h2 style={{ margin: '0 0 4px', fontSize: 16, fontWeight: 700 }}>Згода лікарів по станах</h2>
-      <span style={{ color: 'var(--ms-muted)', fontSize: 12 }}>
-        Частка оцінок «згоден». Мала згода (нижче 85%) — сигнал перевірити модель на цьому стані.
-      </span>
+    <section aria-label={t('agree.title')} style={{ ...card, flex: '2 1 340px', padding: 18, minWidth: 0 }}>
+      <h2 style={{ margin: '0 0 4px', fontSize: 16, fontWeight: 700 }}>{t('agree.title')}</h2>
+      <span style={{ color: 'var(--ms-muted)', fontSize: 12 }}>{t('agree.hint')}</span>
       {s.byClass.length === 0 ? (
-        <p style={{ color: 'var(--ms-muted)', margin: '14px 0 0' }}>
-          За цей період лікарі ще не оцінювали стани.
-        </p>
+        <p style={{ color: 'var(--ms-muted)', margin: '14px 0 0' }}>{t('agree.empty')}</p>
       ) : (
         <ul
           style={{
@@ -162,7 +168,7 @@ function AgreementByClass({ s }: { s: Stats }) {
                 style={{ fontSize: 13, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}
                 title={c.className}
               >
-                {c.nameUk}
+                {className(c.className)}
               </span>
               <span
                 aria-hidden
@@ -191,7 +197,7 @@ function AgreementByClass({ s }: { s: Stats }) {
                 }}
               >
                 {Math.round(c.share * 100)}% · {c.total}
-                {c.low && <span className="ms-visually-hidden"> (мала згода)</span>}
+                {c.low && <span className="ms-visually-hidden">{t('agree.low')}</span>}
               </span>
             </li>
           ))}
@@ -201,11 +207,8 @@ function AgreementByClass({ s }: { s: Stats }) {
   );
 }
 
-/**
- * Статистика (лікар і адміністратор). Усе — з БД за вибраний період (дні в поясі лікарні).
- * Головна метрика безпеки сортування — відкладені («можна відкласти»), у яких лікар побачив патологію.
- */
 export function StatsPage() {
+  const { t } = useTranslation('stats');
   const { hasRole } = useAuth();
   const [preset, setPreset] = useState<Preset>('7');
   const [custom, setCustom] = useState(() => presetRange('7'));
@@ -239,29 +242,30 @@ export function StatsPage() {
         }}
       >
         <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-          <h1 style={{ margin: 0, fontSize: 24, fontWeight: 700 }}>Статистика</h1>
+          <h1 style={{ margin: 0, fontSize: 24, fontWeight: 700 }}>{t('title')}</h1>
           <span style={{ color: 'var(--ms-muted)' }}>
             {s
-              ? `${s.period.from === s.period.to ? dayLabel(s.period.from) : `${dayLabel(s.period.from)} – ${dayLabel(s.period.to)}`} · `
+              ? `${s.period.from === s.period.to ? dayLabel(s.period.from) : `${dayLabel(s.period.from)}-${dayLabel(s.period.to)}`} · `
               : ''}
-            дані з бази системи{isFetching && !isLoading ? ' · оновлення…' : ''}
+            {t('fromDb')}
+            {isFetching && !isLoading ? t('worklist:updating') : ''}
           </span>
         </div>
         <div
           style={{ display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'flex-end' }}
           role="group"
-          aria-label="Період"
+          aria-label={t('period.label')}
         >
-          {presetBtn('today', 'Сьогодні')}
-          {presetBtn('7', '7 днів')}
-          {presetBtn('30', '30 днів')}
-          {presetBtn('custom', 'Свій період')}
+          {presetBtn('today', t('period.today'))}
+          {presetBtn('7', t('period.days', { count: 7 }))}
+          {presetBtn('30', t('period.days', { count: 30 }))}
+          {presetBtn('custom', t('period.custom'))}
           {preset === 'custom' && (
             <>
               <TextInput
                 type="date"
                 size="sm"
-                label="Від"
+                label={t('period.from')}
                 value={custom.from}
                 max={custom.to}
                 onChange={(e) => setCustom({ ...custom, from: e.currentTarget.value })}
@@ -269,7 +273,7 @@ export function StatsPage() {
               <TextInput
                 type="date"
                 size="sm"
-                label="До"
+                label={t('period.to')}
                 value={custom.to}
                 min={custom.from}
                 onChange={(e) => setCustom({ ...custom, to: e.currentTarget.value })}
@@ -280,53 +284,58 @@ export function StatsPage() {
             <Button
               component="a"
               variant="outline"
+              className="ms-btn-outline"
               size="sm"
               href={valid ? verdictsCsvUrl(range.from, range.to) : undefined}
               download
               disabled={!valid}
             >
-              Експорт CSV оцінок
+              {t('csv')}
             </Button>
           )}
         </div>
       </header>
 
       {error && (
-        <Alert color="red" title="Не вдалося завантажити статистику">
-          {error instanceof ApiError
-            ? error.message
-            : 'Сервер недоступний. Перевірте підключення і спробуйте ще раз.'}
+        <Alert color="red" title={t('loadError')}>
+          {errorText(error)}
         </Alert>
       )}
 
-      <section style={{ display: 'flex', flexWrap: 'wrap', gap: 14 }} aria-label="Підсумки за період">
+      <section className="ms-kpi-grid" aria-label={t('kpi.region')}>
         <Kpi
+          id="studies"
           loading={loading}
-          label="Досліджень"
-          value={s ? nf.format(s.studies.total) : ''}
-          sub={s ? `з них з апарата ${s.studies.dicom}, вручну ${s.studies.manual}` : ''}
+          label={t('kpi.studies')}
+          value={s ? nf(s.studies.total) : ''}
+          sub={s ? t('kpi.studiesSub', { dicom: s.studies.dicom, manual: s.studies.manual }) : ''}
         />
         <Kpi
+          id="median"
           loading={loading}
-          label="Медіана до перегляду"
+          label={t('kpi.median')}
           value={s ? minutes(s.medianToReview.allMin) : ''}
           sub={
             s
               ? s.medianToReview.allCount
-                ? `першочергові — ${minutes(s.medianToReview.highMin)} · підтверджено ${s.medianToReview.allCount}`
-                : 'ще жодного підтвердженого висновку'
+                ? t('kpi.medianSub', {
+                    high: minutes(s.medianToReview.highMin),
+                    count: s.medianToReview.allCount,
+                  })
+                : t('kpi.medianNone')
               : ''
           }
         />
         <Kpi
+          id="deferrable"
           loading={loading}
-          label="«Можна відкласти»"
+          label={t('kpi.deferrable')}
           tone={s && s.deferrable.pathological > 0 ? 'warn' : undefined}
           value={s ? pct(s.deferrable.share) : ''}
           sub={
             s ? (
               <>
-                {s.deferrable.deferrable} з {s.deferrable.analyzed} · лікар знайшов патологію:{' '}
+                {t('kpi.deferrableSub', { n: s.deferrable.deferrable, of: s.deferrable.analyzed })}{' '}
                 <b
                   style={{ color: s.deferrable.pathological ? 'var(--ms-high-fg)' : undefined }}
                   data-testid="deferrable-pathological"
@@ -334,7 +343,7 @@ export function StatsPage() {
                   {s.deferrable.pathological}
                 </b>
                 {s.deferrable.pathological > 0 && ` (${s.deferrable.pathologicalStudies.join(', ')})`}
-                {s.deferrable.deferrable > 0 && ` (оцінено лікарем ${s.deferrable.reviewed})`}
+                {s.deferrable.deferrable > 0 && t('kpi.deferrableReviewed', { count: s.deferrable.reviewed })}
               </>
             ) : (
               ''
@@ -342,31 +351,31 @@ export function StatsPage() {
           }
         />
         <Kpi
+          id="agreement"
           loading={loading}
-          label="Згода лікарів з моделлю"
+          label={t('kpi.agreement')}
           value={s ? pct(s.agreement.share) : ''}
           sub={
             s
               ? s.agreement.total
-                ? `по ${nf.format(s.agreement.total)} оцінках станів`
-                : 'оцінок ще немає'
+                ? t('kpi.agreementSub', { count: s.agreement.total, n: nf(s.agreement.total) })
+                : t('kpi.agreementNone')
               : ''
           }
         />
       </section>
 
       {s && s.studies.total === 0 && !loading && (
-        <Alert color="gray" variant="light" title="За цей період досліджень немає">
-          Оберіть інший період. Числа рахуються лише з досліджень, що надійшли в систему, — демо-даних тут
-          немає.
+        <Alert color="gray" variant="light" title={t('emptyTitle')}>
+          {t('emptyText')}
         </Alert>
       )}
 
-      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 18, alignItems: 'flex-start' }}>
+      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 16, alignItems: 'flex-start' }}>
         {loading ? (
           <>
-            <Skeleton height={320} style={{ flex: '3 1 520px' }} radius={12} />
-            <Skeleton height={320} style={{ flex: '2 1 360px' }} radius={12} />
+            <Skeleton height={320} style={{ flex: '3 1 480px' }} radius={12} />
+            <Skeleton height={320} style={{ flex: '2 1 340px' }} radius={12} />
           </>
         ) : (
           <>
@@ -378,15 +387,17 @@ export function StatsPage() {
 
       {s && s.settings.length > 0 && (
         <span style={{ color: 'var(--ms-faint)', fontSize: 12 }} data-testid="stats-settings">
-          Оцінено з налаштуваннями:{' '}
+          {t('settings.lead')}{' '}
           {s.settings
-            .map(
-              (x) =>
-                `пороги ${METHOD_UK[x.thresholdMethod] ?? x.thresholdMethod}, ціль сортування ${x.triageTarget ? `${Math.round(x.triageTarget * 100)}%` : '—'} — ${x.studies}`,
+            .map((x) =>
+              t('settings.item', {
+                method: t(`admin:method.${x.thresholdMethod}`, { defaultValue: x.thresholdMethod }),
+                target: x.triageTarget ? pctFmt(x.triageTarget) : '-',
+                count: x.studies,
+              }),
             )
             .join('; ')}
-          . «Можна відкласти» вважається патологічним, якщо лікар не погодився з «Без патологій» або погодився
-          з будь-якою патологією рівня «ймовірно» / «можливо».
+          . {t('settings.note')}
         </span>
       )}
       <Disclaimer />

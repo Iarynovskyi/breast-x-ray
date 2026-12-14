@@ -8,9 +8,9 @@
     "browser:install": "playwright install chromium",
     "test": "playwright test --project=e2e",
     "shots": "playwright test --project=shots",
-    "shots:phase3": "playwright test --project=shots phase3-shots",
-    "shots:phase4": "playwright test --project=shots phase4-shots",
-    "shots:fixes": "playwright test --project=shots fixes-shots",
+    "shots:uploads": "playwright test --project=shots uploads-shots",
+    "shots:stats": "playwright test --project=shots stats-admin-shots",
+    "shots:accuracy": "playwright test --project=shots study-accuracy-shots",
     "lint": "tsc --noEmit -p tsconfig.json"
   },
   "devDependencies": {

@@ -1,37 +1,41 @@
 import type { AuditItem } from '../api/types';
+import i18n from '../i18n';
 
-/** Дії журналу українською (порядок — як у фільтрі). */
-export const ACTION_UK: Record<string, string> = {
-  login: 'вхід',
-  login_failed: 'невдалий вхід',
-  login_rate_limited: 'блокування входу за IP',
-  logout: 'вихід',
-  session_expired: 'сесію завершено (тайм-аут)',
-  password_changed: 'зміна пароля',
-  password_reset: 'скидання пароля',
-  user_created: 'створено користувача',
-  user_disabled: 'вимкнено користувача',
-  user_enabled: 'увімкнено користувача',
-  user_roles_changed: 'змінено ролі',
-  study_opened: 'відкрито дослідження',
-  study_taken_over: 'взято на себе',
-  review_saved: 'збережено чернетку',
-  review_confirmed: 'підтверджено висновок',
-  review_unconfirmed: 'скасовано підтвердження',
-  pdf_exported: 'експорт PDF',
-  ohif_opened: 'відкрито OHIF',
-  study_uploaded: 'завантажено знімки',
-  study_extra_images: 'додаткові знімки',
-  study_reanalyzed: 'повторний аналіз',
-  results_exported: 'результати в PACS',
-  settings_changed: 'змінено налаштування',
-  stats_exported: 'експорт статистики',
-  audit_exported: 'експорт журналу',
-};
+export const AUDIT_ACTIONS = [
+  'login',
+  'login_failed',
+  'login_rate_limited',
+  'logout',
+  'session_expired',
+  'password_changed',
+  'password_reset',
+  'user_created',
+  'user_disabled',
+  'user_enabled',
+  'user_roles_changed',
+  'locale_changed',
+  'study_opened',
+  'study_taken_over',
+  'review_saved',
+  'review_confirmed',
+  'review_unconfirmed',
+  'pdf_exported',
+  'ohif_opened',
+  'study_uploaded',
+  'study_extra_images',
+  'study_reanalyzed',
+  'results_exported',
+  'settings_changed',
+  'stats_exported',
+  'audit_exported',
+] as const;
 
-const SETTING_UK: Record<string, string> = { threshold_method: 'поріг', triage_target: 'ціль сортування' };
+const t = (k: string, o: Record<string, unknown> = {}) => i18n.t(`admin:audit.${k}`, o) as string;
 
-/** Коротко про подробиці запису (без даних пацієнта — їх у журналі й немає). */
+export function auditAction(action: string): string {
+  return t(`act.${action}`, { defaultValue: action });
+}
+
 export function auditSummary(r: AuditItem): string {
   const d = r.details ?? {};
   const parts: string[] = [];
@@ -39,14 +43,15 @@ export function auditSummary(r: AuditItem): string {
   if (typeof d.login === 'string' && r.objectType === 'user') parts.push(d.login);
   if (r.action === 'settings_changed' && Array.isArray(d.changes)) {
     for (const c of d.changes as { key: string; from: string; to: string }[]) {
-      parts.push(`${SETTING_UK[c.key] ?? c.key}: ${c.from} → ${c.to}`);
+      parts.push(`${t(`setting.${c.key}`, { defaultValue: c.key })}: ${c.from} → ${c.to}`);
     }
   }
+  if (r.action === 'locale_changed' && typeof d.to === 'string') parts.push(`${String(d.from)} → ${d.to}`);
   if (r.action === 'user_roles_changed' && Array.isArray(d.to))
-    parts.push(`ролі: ${(d.to as string[]).join(', ')}`);
-  if (typeof d.reason === 'string') parts.push(`причина: ${d.reason}`);
-  if (typeof d.files === 'number') parts.push(`файлів: ${d.files}`);
-  if (typeof d.rows === 'number') parts.push(`рядків: ${d.rows}`);
+    parts.push(t('roles', { list: (d.to as string[]).join(', ') }));
+  if (typeof d.reason === 'string') parts.push(t('reason', { reason: d.reason }));
+  if (typeof d.files === 'number') parts.push(t('files', { count: d.files }));
+  if (typeof d.rows === 'number') parts.push(t('rows', { count: d.rows }));
   if (typeof d.kind === 'string' && r.action === 'results_exported')
     parts.push(`${d.kind} v${String(d.version)}`);
   return parts.join(' · ');

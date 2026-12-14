@@ -1,11 +1,7 @@
-// Схема БД MediScan.
-// Імен і ідентифікаторів пацієнтів з DICOM тут немає: лише HMAC від PatientID (Patient.idHash).
-
 generator client {
   provider               = "prisma-client"
   output                 = "../src/generated/prisma"
   moduleFormat           = "cjs"
-  // явно: без tsconfig.json поруч (етап deps у Docker) генератор інакше пише імпорти з розширенням .ts
   importFileExtension    = ""
   generatedFileExtension = "ts"
 }
@@ -15,12 +11,12 @@ datasource db {
 }
 
 enum StudyStatus {
-  received // прийнято з Orthanc, чекає аналізу
+  received
   analyzing
   done
-  unreliable // аналіз є, але знімок ненадійний (не рентгенограма / погана якість) — окрема черга
+  unreliable
   failed
-  reviewed // лікар підтвердив висновок (фаза 2); черга — за полем Study.unreliable
+  reviewed
 }
 
 enum StudySource {
@@ -29,19 +25,15 @@ enum StudySource {
 }
 
 enum Risk {
-  high // «першочергово»
-  mid // «переглянути»
-  low // «можна відкласти»
+  high
+  mid
+  low
 }
 
-/// Псевдонімізований пацієнт. code — внутрішній номер для UI (П-0001…).
 model Patient {
   id        String   @id @default(uuid()) @db.Uuid
   code      String   @unique @default(dbgenerated("'П-' || lpad(nextval('patient_code_seq')::text, 4, '0')"))
-  /// HMAC-SHA256(PatientID, PATIENT_ID_SECRET), hex. Сам PatientID не зберігається.
   idHash    String   @unique @map("id_hash")
-  /// Непрозорий ідентифікатор для PatientID у знімках, завантажених вручну (MEDISCAN-<opaqueId>); з'являється
-  /// при першому ручному завантаженні. Не пов'язаний з PatientID апарата.
   opaqueId  String?  @unique @map("opaque_id")
   createdAt DateTime @default(now()) @map("created_at")
   studies   Study[]
@@ -52,40 +44,29 @@ model Patient {
 
 model Study {
   id                     String       @id @default(uuid()) @db.Uuid
-  /// Внутрішній номер дослідження (у UI — №0001).
   number                 Int          @unique @default(autoincrement())
   patientId              String       @map("patient_id") @db.Uuid
   patient                Patient      @relation(fields: [patientId], references: [id])
   orthancId              String       @unique @map("orthanc_id")
   studyInstanceUid       String       @unique @map("study_instance_uid")
-  /// StudyDate + StudyTime з DICOM (локальний час апарата, без зони), якщо є.
   studyDate              DateTime?    @map("study_date")
   receivedAt             DateTime     @default(now()) @map("received_at")
   source                 StudySource  @default(dicom)
   status                 StudyStatus  @default(received)
-  /// ViewPosition проаналізованої серії (PA / AP / LL …); null — не вказано в DICOM або ще не проаналізовано.
   viewPosition           String?      @map("view_position")
-  /// Ненадійний знімок (черга «Ненадійні знімки»). Окремо від status, бо після підтвердження status = reviewed.
   unreliable             Boolean      @default(false)
-  /// Коли лікар підтвердив висновок (копія Review.confirmedAt для списку й медіани).
   reviewedAt             DateTime?    @map("reviewed_at")
-  /// Ризик для сортування (з аналізу); null — ще не проаналізовано або помилка.
   risk                   Risk?
-  /// Ключ сортування робочого списку: 0 — нові / в обробці, 1 — high, 2 — mid і помилки, 3 — low, 4 — переглянуті.
   sortRank               Int          @default(0) @map("sort_rank")
   previousStudyId        String?      @map("previous_study_id") @db.Uuid
   previousStudy          Study?       @relation("PreviousStudy", fields: [previousStudyId], references: [id], onDelete: SetNull)
   nextStudies            Study[]      @relation("PreviousStudy")
-  /// Текст помилки для користувача (українською), без даних пацієнта.
   error                  String?
   updatedAt              DateTime     @updatedAt @map("updated_at")
-  /// Поточний аналіз (попередні лишаються в analyses з supersededAt — фаза 3, повторний аналіз).
   analysisId             String?      @unique @map("analysis_id") @db.Uuid
   analysis               Analysis?    @relation("CurrentAnalysis", fields: [analysisId], references: [id], onDelete: SetNull)
   analyses               Analysis[]   @relation("StudyAnalyses")
-  /// Скільки інстанцій знімків (без серій MediScan) було в Orthanc під час останньої перевірки — щоб помітити нові.
   knownInstances         Int          @default(0) @map("known_instances")
-  /// Після підтвердження надійшли нові знімки: коли і скільки (позначка в картці; статус не змінюється).
   newImagesAfterReviewAt DateTime?    @map("new_images_after_review_at")
   newImagesAfterReview   Int          @default(0) @map("new_images_after_review")
   review                 Review?
@@ -103,17 +84,13 @@ model Analysis {
   studyId           String    @map("study_id") @db.Uuid
   study             Study     @relation("StudyAnalyses", fields: [studyId], references: [id], onDelete: Cascade)
   currentOf         Study?    @relation("CurrentAnalysis")
-  /// Чому аналіз запущено: initial — перший; better_view — надійшла краща проєкція (фаза 3).
   reason            String    @default("initial")
-  /// Коли цей аналіз замінено новішим (null — поточний).
   supersededAt      DateTime? @map("superseded_at")
-  /// Orthanc ID інстанції, яку аналізували (перша фронтальна).
   instanceOrthancId String    @map("instance_orthanc_id")
-  /// ViewPosition серії цієї інстанції (з DICOM); null — не вказано.
   viewPosition      String?   @map("view_position")
   modelVersion      String    @map("model_version")
   thresholdMethod   String    @map("threshold_method")
-  /// 14 станів: id, name_en, name_uk, probability, threshold, is_detected, level.
+  displayMethod     String?   @map("display_method")
   predictions       Json
   triageScore       Float?    @map("triage_score")
   triageThreshold   Float?    @map("triage_threshold")
@@ -122,12 +99,10 @@ model Analysis {
   inputWarnings     Json      @map("input_warnings")
   unreliable        Boolean
   oodScore          Float?    @map("ood_score")
-  /// Чернетка висновку моделі (англійською) і вирізані з неї речення.
   reportText        String    @map("report_text")
   removedSentences  Json      @map("removed_sentences")
   imageWidth        Int       @map("image_width")
   imageHeight       Int       @map("image_height")
-  /// Як DICOM перетворено у 8 біт (inference /v1/analyze-dicom -> dicom).
   dicomInfo         Json      @map("dicom_info")
   processingMs      Int       @map("processing_ms")
   createdAt         DateTime  @default(now()) @map("created_at")
@@ -136,7 +111,6 @@ model Analysis {
   @@map("analyses")
 }
 
-/// Курсор опитування Orthanc /changes: останній оброблений Seq (один рядок, id = 1).
 model OrthancCursor {
   id        Int      @id @default(1)
   lastSeq   Int      @map("last_seq")
@@ -145,33 +119,28 @@ model OrthancCursor {
   @@map("orthanc_cursor")
 }
 
-// ------------------------------------------------------------------ фаза 2: користувачі, журнал дій
-
 enum Role {
-  doctor // лікар: результати моделі, рецензія, підтвердження, PDF
-  technician // лаборант: завантаження (фаза 3) і статуси досліджень, без результатів і висновків
-  admin // користувачі й налаштування; підтверджувати висновки — лише разом з роллю doctor
+  doctor
+  technician
+  admin
 }
 
-/// Локальний обліковий запис. Пароль — лише хеш argon2id.
 model User {
   id                 String    @id @default(uuid()) @db.Uuid
   reviewsConfirmed   Review[]  @relation("ReviewConfirmedBy")
   reviewsUpdated     Review[]  @relation("ReviewUpdatedBy")
   reviewsLocked      Review[]  @relation("ReviewLockedBy")
   uploads            Upload[]
-  /// Логін у нижньому регістрі: a-z, 0-9, крапка, дефіс, підкреслення.
   login              String    @unique
   passwordHash       String    @map("password_hash")
   roles              Role[]
   isActive           Boolean   @default(true) @map("is_active")
-  /// Пароль задав або скинув адміністратор — при вході обов'язкова зміна.
   mustChangePassword Boolean   @default(false) @map("must_change_password")
   lastLoginAt        DateTime? @map("last_login_at")
-  /// Невдалі спроби поспіль; після 5 — блокування логіна на 15 хв (lockedUntil).
   failedLogins       Int       @default(0) @map("failed_logins")
   lockedUntil        DateTime? @map("locked_until")
   passwordChangedAt  DateTime  @default(now()) @map("password_changed_at")
+  locale             String    @default("en")
   createdAt          DateTime  @default(now()) @map("created_at")
   updatedAt          DateTime  @updatedAt @map("updated_at")
 
@@ -195,17 +164,16 @@ enum AuditAction {
   review_unconfirmed
   pdf_exported
   ohif_opened
-  // фаза 3
   login_rate_limited
   study_uploaded
   study_extra_images
   study_reanalyzed
   results_exported
-  // фаза 4
   settings_changed
   user_roles_changed
   stats_exported
   audit_exported
+  locale_changed
 }
 
 enum AuditObject {
@@ -214,18 +182,14 @@ enum AuditObject {
   settings
 }
 
-/// Журнал дій: лише додавання. UPDATE / DELETE / TRUNCATE заборонені тригером у БД (міграція auth_audit).
-/// userId — без зовнішнього ключа: записи журналу не залежать від подальшої долі облікового запису.
 model AuditLog {
   id         BigInt       @id @default(autoincrement())
   at         DateTime     @default(now()) @db.Timestamptz(3)
   userId     String?      @map("user_id") @db.Uuid
-  /// Логін на момент дії (лише існуючого користувача; невідомий логін при невдалому вході не зберігається).
   login      String?
   action     AuditAction
   objectType AuditObject? @map("object_type")
   objectId   String?      @map("object_id")
-  /// Подробиці без даних пацієнта (номери досліджень, причини, лічильники).
   details    Json         @default("{}")
   ip         String?
 
@@ -236,32 +200,26 @@ model AuditLog {
   @@map("audit_log")
 }
 
-// ------------------------------------------------------------------ фаза 2: рецензія лікаря
-
 enum Verdict {
   agree
   disagree
 }
 
-/// Рецензія лікаря: одна на дослідження. Створюється, коли лікар уперше відкриває картку.
 model Review {
   id               String          @id @default(uuid()) @db.Uuid
   studyId          String          @unique @map("study_id") @db.Uuid
   study            Study           @relation(fields: [studyId], references: [id], onDelete: Cascade)
-  /// Висновок лікаря; null — ще не редагував (показується український шаблон з результатів моделі).
   conclusion       String?
+  templateLang     String?         @map("template_lang")
   confirmedById    String?         @map("confirmed_by_id") @db.Uuid
   confirmedBy      User?           @relation("ReviewConfirmedBy", fields: [confirmedById], references: [id])
   confirmedAt      DateTime?       @map("confirmed_at")
-  /// Останнє збереження чернетки лікарем (не продовження блокування).
   updatedById      String?         @map("updated_by_id") @db.Uuid
   updatedBy        User?           @relation("ReviewUpdatedBy", fields: [updatedById], references: [id])
   updatedAt        DateTime?       @map("updated_at")
-  /// «В роботі»: м'яке блокування на 10 хв, продовжується, поки картка відкрита.
   lockedById       String?         @map("locked_by_id") @db.Uuid
   lockedBy         User?           @relation("ReviewLockedBy", fields: [lockedById], references: [id])
   lockedUntil      DateTime?       @map("locked_until")
-  /// Стан для теплової карти в Secondary Capture для PACS (вибір лікаря при підтвердженні); null — найімовірніший.
   pacsHeatmapClass Int?            @map("pacs_heatmap_class")
   createdAt        DateTime        @default(now()) @map("created_at")
   verdicts         ReviewVerdict[]
@@ -270,22 +228,17 @@ model Review {
   @@map("reviews")
 }
 
-/// Оцінка лікаря по стану (0..13, як у predictions). Немає рядка — оцінки ще немає.
 model ReviewVerdict {
   reviewId  String  @map("review_id") @db.Uuid
   review    Review  @relation(fields: [reviewId], references: [id], onDelete: Cascade)
   classId   Int     @map("class_id")
-  /// name_en стану на момент оцінки (для статистики згоди, фаза 4).
   className String  @map("class_name")
   verdict   Verdict
-  /// Коментар — лише до «не згоден», необов'язковий.
   comment   String?
 
   @@id([reviewId, classId])
   @@map("review_verdicts")
 }
-
-// ------------------------------------------------------------------ фаза 3: ручне завантаження, результати в PACS
 
 enum UploadKind {
   dicom
@@ -294,13 +247,10 @@ enum UploadKind {
 }
 
 enum UploadDevice {
-  desktop // сторінка «Завантаження» на комп'ютері
-  mobile // /m — фото з телефона
+  desktop
+  mobile
 }
 
-/// Ручне завантаження одного файлу. Рядок створюється ДО відправки в Orthanc («очікуване завантаження» за
-/// StudyInstanceUID): прийом з /changes бере з нього пацієнта і джерело manual, тож гонки немає.
-/// Імені файлу тут немає (може містити дані пацієнта) — лише тип і розмір.
 model Upload {
   id                String       @id @default(uuid()) @db.Uuid
   userId            String       @map("user_id") @db.Uuid
@@ -308,19 +258,14 @@ model Upload {
   kind              UploadKind
   device            UploadDevice @default(desktop)
   sizeBytes         Int          @map("size_bytes")
-  /// Пацієнт, до якого належить знімок (вибраний, новий або з DICOM).
   patientId         String       @map("patient_id") @db.Uuid
   patient           Patient      @relation(fields: [patientId], references: [id])
   studyInstanceUid  String       @map("study_instance_uid")
   sopInstanceUid    String       @map("sop_instance_uid")
-  /// Orthanc ID інстанції після успішної відправки; null — ще не надіслано або помилка.
   orthancInstanceId String?      @map("orthanc_instance_id")
-  /// Дослідження, у яке потрапив знімок (з'являється після прийому з /changes).
   studyId           String?      @map("study_id") @db.Uuid
   study             Study?       @relation(fields: [studyId], references: [id], onDelete: SetNull)
-  /// Проєкція з форми (PA / AP) для JPEG / PNG; null — визначити автоматично.
   viewPosition      String?      @map("view_position")
-  /// Помилка відправки в Orthanc (без даних пацієнта).
   error             String?
   createdAt         DateTime     @default(now()) @map("created_at")
 
@@ -330,15 +275,11 @@ model Upload {
   @@map("uploads")
 }
 
-/// Версія результатів, надісланих у Orthanc / PACS (DICOM SR + Secondary Capture у тому самому дослідженні).
-/// Старі версії не видаляються: після скасування підтвердження — нова версія з позначкою.
 model PacsExport {
   id           String    @id @default(uuid()) @db.Uuid
   studyId      String    @map("study_id") @db.Uuid
   study        Study     @relation(fields: [studyId], references: [id], onDelete: Cascade)
-  /// 1, 2, … у межах дослідження.
   version      Int
-  /// ai — результат моделі; confirmed — підтверджений лікарем; revoked — підтвердження скасовано.
   kind         String
   analysisId   String?   @map("analysis_id") @db.Uuid
   heatmapClass Int?      @map("heatmap_class")
@@ -346,9 +287,7 @@ model PacsExport {
   srSopUid     String    @map("sr_sop_uid")
   scSeriesUid  String?   @unique @map("sc_series_uid")
   scSopUid     String?   @map("sc_sop_uid")
-  /// Orthanc ID створених інстанцій.
   orthancIds   Json      @default("[]") @map("orthanc_ids")
-  /// Переслано в зовнішній PACS (PACS_DESTINATION); null — пересилання не налаштовано.
   forwardedAt  DateTime? @map("forwarded_at")
   error        String?
   createdAt    DateTime  @default(now()) @map("created_at")
@@ -357,10 +296,6 @@ model PacsExport {
   @@map("pacs_exports")
 }
 
-// ------------------------------------------------------------------ фаза 4: налаштування з адміністрування
-
-/// Налаштування, які адміністратор змінює без перезапуску (ключ -> JSON). Зараз: threshold_method, triage_target.
-/// Діють на нові аналізи; з якими налаштуваннями оцінено старі — у analyses.threshold_method / triage_target.
 model AppSetting {
   key         String   @id
   value       Json

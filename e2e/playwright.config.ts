@@ -1,15 +1,7 @@
 import { defineConfig, devices } from '@playwright/test';
 
-/**
- * Браузерні e2e на запущеному docker compose (http://localhost:8080 без сертифіката або PUBLIC_URL з HTTPS).
- * Перед тестами global-setup створює тестових користувачів (випадкові паролі, лише на час прогону) і, якщо треба,
- * надсилає знімки NIH симулятором. Після тестів облікові записи вимикаються.
- *
- *   pnpm --filter @mediscan/e2e test                 # усі сценарії
- *   pnpm --filter @mediscan/e2e shots                # скріншоти для звіту (screenshots/phase2_*.png)
- *
- * Тест тайм-ауту потребує скороченої сесії: docker compose --env-file .env --env-file e2e/session-short.env up -d api
- */
+const BASE_URL = process.env.E2E_BASE_URL ?? 'http://localhost:8080';
+
 export default defineConfig({
   testDir: './tests',
   outputDir: './test-results',
@@ -21,15 +13,18 @@ export default defineConfig({
   expect: { timeout: 15_000 },
   reporter: [['list']],
   use: {
-    baseURL: process.env.E2E_BASE_URL ?? 'http://localhost:8080',
+    baseURL: BASE_URL,
     locale: 'uk-UA',
+    storageState: {
+      cookies: [],
+      origins: [{ origin: new URL(BASE_URL).origin, localStorage: [{ name: 'ms-lang', value: 'uk' }] }],
+    },
     timezoneId: 'Europe/Kyiv',
     viewport: { width: 1440, height: 900 },
     acceptDownloads: true,
     trace: 'retain-on-failure',
     screenshot: 'only-on-failure',
     ignoreHTTPSErrors: process.env.E2E_IGNORE_HTTPS_ERRORS === '1',
-    // E2E_BROWSER_CHANNEL=chrome — встановлений Google Chrome замість завантаженого Playwright Chromium
     channel: process.env.E2E_BROWSER_CHANNEL || undefined,
   },
   projects: [

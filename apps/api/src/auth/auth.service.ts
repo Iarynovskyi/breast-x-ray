@@ -14,24 +14,33 @@ import { APP_CONFIG, type AppConfig } from '../config/config';
 import { PrismaService } from '../prisma/prisma.service';
 import { RedisService } from '../redis/redis.service';
 import { hashPassword, LOGIN_RE, normalizeLogin, passwordProblem, verifyPassword } from './password';
-import { ROLE_LABEL_UK, type Role } from './roles';
+import { DEFAULT_LANG, isLang, type Lang } from '../i18n/messages';
+import { type Role } from './roles';
 import { type Session, SessionStore } from './session.store';
+import { apiError } from '../common/api-error';
 
-/** Однакове повідомлення для «немає такого користувача», «неправильний пароль» і «обліковий запис вимкнено». */
-export const LOGIN_FAILED = 'Неправильний логін або пароль';
+export const LOGIN_FAILED = apiError('AUTH_INVALID_CREDENTIALS', 'Invalid login or password');
 
-export function lockedMessage(ms: number): string {
-  const min = Math.max(1, Math.ceil(ms / 60_000));
-  return `Забагато невдалих спроб. Вхід для цього логіна заблоковано на ${min} хв. Якщо забули пароль, зверніться до адміністратора.`;
+export function lockedMessage(ms: number) {
+  const minutes = Math.max(1, Math.ceil(ms / 60_000));
+  return apiError(
+    'AUTH_LOGIN_LOCKED',
+    `Too many failed attempts. Sign-in for this login is locked for ${minutes} min. If you forgot the password, contact the administrator.`,
+    { minutes },
+  );
 }
 
-export function ipLimitedMessage(ms: number): string {
-  const min = Math.max(1, Math.ceil(ms / 60_000));
-  return `Забагато невдалих спроб входу з цього комп'ютера. Спробуйте через ${min} хв.`;
+export function ipLimitedMessage(ms: number) {
+  const minutes = Math.max(1, Math.ceil(ms / 60_000));
+  return apiError(
+    'AUTH_IP_LIMITED',
+    `Too many failed sign-in attempts from this computer. Try again in ${minutes} min.`,
+    { minutes },
+  );
 }
 
 export interface MeDto {
-  user: { id: string; login: string; roles: Role[]; rolesUk: string[]; mustChangePassword: boolean };
+  user: { id: string; login: string; roles: Role[]; mustChangePassword: boolean; locale: Lang };
   csrfToken: string;
   session: { idleExpiresAt: string; absoluteExpiresAt: string; idleTimeoutSec: number; warnSec: number };
 }
@@ -52,8 +61,8 @@ export class AuthService {
         id: s.userId,
         login: s.login,
         roles: s.roles,
-        rolesUk: s.roles.map((r) => ROLE_LABEL_UK[r]),
         mustChangePassword: s.mustChangePassword,
+        locale: s.locale ?? DEFAULT_LANG,
       },
       csrfToken: s.csrf,
       session: {
@@ -69,10 +78,6 @@ export class AuthService {
     return this.config.LOGIN_LOCK_MIN * 60_000;
   }
 
-  /**
-   * Невдалі спроби для неіснуючих логінів рахуються в Redis так само, як для справжніх — у БД: відповіді (401 / 429)
-   * однакові, тож перебором не можна дізнатися, які логіни існують. Сам введений логін не зберігається.
-   */
   private async unknownLoginFailure(login: string): Promise<number | null> {
     const key = [
       this.config.QUEUE_PREFIX,
@@ -91,17 +96,12 @@ export class AuthService {
     return [this.config.QUEUE_PREFIX, 'auth', 'ip', kind, ip].join(':');
   }
 
-  /** Залишок блокування IP (мс) або 0. */
   private async ipBlockedFor(ip: string | null): Promise<number> {
     if (!ip) return 0;
     const ttl = await this.redis.pttl(this.ipKey('block', ip));
     return ttl > 0 ? ttl : 0;
   }
 
-  /**
-   * Невдала спроба з IP: лічильник у вікні LOGIN_IP_WINDOW_MIN; понад LOGIN_IP_MAX_FAILS — блокування IP на
-   * LOGIN_IP_BLOCK_MIN хв і запис login_rate_limited у журнал (один на блокування).
-   */
   private async ipFailure(ip: string | null): Promise<void> {
     if (!ip) return;
     const key = this.ipKey('fails', ip);
@@ -151,6 +151,7 @@ export class AuthService {
     const now = Date.now();
 
     if (!user) {
+      // Однаковий час і відповідь, щоб не видати, чи існує логін
       await verifyPassword(null, password);
       const lockedFor = await this.unknownLoginFailure(login);
       await this.audit.record({ action: 'login_failed', details: { reason: 'unknown_login' }, ip });
@@ -212,6 +213,7 @@ export class AuthService {
       login: user.login,
       roles: user.roles,
       mustChangePassword: user.mustChangePassword,
+      locale: isLang(user.locale) ? user.locale : DEFAULT_LANG,
       ip,
     });
     await this.audit.record({
@@ -239,13 +241,18 @@ export class AuthService {
 
   async changePassword(s: Session, current: string, next: string, ip: string | null): Promise<Session> {
     const user = await this.prisma.user.findUnique({ where: { id: s.userId } });
-    if (!user || !user.isActive) throw new UnauthorizedException('Потрібно увійти');
+    if (!user || !user.isActive)
+      throw new UnauthorizedException(apiError('UNAUTHENTICATED', 'Sign in required'));
     if (!(await verifyPassword(user.passwordHash, current))) {
-      throw new BadRequestException('Поточний пароль неправильний');
+      throw new BadRequestException(apiError('PASSWORD_CURRENT_WRONG', 'The current password is wrong'));
     }
     const problem = passwordProblem(next, user.login);
     if (problem) throw new BadRequestException(problem);
-    if (next === current) throw new BadRequestException('Новий пароль має відрізнятися від поточного');
+    if (next === current) {
+      throw new BadRequestException(
+        apiError('PASSWORD_SAME', 'The new password must differ from the current one'),
+      );
+    }
     await this.prisma.user.update({
       where: { id: user.id },
       data: {
@@ -254,7 +261,6 @@ export class AuthService {
         passwordChangedAt: new Date(),
       },
     });
-    // інші сесії цього користувача (інші комп'ютери) закриваються; поточна лишається
     const closed = await this.sessions.destroyAllForUser(user.id, s.key);
     await this.audit.record({
       action: 'password_changed',
@@ -265,5 +271,21 @@ export class AuthService {
       ip,
     });
     return this.sessions.update(await this.sessions.touch(s), { mustChangePassword: false });
+  }
+
+  async setLocale(s: Session, locale: Lang, ip: string | null): Promise<Session> {
+    const before = s.locale ?? DEFAULT_LANG;
+    await this.prisma.user.update({ where: { id: s.userId }, data: { locale } });
+    if (before !== locale) {
+      await this.audit.record({
+        action: 'locale_changed',
+        user: { id: s.userId, login: s.login },
+        objectType: 'user',
+        objectId: s.userId,
+        details: { from: before, to: locale },
+        ip,
+      });
+    }
+    return this.sessions.update(s, { locale });
   }
 }

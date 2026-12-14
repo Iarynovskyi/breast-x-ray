@@ -32,10 +32,9 @@ export class HealthController {
     private readonly inference: InferenceClient,
   ) {}
 
-  /** Без входу: лише загальний статус (healthcheck контейнера, моніторинг) — без версій і адрес. */
   @Public()
   @Get()
-  @ApiOperation({ summary: 'Загальний стан (без входу): ok / degraded. 503 — якщо щось недоступне' })
+  @ApiOperation({ summary: 'Загальний стан (без входу): ok / degraded. 503, якщо щось недоступне' })
   async health(@Res({ passthrough: true }) res: Response): Promise<{ status: string }> {
     const full = await this.collect();
     res.status(full.status === 'ok' ? HttpStatus.OK : HttpStatus.SERVICE_UNAVAILABLE);
@@ -44,7 +43,7 @@ export class HealthController {
 
   @Get('details')
   @ApiOperation({
-    summary: 'Стан сервісів після входу: БД, Redis (черга), Orthanc, модель. 503 — якщо щось недоступне',
+    summary: 'Стан сервісів після входу: БД, Redis (черга), Orthanc, модель. 503, якщо щось недоступне',
   })
   async details(@Res({ passthrough: true }) res: Response): Promise<Record<string, unknown>> {
     const full = await this.collect();
@@ -64,6 +63,7 @@ export class HealthController {
         return { version: s.Version, aet: s.DicomAet, dicomPort: s.DicomPort };
       }),
       check(async () => {
+        await this.inference.alive();
         const info = await this.inference.modelInfo();
         return { ...info };
       }),

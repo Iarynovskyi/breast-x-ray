@@ -2,6 +2,7 @@ import { BadRequestException, Injectable } from '@nestjs/common';
 
 import { type AuditActor, AuditService } from '../audit/audit.service';
 import type { Prisma } from '../generated/prisma/client';
+import { DEFAULT_DISPLAY_METHOD, DISPLAY_METHODS, type DisplayMethod } from '../common/levels';
 import { PrismaService } from '../prisma/prisma.service';
 
 export const THRESHOLD_METHODS = ['f1', 'youden', 'spec90'] as const;
@@ -10,20 +11,19 @@ export type ThresholdMethod = (typeof THRESHOLD_METHODS)[number];
 export type TriageTarget = (typeof TRIAGE_TARGETS)[number];
 
 export interface AnalysisSettings {
-  /** null — не задано адміністратором: діє значення сервісу моделі (THRESHOLD_METHOD / TRIAGE_TARGET у .env). */
   thresholdMethod: ThresholdMethod | null;
   triageTarget: TriageTarget | null;
+  displayMethod: DisplayMethod;
   updatedAt: Date | null;
   updatedBy: string | null;
 }
 
-const KEYS = { thresholdMethod: 'threshold_method', triageTarget: 'triage_target' } as const;
+const KEYS = {
+  thresholdMethod: 'threshold_method',
+  triageTarget: 'triage_target',
+  displayMethod: 'display_method',
+} as const;
 
-/**
- * Налаштування, які адміністратор змінює без перезапуску (таблиця app_settings): набір порогів «виявлено» і ціль
- * сортування. Діють на нові аналізи (воркер передає їх у сервіс моделі в кожному запиті); старі аналізи не
- * перераховуються — з якими налаштуваннями їх оцінено, видно в analyses.threshold_method / triage_target.
- */
 @Injectable()
 export class SettingsService {
   constructor(
@@ -46,12 +46,16 @@ export class SettingsService {
     return {
       thresholdMethod: val(KEYS.thresholdMethod, THRESHOLD_METHODS),
       triageTarget: val(KEYS.triageTarget, TRIAGE_TARGETS),
+      displayMethod: val(KEYS.displayMethod, DISPLAY_METHODS) ?? DEFAULT_DISPLAY_METHOD,
       updatedAt: last?.updatedAt ?? null,
       updatedBy: login,
     };
   }
 
-  /** Поля запиту до сервісу моделі (лише задані адміністратором). */
+  async displayMethod(): Promise<DisplayMethod> {
+    return (await this.get()).displayMethod;
+  }
+
   async analysisOptions(): Promise<{ threshold_method?: string; triage_target?: string }> {
     const s = await this.get();
     return {
@@ -62,7 +66,7 @@ export class SettingsService {
 
   async set(
     by: AuditActor,
-    dto: { thresholdMethod?: string; triageTarget?: string },
+    dto: { thresholdMethod?: string; triageTarget?: string; displayMethod?: string },
     effectiveBefore: { thresholdMethod: string; triageTarget: string },
     ip: string | null,
   ): Promise<AnalysisSettings> {
@@ -70,7 +74,10 @@ export class SettingsService {
     const ops: Prisma.PrismaPromise<unknown>[] = [];
     if (dto.thresholdMethod !== undefined) {
       if (!(THRESHOLD_METHODS as readonly string[]).includes(dto.thresholdMethod)) {
-        throw new BadRequestException(`Режим порогу: ${THRESHOLD_METHODS.join(' / ')}`);
+        throw new BadRequestException({
+          code: 'SETTINGS_INVALID_THRESHOLD_METHOD',
+          message: `Threshold method: ${THRESHOLD_METHODS.join(' / ')}`,
+        });
       }
       if (dto.thresholdMethod !== effectiveBefore.thresholdMethod) {
         changes.push({
@@ -83,14 +90,30 @@ export class SettingsService {
     }
     if (dto.triageTarget !== undefined) {
       if (!(TRIAGE_TARGETS as readonly string[]).includes(dto.triageTarget)) {
-        throw new BadRequestException(`Ціль сортування: ${TRIAGE_TARGETS.join(' / ')}`);
+        throw new BadRequestException({
+          code: 'SETTINGS_INVALID_TRIAGE_TARGET',
+          message: `Triage target: ${TRIAGE_TARGETS.join(' / ')}`,
+        });
       }
       if (dto.triageTarget !== effectiveBefore.triageTarget) {
         changes.push({ key: KEYS.triageTarget, from: effectiveBefore.triageTarget, to: dto.triageTarget });
       }
       ops.push(this.upsert(KEYS.triageTarget, dto.triageTarget, by.id));
     }
-    if (!ops.length) throw new BadRequestException('Немає змін');
+    if (dto.displayMethod !== undefined) {
+      if (!(DISPLAY_METHODS as readonly string[]).includes(dto.displayMethod)) {
+        throw new BadRequestException({
+          code: 'SETTINGS_INVALID_DISPLAY_METHOD',
+          message: `Display threshold: ${DISPLAY_METHODS.join(' / ')}`,
+        });
+      }
+      const before = (await this.get()).displayMethod;
+      if (dto.displayMethod !== before) {
+        changes.push({ key: KEYS.displayMethod, from: before, to: dto.displayMethod });
+      }
+      ops.push(this.upsert(KEYS.displayMethod, dto.displayMethod, by.id));
+    }
+    if (!ops.length) throw new BadRequestException({ code: 'SETTINGS_NO_CHANGES', message: 'No changes' });
     await this.prisma.$transaction(ops);
     if (changes.length) {
       await this.audit.record({
@@ -98,7 +121,7 @@ export class SettingsService {
         user: by,
         objectType: 'settings',
         objectId: 'analysis',
-        details: { changes, appliesTo: 'нові аналізи' },
+        details: { changes, appliesTo: 'new_analyses' },
         ip,
       });
     }

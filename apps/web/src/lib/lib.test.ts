@@ -13,11 +13,10 @@ describe('format', () => {
     expect(pct(0.856)).toBe('86%');
     expect(viewLabel({ viewPosition: 'pa' })).toBe('PA');
     expect(viewLabel({ viewPosition: null })).toBe('проєкція не визначена');
-    // підпис з api має перевагу (детектор: фронтальна, PA / AP не відрізняє)
-    expect(viewLabel({ viewPosition: null, viewLabel: 'фронтальна (авто)' })).toBe('фронтальна (авто)');
+    expect(viewLabel({ viewPosition: null, viewCode: 'frontal_auto' })).toBe('фронтальна (авто)');
   });
 
-  it('час: сьогодні — лише година, інакше з датою', () => {
+  it('час: сьогодні, лише година, інакше з датою', () => {
     const now = new Date(2026, 10, 11, 18, 40);
     expect(timeLabel(new Date(2026, 10, 11, 18, 32).toISOString(), now)).toBe('18:32');
     expect(timeLabel(new Date(2026, 10, 10, 8, 5).toISOString(), now)).toBe('10.11, 08:05');
@@ -29,14 +28,14 @@ describe('format', () => {
 });
 
 describe('palette (маска Grad-CAM)', () => {
-  it('jet: 0 — синій, 255 — червоний', () => {
+  it('jet: 0: синій, 255, червоний', () => {
     expect(jet(0)[2]).toBeGreaterThan(100);
     expect(jet(0)[0]).toBe(0);
     expect(jet(255)[0]).toBeGreaterThan(100);
     expect(jet(255)[2]).toBe(0);
   });
 
-  it('слабка активація прозора, сильна — непрозора', () => {
+  it('слабка активація прозора, сильна: непрозора', () => {
     expect(alphaOf(0)).toBe(0);
     expect(alphaOf(ALPHA_FLOOR)).toBe(0);
     expect(alphaOf(255)).toBe(255);

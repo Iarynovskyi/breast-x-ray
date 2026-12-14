@@ -1,6 +1,3 @@
-"""Спільні фікстури. Пакет моделі — BUNDLE_DIR (за замовчуванням <repo>/model-bundle), еталони — GOLDEN_DIR.
-Без пакета тести, яким потрібна модель, пропускаються."""
-
 from __future__ import annotations
 
 import os
@@ -10,9 +7,7 @@ import pytest
 
 from inference.config import DEFAULT_BUNDLE_DIR, Settings
 
-# Рядки звіту про паритет: test_parity.py додає сюди виміри по кожному еталону.
 PARITY_ROWS: list[dict] = []
-# Рядки паритету DICOM: test_dicom_parity.py.
 DICOM_ROWS: list[dict] = []
 
 
@@ -25,7 +20,6 @@ def settings() -> Settings:
     root = bundle_dir()
     if not (root / "model_card.json").exists():
         pytest.skip(f"Пакет моделі не знайдено: {root} (задайте BUNDLE_DIR)")
-    # Паритет перевіряється з налаштуваннями еталонів: CPU, f1; решта — дефолти сервісу.
     s = Settings(
         bundle_dir=root,
         device="cpu",
@@ -84,7 +78,7 @@ def _dicom_table(tr) -> None:
 def _parity_table(tr) -> None:
     if not PARITY_ROWS:
         return
-    tr.section("Паритет з еталонами етапу A")
+    tr.section("Паритет з еталонами")
     head = (
         f"{'вхід':<26}{'Δ препроц':>11}{'Δ logits':>10}{'Δ probs':>10}{'Δ ood':>10}"
         f"{'corr CAM':>10}{'Δ CAM':>10}{'corr PNG':>10}  рішення звіт попер  OK"

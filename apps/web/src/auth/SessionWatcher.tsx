@@ -1,3 +1,4 @@
+import { useTranslation } from 'react-i18next';
 import { Button, Group, Modal, Text } from '@mantine/core';
 import { useEffect, useRef, useState } from 'react';
 
@@ -18,14 +19,8 @@ export function mmss(ms: number): string {
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
 }
 
-/**
- * Тайм-аут сесії на спільних робочих станціях:
- *  - рух миші, клавіатура, прокрутка — активність: не частіше ніж раз на хвилину (або чверть тайм-ауту) фронт
- *    надсилає heartbeat, і сервер продовжує сесію. Фонові оновлення списку сесію не продовжують;
- *  - за warnSec (2 хв) до завершення — попередження з відліком; рецензія вже збережена автоматично;
- *  - строк минув — сервер відповідає 401, і AuthProvider переводить на сторінку входу.
- */
 export function SessionWatcher() {
+  const { t } = useTranslation('auth');
   const { me, setMe, refresh, logout } = useAuth();
   const [now, setNow] = useState(() => Date.now());
   const lastBeat = useRef(0);
@@ -36,7 +31,6 @@ export function SessionWatcher() {
   const remaining = deadline ? deadline.at - now : Infinity;
   const warning = Boolean(me) && remaining <= warnMs;
 
-  // активність користувача -> heartbeat (з обмеженням частоти)
   useEffect(() => {
     if (!me) return;
     const interval = Math.min(60_000, (me.session.idleTimeoutSec * 1000) / 4);
@@ -46,9 +40,7 @@ export function SessionWatcher() {
       lastBeat.current = t;
       send<Me>('POST', '/api/auth/heartbeat')
         .then(setMe)
-        .catch(() => {
-          /* 401 обробить AuthProvider */
-        });
+        .catch(() => {});
     };
     for (const e of ACTIVITY_EVENTS) window.addEventListener(e, onActivity, { passive: true });
     return () => {
@@ -56,7 +48,6 @@ export function SessionWatcher() {
     };
   }, [me, setMe]);
 
-  // годинник: перед попередженням і на строку — перепитати сервер (сесію могла продовжити інша вкладка чи OHIF)
   useEffect(() => {
     if (!deadline) return;
     const id = window.setInterval(() => {
@@ -83,21 +74,18 @@ export function SessionWatcher() {
       closeOnClickOutside={false}
       closeOnEscape={false}
       centered
-      title="Сесія скоро завершиться"
+      title={t('session.title')}
     >
       <Text size="sm" mb="xs">
-        {deadline.kind === 'idle'
-          ? 'Ви давно нічого не робили, а робоча станція спільна. '
-          : 'Сесія триває максимально дозволений час (12 год). '}
-        Вихід через <b data-testid="session-countdown">{mmss(remaining)}</b>.
+        {deadline.kind === 'idle' ? t('session.idle') : t('session.absolute')}
+        {t('session.in')} <b data-testid="session-countdown">{mmss(remaining)}</b>.
       </Text>
       <Text size="sm" c="dimmed" mb="md">
-        Оцінки й висновок зберігаються автоматично — після повторного входу робота продовжиться з того самого
-        місця.
+        {t('session.saved')}
       </Text>
       <Group justify="flex-end">
         <Button variant="default" onClick={() => void logout()}>
-          Вийти
+          {t('common:actions.signOut')}
         </Button>
         {deadline.kind === 'idle' && (
           <Button
@@ -106,7 +94,7 @@ export function SessionWatcher() {
               void send<Me>('POST', '/api/auth/heartbeat').then(setMe);
             }}
           >
-            Продовжити роботу
+            {t('session.continue')}
           </Button>
         )}
       </Group>

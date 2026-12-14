@@ -12,16 +12,16 @@ describe('pickSeries', () => {
     expect(pickSeries([s('lat', 'DX', 'LATERAL'), s('unk', 'DX', '')])?.ID).toBe('unk');
   });
 
-  it('лише бічна — все одно аналізуємо (guard моделі позначить not_frontal)', () => {
+  it('лише бічна: все одно аналізуємо (guard моделі позначить not_frontal)', () => {
     expect(pickSeries([s('lat', 'DX', 'LL')])?.ID).toBe('lat');
   });
 
-  it('пропускає не-рентген і порожні серії; немає рентгену — null', () => {
+  it('пропускає не-рентген і порожні серії; немає рентгену: null', () => {
     expect(pickSeries([s('sr', 'SR'), s('empty', 'DX', 'PA', []), s('ok', 'dx', 'ap')])?.ID).toBe('ok');
     expect(pickSeries([s('ct', 'CT'), s('sr', 'SR')])).toBeNull();
   });
 
-  it('за рівності — порядок Orthanc', () => {
+  it('за рівності: порядок Orthanc', () => {
     expect(pickSeries([s('a', 'DX', 'PA'), s('b', 'DX', 'PA')])?.ID).toBe('a');
   });
 });
@@ -52,7 +52,6 @@ describe('серії MediScan (результати для PACS)', () => {
     };
     expect(isMediScanSeries(renamed)).toBe(false);
     expect(isMediScanSeries(renamed, new Set(['u-b']))).toBe(true);
-    // чужа серія з тим самим описом, але іншим виробником — звичайна
     expect(
       isMediScanSeries({
         ...renamed,

@@ -6,22 +6,21 @@ import { AuditService } from '../audit/audit.service';
 import { APP_CONFIG, type AppConfig } from '../config/config';
 import { RedisService } from '../redis/redis.service';
 import type { Role } from './roles';
+import { DEFAULT_LANG, type Lang } from '../i18n/messages';
 
 export interface SessionData {
   userId: string;
   login: string;
   roles: Role[];
-  /** Токен CSRF: фронт надсилає його в X-CSRF-Token для кожного змінюючого запиту. */
   csrf: string;
   mustChangePassword: boolean;
+  locale?: Lang;
   createdAt: number;
-  /** Остання активність користувача (вхід, heartbeat, змінюючі запити). GET-запити її не продовжують. */
   lastSeen: number;
   ip: string | null;
 }
 
 export interface Session extends SessionData {
-  /** sha256 від токена з cookie: у Redis самі токени не зберігаються. */
   key: string;
   idleExpiresAt: number;
   absoluteExpiresAt: number;
@@ -31,7 +30,6 @@ export type ExpiryReason = 'idle' | 'absolute';
 
 type RedisLike = Pick<RedisService, 'smembers' | 'multi'>;
 
-/** Закрити всі сесії користувача (і з CLI, де немає Nest). Повертає кількість закритих. */
 export async function revokeUserSessions(
   redis: RedisLike,
   prefix: string,
@@ -57,14 +55,6 @@ export function safeEqual(a: string, b: string): boolean {
   return x.length === y.length && timingSafeEqual(x, y);
 }
 
-/**
- * Серверні сесії в Redis:
- *   <prefix>:sess:<sha256(token)>  — JSON SessionData (TTL — абсолютний строк + запас);
- *   <prefix>:sess:deadlines        — ZSET: ключ сесії -> найближчий строк (неактивність або абсолютний);
- *   <prefix>:sess:user:<userId>    — SET ключів сесій користувача (вийти скрізь при блокуванні / скиданні пароля).
- * Прострочені сесії закриваються і при запиті, і фоновим обходом — щоб session_expired потрапляв у журнал, навіть
- * якщо користувач більше не повернувся.
- */
 @Injectable()
 export class SessionStore implements OnModuleInit, OnModuleDestroy {
   private readonly log = new Logger('Sessions');
@@ -121,12 +111,12 @@ export class SessionStore implements OnModuleInit, OnModuleDestroy {
       .exec();
   }
 
-  /** Нова сесія -> токен для cookie (лише тут він існує у відкритому вигляді). */
   async create(user: {
     id: string;
     login: string;
     roles: Role[];
     mustChangePassword: boolean;
+    locale?: Lang;
     ip: string | null;
   }): Promise<{ token: string; session: Session }> {
     const token = randomBytes(32).toString('base64url');
@@ -138,6 +128,7 @@ export class SessionStore implements OnModuleInit, OnModuleDestroy {
       roles: user.roles,
       csrf: randomBytes(24).toString('base64url'),
       mustChangePassword: user.mustChangePassword,
+      locale: user.locale ?? DEFAULT_LANG,
       createdAt: now,
       lastSeen: now,
       ip: user.ip,
@@ -146,7 +137,6 @@ export class SessionStore implements OnModuleInit, OnModuleDestroy {
     return { token, session: this.view(key, d) };
   }
 
-  /** Сесія за токеном з cookie або null. Прострочену — закриває (session_expired у журнал). */
   async get(token: string | undefined): Promise<Session | null> {
     if (!token || token.length > 128) return null;
     const key = sha256(token);
@@ -161,13 +151,11 @@ export class SessionStore implements OnModuleInit, OnModuleDestroy {
     return this.view(key, d);
   }
 
-  /** Сесія ще жива? Без продовження активності (для SSE). */
   async alive(key: string): Promise<boolean> {
     const score = await this.redis.zscore(this.k('deadlines'), key);
     return score !== null && Number(score) > Date.now();
   }
 
-  /** Активність користувача: продовжує тайм-аут неактивності (абсолютний строк не змінюється). */
   async touch(s: Session, minIntervalMs = 0): Promise<Session> {
     const now = Date.now();
     if (now - s.lastSeen < minIntervalMs) return s;
@@ -176,7 +164,10 @@ export class SessionStore implements OnModuleInit, OnModuleDestroy {
     return this.view(s.key, d);
   }
 
-  async update(s: Session, patch: Partial<Pick<SessionData, 'mustChangePassword'>>): Promise<Session> {
+  async update(
+    s: Session,
+    patch: Partial<Pick<SessionData, 'mustChangePassword' | 'locale'>>,
+  ): Promise<Session> {
     const d: SessionData = { ...this.data(s), ...patch };
     await this.write(s.key, d);
     return this.view(s.key, d);
@@ -189,13 +180,13 @@ export class SessionStore implements OnModuleInit, OnModuleDestroy {
       roles: s.roles,
       csrf: s.csrf,
       mustChangePassword: s.mustChangePassword,
+      locale: s.locale,
       createdAt: s.createdAt,
       lastSeen: s.lastSeen,
       ip: s.ip,
     };
   }
 
-  /** Видаляє сесію. true — якщо саме цей виклик її видалив (щоб подія в журналі була одна). */
   async destroy(key: string, userId?: string): Promise<boolean> {
     const res = await this.redis
       .multi()
@@ -206,7 +197,6 @@ export class SessionStore implements OnModuleInit, OnModuleDestroy {
     return Number(res?.[0]?.[1] ?? 0) === 1;
   }
 
-  /** Вийти скрізь: блокування користувача, скидання чи зміна пароля. except — залишити поточну сесію. */
   destroyAllForUser(userId: string, except?: string): Promise<number> {
     return revokeUserSessions(this.redis, this.config.QUEUE_PREFIX, userId, except);
   }
@@ -224,7 +214,6 @@ export class SessionStore implements OnModuleInit, OnModuleDestroy {
     });
   }
 
-  /** Фоновий обхід: закрити всі сесії, строк яких минув. */
   async sweep(): Promise<number> {
     let n = 0;
     try {

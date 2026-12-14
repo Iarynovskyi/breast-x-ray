@@ -37,12 +37,10 @@ import { UploadsModule } from './uploads/uploads.module';
 import { UsersController } from './users/users.controller';
 import { UsersService } from './users/users.service';
 
-/** redis://[:пароль@]хост:порт[/db] -> параметри ioredis для BullMQ. */
 export function redisConnection(url: string) {
   return { ...redisOptions(url), maxRetriesPerRequest: null };
 }
 
-/** Клієнти зовнішніх сервісів, шина подій, Redis, журнал дій і сесії — спільні для всіх модулів. */
 @Global()
 @Module({
   providers: [
@@ -99,7 +97,6 @@ export class CoreModule {}
     OrthancPoller,
     LevelsBackfill,
     PreviousBackfill,
-    // проксі, яким довіряємо X-Forwarded-For (main.ts): loopback + контейнери web / viewer з DNS compose
     {
       provide: TrustedProxies,
       inject: [APP_CONFIG],
@@ -115,7 +112,6 @@ export class CoreModule {}
     ReviewsService,
     ReportPdfService,
     StatsService,
-    // глобальний guard: усе під /api — лише після входу (крім @Public), ролі, CSRF
     { provide: APP_GUARD, useClass: AuthGuard },
   ],
 })

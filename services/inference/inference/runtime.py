@@ -1,26 +1,3 @@
-"""Еталонний інференс за пакетом моделі (`mediscan export-app`) БЕЗ пакета mediscan.
-
-Залежності: лише numpy, opencv-python(-headless), onnxruntime (класифікатор) і torch (Grad-CAM, декодер звіту).
-Файл копіюється в пакет як `bundle_runtime.py`; новий сервіс інференсу може взяти його як є або переписати,
-звіряючись з еталонними відповідями (`mediscan export-golden`).
-
-Відтворює `POST /api/analyze` і `POST /api/heatmap` поточного API (mediscan.api.service) крок у крок:
-  bytes -> cv2.imdecode (BGR) -> RGB -> preprocess (preprocess.json) -> класифікатор (logits, карта ознак, pooled)
-  -> калібрування Platt -> рішення за порогами + рівні -> звіт (декодер + правила report_rules.py)
-  -> захист входу (input_guard.json).
-
-Цей модуль НЕ імпортує mediscan (перевіряється тестом і bundle_smoke.py).
-
---- Копія в сервісі інференсу ---
-Джерело: model-bundle/bundle_runtime.py, md5 4de01c1286b5ab01c7719bcd41b05f78 (SOURCE_MD5 нижче; сервіс
-порівнює його з файлом пакета під час старту й показує результат у /v1/health). Зміни проти джерела — лише
-вибір пристрою, арифметика та сама:
-  - Bundle(device=...): TorchScript-моделі й тензори на `device` ("cpu" | "cuda[:N]"), результати — назад на CPU;
-  - onnxruntime бере CUDAExecutionProvider, якщо device = cuda і провайдер доступний, інакше CPU;
-  - параметри TorchScript-класифікатора заморожені (requires_grad = False): градієнт Grad-CAM рахується лише
-    за картою ознак, тож результат той самий, але градієнти не накопичуються в спільних вагах між запитами.
-"""
-
 from __future__ import annotations
 
 import importlib.util
@@ -33,12 +10,11 @@ import cv2
 import numpy as np
 
 BUNDLE_FORMAT = 1
-SOURCE_MD5 = "4de01c1286b5ab01c7719bcd41b05f78"  # model-bundle/bundle_runtime.py, з якого зроблено цю копію
+SOURCE_MD5 = "4a2ab79c6e4970b9ca6fad3d08ce0382"
+COMPATIBLE_SOURCE_MD5 = (SOURCE_MD5, "4de01c1286b5ab01c7719bcd41b05f78")
 
 
-# ---------------------------------------------------------------- препроцесинг (preprocess.json)
 def decode_image(image_bytes: bytes) -> np.ndarray:
-    """Байти JPEG/PNG -> RGB uint8 [H, W, 3] (як MediScanService._decode). None -> ValueError."""
     img = cv2.imdecode(np.frombuffer(image_bytes, np.uint8), cv2.IMREAD_COLOR) if image_bytes else None
     if img is None:
         raise ValueError("Файл не є зображенням (JPEG/PNG)")
@@ -46,12 +22,9 @@ def decode_image(image_bytes: bytes) -> np.ndarray:
 
 
 def preprocess(rgb: np.ndarray, spec: dict) -> np.ndarray:
-    """RGB uint8 [H, W, 3] -> float32 [1, 3, S, S]. Побітово як albumentations 2.0.8 eval-трансформи
-    (LongestMaxSize -> PadIfNeeded -> CLAHE на L у LAB -> Normalize через LUT float32 -> HWC->CHW)."""
     size = int(spec["img_size"])
     h, w = rgb.shape[:2]
-    scale = size / max(h, w)  # python float (double), як у albumentations
-    # як albumentations MaxSizeTransform.apply: round() Python (банківське: 0.5 -> до парного), мінімум 1
+    scale = size / max(h, w)
     new_h, new_w = max(1, round(h * scale)), max(1, round(w * scale))
     img = rgb
     if (new_h, new_w) != (h, w):
@@ -77,15 +50,12 @@ def preprocess(rgb: np.ndarray, spec: dict) -> np.ndarray:
 
 
 def denormalize(x: np.ndarray, spec: dict) -> np.ndarray:
-    """[1, 3, S, S] -> RGB float32 [0, 1] для накладання CAM (як mediscan.explain.gradcam.denormalize)."""
     n = spec["normalize"]
     img = x[0].transpose(1, 2, 0)
     return np.clip(img * np.array(n["std"]) + np.array(n["mean"]), 0, 1).astype(np.float32)
 
 
-# ---------------------------------------------------------------- калібрування, пороги, рівні
 def calibrate(logits: np.ndarray, calib: dict, labels: list[str]) -> np.ndarray:
-    """p = sigmoid(a·logit + b) по класах (float32, як в API)."""
     a = np.array([calib["params"]["a"][k] for k in labels], dtype=np.float32)
     b = np.array([calib["params"]["b"][k] for k in labels], dtype=np.float32)
     z = np.asarray(logits, dtype=np.float32) * a + b
@@ -97,7 +67,6 @@ def _pathology_idx(labels: list[str], no_finding: str, devices: list[str]) -> li
 
 
 def decide(probs: np.ndarray, thr: dict, lab: dict) -> list[dict[str, Any]]:
-    """Рядки `predictions` відповіді /api/analyze (рішення активного набору + level з f1 і spec90)."""
     labels, nf, devices = lab["labels"], lab["no_finding"], lab["devices"]
     active = thr["sets"][thr["active"]]
     path = _pathology_idx(labels, nf, devices)
@@ -134,7 +103,6 @@ def decide(probs: np.ndarray, thr: dict, lab: dict) -> list[dict[str, Any]]:
     return rows
 
 
-# ---------------------------------------------------------------- захист входу (input_guard.json)
 def image_stats(rgb: np.ndarray) -> dict[str, float]:
     h, w = rgb.shape[:2]
     gray = cv2.cvtColor(rgb, cv2.COLOR_RGB2GRAY)
@@ -183,10 +151,7 @@ def quality_warnings(rgb: np.ndarray, guard: dict) -> list[dict]:
 
 
 class ViewDetector:
-    """p(не фронтальний) = sigmoid(w·f + b); відстань фіч у PCA-просторі фронтальних знімків (див. input_guard.json)."""
-
     def __init__(self, p: dict):
-        # ті самі типи, що й mediscan.api.input_guard.ViewDetector.from_dict (масиви float32, скаляри float)
         self.mean = np.asarray(p["mean"], np.float32)
         self.components = np.asarray(p["components"], np.float32)
         self.eigvals = np.asarray(p["eigvals"], np.float32)
@@ -212,10 +177,23 @@ class ViewDetector:
         }
 
 
-def guard_verdict(warnings: list[dict], ood: dict | None, guard: dict) -> dict:
+def xray_gate_preprocess(rgb: np.ndarray, spec: dict) -> np.ndarray:
+    s = int(spec["input_size"])
+    x = cv2.resize(rgb, (s, s), interpolation=cv2.INTER_AREA).astype(np.float32) / 255.0
+    x = (x - np.asarray(spec["mean"], np.float32)) / np.asarray(spec["std"], np.float32)
+    return np.ascontiguousarray(x.transpose(2, 0, 1)[None], dtype=np.float32)
+
+
+def guard_verdict(warnings: list[dict], ood: dict | None, guard: dict, xray: dict | None = None) -> dict:
     warnings = list(warnings)
     lim = float(guard["ood_unreliable"])
     score = None
+    if xray is not None:
+        p, soft = float(xray["p_not_xray"]), xray.get("soft_threshold")
+        if p >= float(xray["threshold"]):
+            warnings.append(_warn(guard, "not_xray", "severe"))
+        elif soft is not None and p >= float(soft):
+            warnings.append(_warn(guard, "maybe_not_xray", "warning"))
     if ood is not None:
         score = float(ood["ood_score"])
         if float(ood["p_not_frontal"]) >= lim:
@@ -226,7 +204,6 @@ def guard_verdict(warnings: list[dict], ood: dict | None, guard: dict) -> dict:
     return {"input_warnings": warnings, "ood_score": score, "unreliable": bool(unreliable)}
 
 
-# ---------------------------------------------------------------- Grad-CAM (як pytorch_grad_cam 1.5.7 GradCAM)
 def _scale_cam(cam: np.ndarray, target_size: tuple[int, int] | None = None) -> np.ndarray:
     out = []
     for img in cam:
@@ -239,7 +216,6 @@ def _scale_cam(cam: np.ndarray, target_size: tuple[int, int] | None = None) -> n
 
 
 def gradcam_from_grads(activations: np.ndarray, grads: np.ndarray, size: tuple[int, int]) -> np.ndarray:
-    """activations / grads [B, C, h, w] (float32) -> CAM [B, H, W] у [0, 1]; size = (W, H) входу."""
     weights = np.mean(grads, axis=(2, 3))
     cam = (weights[:, :, None, None] * activations).sum(axis=1)
     cam = np.maximum(cam, 0)
@@ -249,7 +225,6 @@ def gradcam_from_grads(activations: np.ndarray, grads: np.ndarray, size: tuple[i
 
 
 def show_cam_on_image(img: np.ndarray, mask: np.ndarray, image_weight: float = 0.5) -> np.ndarray:
-    """RGB float [0,1] + маска [0,1] -> RGB uint8 (COLORMAP_JET, use_rgb=True)."""
     heatmap = cv2.applyColorMap(np.uint8(255 * mask), cv2.COLORMAP_JET)
     heatmap = cv2.cvtColor(heatmap, cv2.COLOR_BGR2RGB)
     heatmap = np.float32(heatmap) / 255
@@ -258,7 +233,6 @@ def show_cam_on_image(img: np.ndarray, mask: np.ndarray, image_weight: float = 0
     return np.uint8(255 * cam)
 
 
-# ---------------------------------------------------------------- декодування звіту (nlp/decoding.json)
 def banned_by_ngram(tokens: list[int], n: int) -> set[int]:
     if n <= 0 or len(tokens) < n - 1:
         return set()
@@ -271,8 +245,6 @@ def banned_by_ngram(tokens: list[int], n: int) -> set[int]:
 
 
 def greedy_decode(decoder, g, spatial, decoding: dict, special: dict) -> list[int]:
-    """Greedy (batch 1) як CustomMedicalCaptioner._batched_greedy: повний перерахунок префікса на кожному кроці,
-    заборона повтору n-грам лише серед змістовних токенів (id >= n_special)."""
     import torch
 
     start, mem = decoder.memory(g, spatial)
@@ -293,10 +265,7 @@ def greedy_decode(decoder, g, spatial, decoding: dict, special: dict) -> list[in
     return out
 
 
-# ---------------------------------------------------------------- пакет
 class Bundle:
-    """Завантажений пакет. Бекенди класифікатора: "onnx" (onnxruntime, CPU) або "torchscript"."""
-
     def __init__(
         self,
         root: str | Path,
@@ -321,6 +290,8 @@ class Bundle:
         self.view_detector = (
             ViewDetector(self.guard["view_detector"]["params"]) if self.guard.get("view_detector") else None
         )
+        self.xray_spec = self.guard.get("xray_gate")
+        self._xray = None
         self.backend = backend
         self._ort = self._ts = self._decoder = None
         self.threads = threads
@@ -342,7 +313,6 @@ class Bundle:
         spec.loader.exec_module(mod)
         return mod
 
-    # -------------------------------------------------------------- моделі (ліниво)
     @property
     def ort_session(self):
         if self._ort is None:
@@ -356,6 +326,34 @@ class Bundle:
                 providers = ["CUDAExecutionProvider", "CPUExecutionProvider"]
             self._ort = ort.InferenceSession(str(self.root / "classifier.onnx"), so, providers=providers)
         return self._ort
+
+    def p_not_xray(self, rgb: np.ndarray) -> float | None:
+        if not self.xray_spec:
+            return None
+        if self._xray is None:
+            import onnxruntime as ort
+
+            so = ort.SessionOptions()
+            if self.threads:
+                so.intra_op_num_threads = int(self.threads)
+            providers = ["CPUExecutionProvider"]
+            if self.device.startswith("cuda") and "CUDAExecutionProvider" in ort.get_available_providers():
+                providers = ["CUDAExecutionProvider", "CPUExecutionProvider"]
+            path = str(self.root / self.xray_spec["file"])
+            self._xray = ort.InferenceSession(path, so, providers=providers)
+        x = xray_gate_preprocess(rgb, self.xray_spec)
+        logit = self._xray.run(None, {"image": x})[0].reshape(-1).astype(np.float64)
+        return float(1.0 / (1.0 + np.exp(-logit[0])))
+
+    def xray_check(self, rgb: np.ndarray) -> dict | None:
+        if not (self.guard.get("enabled", True) and self.xray_spec):
+            return None
+        soft = self.xray_spec.get("soft_threshold")
+        return {
+            "p_not_xray": self.p_not_xray(rgb),
+            "threshold": float(self.xray_spec["threshold"]),
+            "soft_threshold": None if soft is None else float(soft),
+        }
 
     @property
     def torchscript(self):
@@ -377,7 +375,6 @@ class Bundle:
         return self._decoder
 
     def classify(self, x: np.ndarray, backend: str | None = None) -> dict[str, np.ndarray]:
-        """x [B, 3, S, S] -> {"logits" [B, 14], "features" [B, 768, 8, 8], "pooled" [B, 768]} (float32)."""
         backend = backend or self.backend
         if backend == "onnx":
             outs = self.ort_session.run(None, {"image": np.ascontiguousarray(x, dtype=np.float32)})
@@ -389,10 +386,7 @@ class Bundle:
             lg, f, p = self.torchscript(torch.from_numpy(np.ascontiguousarray(x, dtype=np.float32)).to(self.device))
         return {"logits": lg.cpu().numpy(), "features": f.cpu().numpy(), "pooled": p.cpu().numpy()}
 
-    # -------------------------------------------------------------- операції API
     def gradcam(self, x: np.ndarray, class_id: int) -> np.ndarray:
-        """CAM [S, S] у [0, 1] для класу class_id: активації — вихід останньої стадії ConvNeXt,
-        градієнти d logit_c / d A — autograd через голову (classifier_cam.pt::head)."""
         import torch
 
         ts = self.torchscript
@@ -415,7 +409,6 @@ class Bundle:
         return buf.tobytes()
 
     def report(self, out: dict[str, np.ndarray], levels: dict[str, str | None]) -> tuple[str, list[dict], str]:
-        """-> (global_report, removed_sentences, сирий текст до фільтрів)."""
         if self.nlp is None:
             return "", [], ""
         import torch
@@ -443,7 +436,6 @@ class Bundle:
         return text, removed, raw
 
     def analyze(self, image_bytes: bytes, backend: str | None = None, debug: bool = False) -> dict[str, Any]:
-        """Те саме, що повертає POST /api/analyze; debug=True додає "_debug" з проміжними масивами."""
         rgb = decode_image(image_bytes)
         x = preprocess(rgb, self.spec)
         out = self.classify(x, backend)
@@ -453,14 +445,21 @@ class Bundle:
         text, removed, raw = self.report(out, levels)
         warnings = quality_warnings(rgb, self.guard) if self.guard.get("enabled", True) else []
         ood = self.view_detector.scores(out["pooled"][0]) if self.view_detector is not None else None
+        xray = self.xray_check(rgb)
         res = {"status": "success", "global_report": text, "predictions": rows, "removed_sentences": removed}
-        res.update(guard_verdict(warnings, ood, self.guard))
+        res.update(guard_verdict(warnings, ood, self.guard, xray))
         if debug:
-            res["_debug"] = {"x": x, "logits": out["logits"][0], "probs": probs, "raw_report": raw, "ood": ood}
+            res["_debug"] = {
+                "x": x,
+                "logits": out["logits"][0],
+                "probs": probs,
+                "raw_report": raw,
+                "ood": ood,
+                "xray": xray,
+            }
         return res
 
     def triage_decision(self, probs: np.ndarray, target: str | None = None) -> dict | None:
-        """Режим сортування: score і чи можна «відкласти» знімок (score < поріг цільової чутливості)."""
         if self.triage is None:
             return None
         t = self.triage

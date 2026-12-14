@@ -1,5 +1,3 @@
-"""Симулятор на синтетиці (без знімків пацієнтів): вибір знімків, DICOM, C-STORE на тестовий приймач."""
-
 from __future__ import annotations
 
 import io
@@ -27,7 +25,6 @@ HEADER = (
 
 @pytest.fixture(autouse=True)
 def truth_in_tmp(tmp_path, monkeypatch):
-    """Тести не пишуть файл відповідності в demo-truth/ репозиторію."""
     path = tmp_path / "truth" / "nih_truth.jsonl"
     monkeypatch.setattr(cli_module, "default_truth_file", lambda: path)
     return path
@@ -35,12 +32,11 @@ def truth_in_tmp(tmp_path, monkeypatch):
 
 @pytest.fixture
 def nih_like(tmp_path):
-    """Мініатюрна копія структури NIH: images_001/images/*.png + Data_Entry_2017.csv."""
     img_dir = tmp_path / "images_001" / "images"
     img_dir.mkdir(parents=True)
     rows = []
     rng = np.random.default_rng(0)
-    plan = {"1": 3, "2": 1, "3": 2, "4": 1, "5": 2}  # пацієнт -> кількість знімків
+    plan = {"1": 3, "2": 1, "3": 2, "4": 1, "5": 2}
     for pid, n in plan.items():
         for k in range(n):
             name = f"{int(pid):08d}_{k:03d}.png"
@@ -60,8 +56,7 @@ def test_select_followups_interleaves_patients(nih_like):
     shots = select(nih_like, count=5, followups=True, per_patient=2, seed=1)
     assert len(shots) == 5
     keys = [s.patient_key for s in shots]
-    assert all(k in ("1", "3", "5") for k in keys)  # лише пацієнти з ≥ 2 знімками
-    # чергування: спершу перші знімки всіх пацієнтів, потім другі
+    assert all(k in ("1", "3", "5") for k in keys)
     assert [s.followup for s in shots] == [0, 0, 0, 1, 1]
     assert len(set(keys[:3])) == 3 and keys[3:] == keys[:2]
 
@@ -125,7 +120,6 @@ def test_load_gray_rgba(tmp_path):
 
 @pytest.fixture
 def scp():
-    """Тестовий приймач DICOM (Storage SCP) на випадковому порту."""
     received: list[pydicom.Dataset] = []
 
     def on_store(event):
@@ -166,7 +160,7 @@ def test_send_end_to_end(nih_like, scp):
     assert code == 0
     assert len(received) == 4
     ids = [ds.PatientID for ds in received]
-    assert ids[0] == ids[2] and ids[1] == ids[3] and ids[0] != ids[1]  # 2 пацієнти по 2 знімки
+    assert ids[0] == ids[2] and ids[1] == ids[3] and ids[0] != ids[1]
     assert all(ds.Modality == "DX" and ds.BitsStored == 16 for ds in received)
     assert len({ds.StudyInstanceUID for ds in received}) == 4
 
@@ -202,8 +196,8 @@ def test_followups_backdated_by_default(nih_like, scp):
     assert main([*args, "--host", "127.0.0.1"]) == 0
     dates = _dates(received)
     first, second = dates[0], dates[2]
-    assert first[0] == second[0]  # той самий пацієнт
-    assert round((second[1] - first[1]).total_seconds() / 86400) == 1  # попередній — на добу раніше
+    assert first[0] == second[0]
+    assert round((second[1] - first[1]).total_seconds() / 86400) == 1
     assert dates[2][1].date() == datetime.now().date()
 
 
@@ -238,13 +232,12 @@ def test_no_backdate_without_followups(nih_like, scp):
 
 
 def test_truth_file_maps_uid_to_nih_labels(nih_like, scp, truth_in_tmp):
-    """Відповідність StudyInstanceUID -> файл NIH і його «Finding Labels» для pnpm demo:check (без даних пацієнта)."""
     port, received = scp
     args = ["send", "--source", str(nih_like), "--count", "4", "--followups", "--rate", "0", "--port", str(port)]
     assert main([*args, "--host", "127.0.0.1"]) == 0
     rows = [json.loads(line) for line in truth_in_tmp.read_text(encoding="utf-8").splitlines()]
     assert [r["study_instance_uid"] for r in rows] == [str(ds.StudyInstanceUID) for ds in received]
-    for r in rows:  # мітки — з CSV саме для цього файлу
+    for r in rows:
         expected = ["Effusion", "Infiltration"] if r["file"] == "00000001_001.png" else ["No Finding"]
         assert r["labels"] == expected
     assert all(set(r) == {"study_instance_uid", "file", "labels", "view", "followup", "sent_at"} for r in rows)
@@ -261,3 +254,29 @@ def test_truth_file_can_be_disabled(nih_like, scp, truth_in_tmp):
 def test_default_truth_file_is_in_repo_demo_truth():
     path = default_truth_file()
     assert path is not None and path.parent.name == "demo-truth" and path.name == "nih_truth.jsonl"
+
+
+def test_select_include_and_exclude_patients(nih_like):
+    base = select(nih_like, count=4, followups=True, per_patient=2, seed=1)
+    base_patients = list(dict.fromkeys(s.patient_key for s in base))
+    others = [p for p in ("1", "3", "5") if p not in base_patients]
+    forced = others[0]
+    shots = select(
+        nih_like,
+        count=4,
+        followups=True,
+        per_patient=2,
+        seed=1,
+        include_patients=[f"{int(forced):08d}"],
+        exclude_patients=[base_patients[0]],
+    )
+    patients = list(dict.fromkeys(s.patient_key for s in shots))
+    assert forced in patients and base_patients[0] not in patients and len(shots) == 4
+    assert patients[-1] == forced
+    assert [s.patient_key for s in shots] == patients + patients
+
+
+def test_select_include_unknown_patient_is_ignored(nih_like):
+    a = select(nih_like, count=4, followups=True, per_patient=2, seed=1)
+    b = select(nih_like, count=4, followups=True, per_patient=2, seed=1, include_patients=["999", "2"])
+    assert [s.path for s in a] == [s.path for s in b]

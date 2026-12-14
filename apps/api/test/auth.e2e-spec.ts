@@ -1,7 +1,3 @@
-/**
- * e2e: вхід, сесії, ролі, CSRF, журнал дій. PostgreSQL (mediscan_test) і Redis (db 15) — справжні, Orthanc і модель —
- * моки. Таблиця «роль × маршрут» — в одному тесті (route-table.ts).
- */
 import type { INestApplication } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import { Redis } from 'ioredis';
@@ -99,10 +95,10 @@ describe('вхід', () => {
     const h = await http().get('/api/health').expect(200);
     expect(h.body).toEqual({ status: 'ok' });
     const me = await http().get('/api/auth/me').expect(401);
-    expect(me.body.message).toBe('Потрібно увійти');
+    expect(me.body).toMatchObject({ code: 'UNAUTHENTICATED', message: 'Sign in required' });
     await http().get('/api/studies').expect(401);
     await http().get('/api/health/details').expect(401);
-    await http().get('/api/docs').expect(200); // Swagger — лише опис API, без даних
+    await http().get('/api/docs').expect(200);
   });
 
   it('успішний вхід: cookie httpOnly + SameSite=Strict, me з ролями, запис у журналі', async () => {
@@ -114,8 +110,8 @@ describe('вхід', () => {
     expect(cookie).toMatch(/^ms_session=[\w-]{40,};/);
     expect(cookie).toContain('HttpOnly');
     expect(cookie).toContain('SameSite=Strict');
-    expect(cookie).not.toContain('Secure'); // HTTP на localhost
-    expect(res.body.user).toMatchObject({ login: 'doc', roles: ['doctor'], rolesUk: ['лікар'] });
+    expect(cookie).not.toContain('Secure');
+    expect(res.body.user).toMatchObject({ login: 'doc', roles: ['doctor'], locale: 'en' });
     expect(res.body.csrfToken).toMatch(/^[\w-]{20,}$/);
     expect(res.body.session.idleTimeoutSec).toBe(1800);
     expect(res.body.session.warnSec).toBe(120);
@@ -133,7 +129,7 @@ describe('вхід', () => {
     expect(String(res.headers['set-cookie'])).toContain('Secure');
   });
 
-  it('однакова помилка для невідомого логіна і неправильного пароля; тіло — лише JSON', async () => {
+  it('однакова помилка для невідомого логіна і неправильного пароля; тіло, лише JSON', async () => {
     const a = await http()
       .post('/api/auth/login')
       .send({ login: 'nobody', password: 'whatever-123' })
@@ -143,18 +139,17 @@ describe('вхід', () => {
       .send({ login: 'doc', password: 'wrong-password' })
       .expect(401);
     expect(a.body).toEqual(b.body);
-    expect(a.body.message).toBe(LOGIN_FAILED);
+    expect(a.body).toMatchObject(LOGIN_FAILED);
     await http().post('/api/auth/login').type('form').send({ login: 'doc', password: PASSWORD }).expect(415);
-    // у журналі невідомий логін не зберігається
     const unknown = (await auditOf('login_failed')).filter((r) => r.login === null);
     expect(unknown.length).toBeGreaterThan(0);
     expect(JSON.stringify(unknown.map((r) => [r.login, r.details, r.objectId]))).not.toContain('nobody');
   });
 
-  it('вимкнений користувач — та сама помилка', async () => {
+  it('вимкнений користувач, та сама помилка', async () => {
     await ensureUser(app, 'gone', ['doctor'], { isActive: false });
     const r = await http().post('/api/auth/login').send({ login: 'gone', password: PASSWORD }).expect(401);
-    expect(r.body.message).toBe(LOGIN_FAILED);
+    expect(r.body).toMatchObject(LOGIN_FAILED);
     expect((await auditOf('login_failed', 'gone')).at(-1)!.details).toMatchObject({ reason: 'disabled' });
   });
 
@@ -171,7 +166,7 @@ describe('вхід', () => {
       .post('/api/auth/login')
       .send({ login: 'victim', password: PASSWORD })
       .expect(429);
-    expect(locked.body.message).toMatch(/заблоковано на 15 хв/);
+    expect(locked.body.message).toMatch(/locked for 15 min/);
 
     const ghost: number[] = [];
     for (let i = 0; i < 6; i++) {
@@ -181,9 +176,7 @@ describe('вхід', () => {
     }
     expect(ghost).toEqual([401, 401, 401, 401, 429, 429]);
 
-    // блокування — за логіном, а не за IP: інший користувач з тієї ж адреси входить
     await http().post('/api/auth/login').send({ login: 'doc', password: PASSWORD }).expect(200);
-    // строк минув -> вхід працює, лічильник скинуто
     await prisma().user.update({
       where: { login: 'victim' },
       data: { lockedUntil: new Date(Date.now() - 1000) },
@@ -206,14 +199,14 @@ describe('вхід', () => {
 });
 
 describe('CSRF і Origin', () => {
-  it('змінюючий запит без токена або з чужим — 403; з токеном — 200', async () => {
+  it('змінюючий запит без токена або з чужим: 403; з токеном, 200', async () => {
     const no = await doctor.agent.post('/api/auth/heartbeat').expect(403);
     expect(no.body.code).toBe('CSRF');
     await doctor.agent.post('/api/auth/heartbeat').set('X-CSRF-Token', technician.csrf).expect(403);
     await doctor.agent.post('/api/auth/heartbeat').set('X-CSRF-Token', doctor.csrf).expect(200);
   });
 
-  it('запит з іншого сайту (Origin) — 403, з того самого — дозволено', async () => {
+  it('запит з іншого сайту (Origin): 403, з того самого, дозволено', async () => {
     const bad = await doctor.agent
       .post('/api/auth/heartbeat')
       .set('X-CSRF-Token', doctor.csrf)
@@ -246,10 +239,11 @@ describe('зміна пароля', () => {
     expect(
       (await post({ currentPassword: 'nope-nope-nope', newPassword: 'new-pass-12345' }).expect(400)).body
         .message,
-    ).toBe('Поточний пароль неправильний');
-    expect((await post({ currentPassword: PASSWORD, newPassword: 'short' }).expect(400)).body.message).toBe(
-      'Пароль має містити щонайменше 10 символів',
-    );
+    ).toBe('The current password is wrong');
+    expect((await post({ currentPassword: PASSWORD, newPassword: 'short' }).expect(400)).body).toMatchObject({
+      code: 'PASSWORD_TOO_SHORT',
+      params: { min: 10 },
+    });
     await post({ currentPassword: PASSWORD, newPassword: PASSWORD }).expect(400);
   });
 
@@ -273,7 +267,7 @@ describe('зміна пароля', () => {
     expect(rec.details).toMatchObject({ forced: false, otherSessionsClosed: 1 });
   });
 
-  it('після скидання адміном — доступ лише до me / зміни пароля, доки пароль не змінено', async () => {
+  it('після скидання адміном: доступ лише до me / зміни пароля, доки пароль не змінено', async () => {
     await ensureUser(app, 'must', ['doctor'], { mustChangePassword: true });
     const c = await loginAs(app, 'must');
     expect((await c.agent.get('/api/auth/me').expect(200)).body.user.mustChangePassword).toBe(true);
@@ -292,7 +286,7 @@ describe('зміна пароля', () => {
 });
 
 describe('ролі', () => {
-  it('таблиця «роль × маршрут»: 401 без входу, 403 без ролі, доступ — з роллю', async () => {
+  it('таблиця «роль × маршрут»: 401 без входу, 403 без ролі, доступ з роллю', async () => {
     const clients: Record<string, Client | null> = {
       anonymous: null,
       doctor,
@@ -316,7 +310,6 @@ describe('ролі', () => {
       }
     }
     expect(failures).toEqual([]);
-    // адмін-дії вище змінювали route-victim — повертаємо
     await ensureUser(app, 'route-victim', ['technician']);
   });
 
@@ -336,14 +329,12 @@ describe('ролі', () => {
     expect(list.items[0]).toMatchObject({
       status: 'done',
       risk: null,
-      riskLabel: null,
       triage: null,
       findings: [],
     });
     const sum = (await technician.agent.get('/api/studies/summary').expect(200)).body;
     expect(sum.byRisk).toBeNull();
     expect((await doctor.agent.get('/api/studies').expect(200)).body.items[0].risk).toBe('high');
-    // фільтр ризику для лаборанта ігнорується (інакше видав би ризик)
     expect((await technician.agent.get('/api/studies?risk=low').expect(200)).body.total).toBe(list.total);
     await technician.agent.get(`/api/studies/${list.items[0].id}`).expect(403);
   });
@@ -381,12 +372,12 @@ describe('SSE з сесією', () => {
     }
   }
 
-  it('без входу — 401', async () => {
+  it('без входу: 401', async () => {
     const { port } = app.getHttpServer().address();
     expect((await fetch(`http://127.0.0.1:${port}/api/events`)).status).toBe(401);
   });
 
-  it('лаборант отримує події без ризику, лікар — з ризиком', async () => {
+  it('лаборант отримує події без ризику, лікар: з ризиком', async () => {
     const emit = () =>
       app
         .get(EventsService)
@@ -411,7 +402,7 @@ describe('SSE з сесією', () => {
 });
 
 describe('адміністратор: користувачі', () => {
-  it('створення з тимчасовим паролем, скидання, вимкнення — і все в журналі', async () => {
+  it('створення з тимчасовим паролем, скидання, вимкнення, і все в журналі', async () => {
     const created = await admin.agent
       .post('/api/users')
       .set('X-CSRF-Token', admin.csrf)
@@ -441,7 +432,7 @@ describe('адміністратор: користувачі', () => {
       .post(`/api/users/${id}/reset-password`)
       .set('X-CSRF-Token', admin.csrf)
       .expect(200);
-    await r1.agent.get('/api/auth/me').expect(401); // сесію закрито
+    await r1.agent.get('/api/auth/me').expect(401);
     const r2 = await loginAs(app, 'radiolog1', reset.body.temporaryPassword as string);
     expect((await r2.agent.get('/api/auth/me')).body.user.mustChangePassword).toBe(true);
 
@@ -489,7 +480,6 @@ describe('журнал дій', () => {
   });
 
   it('роль api (mediscan_app): лише SELECT / INSERT на журнал, тригер не зняти', async () => {
-    // api в тестах працює саме під mediscan_app
     const [{ current_user: who }] =
       await prisma().$queryRawUnsafe<{ current_user: string }[]>('SELECT current_user');
     expect(who).toBe('mediscan_app');
@@ -508,10 +498,8 @@ describe('журнал дій', () => {
       denied,
     );
     await expect(prisma().$executeRawUnsafe('ALTER ROLE mediscan_app SUPERUSER')).rejects.toThrow(denied);
-    // інші таблиці — звичайна робота api
     await expect(prisma().$queryRawUnsafe('SELECT count(*) FROM audit_log')).resolves.toBeDefined();
     await expect(prisma().$queryRawUnsafe('SELECT * FROM "_prisma_migrations"')).rejects.toThrow(denied);
-    // тригер діє й для власника: навіть міграція не змінить записи мовчки
     const owner = dbAs('owner');
     try {
       await expect(owner.$executeRawUnsafe(`UPDATE audit_log SET login = 'x'`)).rejects.toThrow(
@@ -538,17 +526,17 @@ describe('тайм-аут сесії', () => {
     app = await startApp();
   });
 
-  it('неактивність: GET не продовжує, heartbeat продовжує; прострочена сесія — 401 і session_expired', async () => {
+  it('неактивність: GET не продовжує, heartbeat продовжує; прострочена сесія: 401 і session_expired', async () => {
     await app.close();
-    app = await startApp({ SESSION_IDLE_MIN: '0.03', SESSION_SWEEP_MS: '60000' }); // 1.8 с
+    app = await startApp({ SESSION_IDLE_MIN: '0.03', SESSION_SWEEP_MS: '60000' });
     const c = await loginAs(app, 'doc');
     expect((await c.agent.get('/api/auth/me').expect(200)).body.session.idleTimeoutSec).toBe(2);
     await sleep(1000);
     await c.agent.post('/api/auth/heartbeat').set('X-CSRF-Token', c.csrf).expect(200);
     await sleep(1000);
-    await c.agent.get('/api/auth/me').expect(200); // 2 с від входу, але 1 с від активності
+    await c.agent.get('/api/auth/me').expect(200);
     await sleep(1200);
-    const r = await c.agent.get('/api/studies').expect(401); // лише GET після heartbeat -> минуло 2.2 с
+    const r = await c.agent.get('/api/studies').expect(401);
     expect(r.body.code).toBe('UNAUTHENTICATED');
     const rec = (await auditOf('session_expired', 'doc')).at(-1)!;
     expect(rec.details).toMatchObject({ reason: 'idle' });
@@ -556,7 +544,7 @@ describe('тайм-аут сесії', () => {
 
   it('фоновий обхід закриває сесію, навіть якщо користувач не повернувся', async () => {
     await app.close();
-    app = await startApp({ SESSION_IDLE_MIN: '0.01', SESSION_SWEEP_MS: '1000' }); // 0.6 с
+    app = await startApp({ SESSION_IDLE_MIN: '0.01', SESSION_SWEEP_MS: '1000' });
     const before = (await auditOf('session_expired', 'tech')).length;
     await loginAs(app, 'tech');
     await sleep(2500);
@@ -565,7 +553,7 @@ describe('тайм-аут сесії', () => {
 
   it('абсолютний строк: сесія закривається навіть за активності', async () => {
     await app.close();
-    app = await startApp({ SESSION_ABSOLUTE_HOURS: '0.0004', SESSION_SWEEP_MS: '60000' }); // 1.44 с
+    app = await startApp({ SESSION_ABSOLUTE_HOURS: '0.0004', SESSION_SWEEP_MS: '60000' });
     const c = await loginAs(app, 'doc');
     for (let i = 0; i < 3; i++) {
       await sleep(400);
@@ -579,26 +567,22 @@ describe('тайм-аут сесії', () => {
 
 describe('обмеження входу за IP', () => {
   it('понад 30 невдалих входів з однієї IP за 15 хв -> 429 для цієї IP, запис login_rate_limited', async () => {
-    // api довіряє X-Forwarded-For від loopback (nginx), тож IP імітуємо заголовком
     const ip = '203.0.113.7';
     const from = (addr: string) => http().post('/api/auth/login').set('X-Forwarded-For', addr);
     for (let i = 0; i < 31; i++) {
-      // щоразу інший неіснуючий логін: блокування логіна (5 спроб) не спрацьовує, лише лічильник IP
       await from(ip)
         .send({ login: `nobody-${i}`, password: 'wrong-password' })
         .expect(401);
     }
     const blocked = await from(ip).send({ login: 'doc', password: PASSWORD }).expect(429);
-    expect(blocked.body.message).toMatch(/з цього комп'ютера.*15 хв/);
-    // інша IP не зачеплена
+    expect(blocked.body.message).toMatch(/from this computer.*15 min/);
     await from('203.0.113.8').send({ login: 'doc', password: PASSWORD }).expect(200);
-    const rows = await prisma().auditLog.findMany({ where: { action: 'login_rate_limited' } });
+    const rows = await prisma().auditLog.findMany({ where: { action: 'login_rate_limited', ip } });
     expect(rows).toHaveLength(1);
     expect(rows[0]).toMatchObject({ ip, userId: null, login: null });
     expect(rows[0].details).toMatchObject({ failures: 31, windowMin: 15, blockMin: 15 });
-    // повторні спроби під час блокування не множать записи
     await from(ip).send({ login: 'nobody-x', password: 'x' }).expect(429);
-    expect(await prisma().auditLog.count({ where: { action: 'login_rate_limited' } })).toBe(1);
+    expect(await prisma().auditLog.count({ where: { action: 'login_rate_limited', ip } })).toBe(1);
   });
 });
 

@@ -1,3 +1,5 @@
+import { classNameLower } from '../lib/format';
+import { useTranslation } from 'react-i18next';
 import { CloseButton } from '@mantine/core';
 import { Link } from 'react-router';
 
@@ -5,8 +7,8 @@ import { dismissAlert, useCriticalAlerts } from '../lib/alerts';
 
 const label = (n: number) => `№${String(n).padStart(4, '0')}`;
 
-/** Плашка «Новий першочерговий знімок» (сигнал із меню користувача); над усіма сторінками після входу. */
 export function CriticalAlerts() {
+  const { t } = useTranslation();
   const alerts = useCriticalAlerts();
   if (!alerts.length) return null;
   return (
@@ -41,20 +43,20 @@ export function CriticalAlerts() {
           }}
         >
           <div style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: 4 }}>
-            <b>Новий першочерговий знімок {label(a.number)}</b>
+            <b>{t('alerts.title', { number: label(a.number) })}</b>
             <span style={{ fontSize: 13 }}>
-              Критичний стан «ймовірно»: {a.critical.map((c) => c.toLocaleLowerCase('uk-UA')).join(', ')}
+              {t('alerts.critical', { list: a.critical.map(classNameLower).join(', ') })}
             </span>
             <Link
               to={`/studies/${a.studyId}`}
               onClick={() => dismissAlert(a.studyId)}
               style={{ fontSize: 13 }}
             >
-              Відкрити картку
+              {t('alerts.open')}
             </Link>
           </div>
           <CloseButton
-            aria-label={`Закрити сигнал про ${label(a.number)}`}
+            aria-label={t('alerts.close', { number: label(a.number) })}
             onClick={() => dismissAlert(a.studyId)}
           />
         </div>

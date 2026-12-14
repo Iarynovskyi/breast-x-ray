@@ -1,0 +1,11 @@
+{
+  "likely": "Likely signs: {list}.",
+  "possible": "Possible signs: {list}.",
+  "devices": "Support devices are visible (tubes, catheters, drains, etc.).",
+  "noFindings": "No signs of the conditions the model recognises were found.",
+  "noFindingsReview": "No obvious findings, but a normal study is not confirmed.",
+  "unreliable": "The image is unreliable for automated analysis: {reasons}. A structured conclusion was not generated; the image needs review by a physician.",
+  "unreliableNoReason": "The image is unreliable for automated analysis. A structured conclusion was not generated; the image needs review by a physician.",
+  "qualityNote": "Image quality notes: {reasons}.",
+  "note": "Template generated automatically from the classification results (14 conditions). Not a diagnosis; requires physician review."
+}

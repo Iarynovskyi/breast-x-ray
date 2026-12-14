@@ -1,21 +1,21 @@
+import { useTranslation } from 'react-i18next';
 import { Alert, Button, PasswordInput, TextInput } from '@mantine/core';
 import { type FormEvent, useState } from 'react';
 import { Navigate, useSearchParams } from 'react-router';
 
-import { ApiError } from '../api/client';
+import { errorText } from '../api/client';
 import { afterLogin, isNarrowScreen } from '../auth/access';
 import { useAuth } from '../auth/AuthProvider';
-import { DISCLAIMER } from '../components/Disclaimer';
+import { LanguageSwitch } from '../components/LanguageSwitch';
 import { Logo } from '../components/Logo';
 
-/** Сторінка входу. */
 export function LoginPage() {
+  const { t } = useTranslation('auth');
   const { me, reason, login } = useAuth();
   const [params] = useSearchParams();
   const [form, setForm] = useState({ login: '', password: '' });
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  // ?next= недоступний для ролі (напр. лаборант після картки лікаря) — домашня сторінка ролі, без «Недостатньо прав»
   if (me) {
     const to = me.user.mustChangePassword
       ? '/change-password'
@@ -27,14 +27,14 @@ export function LoginPage() {
     e.preventDefault();
     setError(null);
     if (!form.login.trim() || !form.password) {
-      setError('Введіть логін і пароль');
+      setError(t('enterBoth'));
       return;
     }
     setBusy(true);
     try {
       await login(form.login, form.password);
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : 'Сервер недоступний. Спробуйте ще раз.');
+      setError(errorText(err));
       setForm((f) => ({ ...f, password: '' }));
     } finally {
       setBusy(false);
@@ -43,7 +43,6 @@ export function LoginPage() {
 
   return (
     <div
-      className="ms-narrow-ok"
       style={{
         minHeight: '100vh',
         display: 'flex',
@@ -53,14 +52,15 @@ export function LoginPage() {
         boxSizing: 'border-box',
       }}
     >
-      <div style={{ width: '100%', maxWidth: 420, display: 'flex', flexDirection: 'column', gap: 22 }}>
+      <div style={{ width: '100%', maxWidth: 420, display: 'flex', flexDirection: 'column', gap: 24 }}>
+        <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
+          <LanguageSwitch size="xs" />
+        </div>
         <div style={{ display: 'flex', alignItems: 'center', gap: 12, justifyContent: 'center' }}>
           <Logo size={40} />
           <div style={{ display: 'flex', flexDirection: 'column' }}>
             <span style={{ fontWeight: 700, fontSize: 22 }}>MediScan</span>
-            <span style={{ color: 'var(--ms-muted)', fontSize: 13 }}>
-              Асистент для рентгенограм грудної клітки
-            </span>
+            <span style={{ color: 'var(--ms-muted)', fontSize: 13 }}>{t('common:app.tagline')}</span>
           </div>
         </div>
 
@@ -70,11 +70,10 @@ export function LoginPage() {
           className="ms-card"
           style={{ borderRadius: 14, padding: 28, display: 'flex', flexDirection: 'column', gap: 16 }}
         >
-          <h1 style={{ margin: 0, fontSize: 20, fontWeight: 700 }}>Вхід</h1>
+          <h1 style={{ margin: 0, fontSize: 20, fontWeight: 700 }}>{t('title')}</h1>
           {reason === 'expired' && !error && (
-            <Alert color="yellow" variant="light" title="Сесію завершено">
-              Через неактивність або після закінчення строку сесії. Збережену роботу не втрачено — увійдіть
-              знову.
+            <Alert color="yellow" variant="light" title={t('expiredTitle')}>
+              {t('expiredText')}
             </Alert>
           )}
           {error && (
@@ -83,8 +82,8 @@ export function LoginPage() {
             </Alert>
           )}
           <TextInput
-            label="Логін"
-            placeholder="наприклад, radiolog1"
+            label={t('field.login')}
+            placeholder={t('field.login')}
             size="md"
             autoComplete="username"
             autoCapitalize="none"
@@ -94,18 +93,17 @@ export function LoginPage() {
             onChange={(e) => setForm({ ...form, login: e.currentTarget.value })}
           />
           <PasswordInput
-            label="Пароль"
+            visibilityToggleButtonProps={{ 'aria-label': t('common:actions.togglePassword') }}
+            label={t('field.password')}
             size="md"
             autoComplete="current-password"
             value={form.password}
             onChange={(e) => setForm({ ...form, password: e.currentTarget.value })}
           />
           <Button type="submit" size="md" h={46} mt={6} loading={busy}>
-            Увійти
+            {t('submit')}
           </Button>
-          <span style={{ color: 'var(--ms-faint)', fontSize: 12, textAlign: 'center' }}>
-            Забули пароль? Зверніться до адміністратора системи.
-          </span>
+          <span style={{ color: 'var(--ms-faint)', fontSize: 12, textAlign: 'center' }}>{t('forgot')}</span>
         </form>
 
         <div
@@ -120,9 +118,9 @@ export function LoginPage() {
         >
           <span style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8 }}>
             <span aria-hidden style={{ width: 8, height: 8, borderRadius: 4, background: 'var(--ms-ok)' }} />
-            Локальний сервер лікарні · працює без інтернету
+            {t('localServer')}
           </span>
-          <span style={{ color: 'var(--ms-faint)', fontSize: 12 }}>{DISCLAIMER}</span>
+          <span style={{ color: 'var(--ms-faint)', fontSize: 12 }}>{t('common:disclaimer')}</span>
         </div>
       </div>
     </div>

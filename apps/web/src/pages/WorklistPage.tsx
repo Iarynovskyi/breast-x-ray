@@ -1,28 +1,39 @@
-import { Alert, Button, Checkbox, Pagination, Skeleton, TextInput } from '@mantine/core';
+import { Alert, Button, Checkbox, Pagination, Skeleton, TextInput, Tooltip } from '@mantine/core';
 import { useDebouncedValue } from '@mantine/hooks';
 import { useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import { Link, useNavigate } from 'react-router';
 
-import { useStudies, useSummary } from '../api/client';
+import { errorText, useStudies, useSummary } from '../api/client';
 import type { LiveState } from '../api/events';
 import type { Risk, StudiesSummary, StudyListItem } from '../api/types';
 import { useAuth } from '../auth/AuthProvider';
-import { RiskBadge, ScoreLabel, StatusBadge } from '../components/badges';
+import { RiskBadge, ScoreHint, ScoreLabel, StatusBadge } from '../components/badges';
 import { Disclaimer } from '../components/Disclaimer';
-import { agoLabel, LEVEL_UK, timeLabel, viewLabel } from '../lib/format';
+import i18n from '../i18n';
+import {
+  agoLabel,
+  className,
+  classNameLower,
+  levelLabel,
+  sourceLabel,
+  statusLabel,
+  timeLabel,
+  viewLabel,
+  warningText,
+  patientLabel,
+} from '../lib/format';
 
 type Queue = 'main' | 'unreliable';
 const PAGE_SIZE = 50;
 
-/** «7 хв», «1 год 05 хв»; немає даних — «—». */
 export function minutesLabel(min: number | null | undefined): string {
-  if (min === null || min === undefined) return '—';
+  if (min === null || min === undefined) return '-';
   const m = Math.round(min);
-  if (m < 60) return `${m} хв`;
-  return `${Math.floor(m / 60)} год ${String(m % 60).padStart(2, '0')} хв`;
+  if (m < 60) return i18n.t('worklist:minutes', { m });
+  return i18n.t('worklist:hoursMinutes', { h: Math.floor(m / 60), m: String(m % 60).padStart(2, '0') });
 }
 
-/** «Сховати переглянуті» — зручність одного робочого місця: запам’ятовується в браузері (без даних пацієнтів). */
 const HIDE_KEY = 'mediscan.hideReviewed';
 function readHide(): boolean {
   try {
@@ -34,36 +45,35 @@ function readHide(): boolean {
 function writeHide(v: boolean): void {
   try {
     window.localStorage.setItem(HIDE_KEY, v ? '1' : '0');
-  } catch {
-    /* сховище недоступне — лише на цю сесію */
-  }
+  } catch {}
 }
 
 function SummaryCards({ summary, doctor }: { summary: StudiesSummary | undefined; doctor: boolean }) {
+  const { t } = useTranslation('worklist');
   if (!doctor) {
     return (
       <>
-        <SummaryCard label="Надійшло за 24 год" value={summary?.last24h ?? '—'} />
-        <SummaryCard label="В обробці зараз" value={summary?.pending ?? '—'} />
-        <SummaryCard label="Переглянуто лікарями за 24 год" value={summary?.reviewed24h ?? '—'} />
-        <SummaryCard label="Ненадійні знімки" value={summary?.unreliable ?? '—'} />
+        <SummaryCard label={t('summary.last24h')} value={summary?.last24h ?? '-'} />
+        <SummaryCard label={t('summary.pending')} value={summary?.pending ?? '-'} />
+        <SummaryCard label={t('summary.reviewed24h')} value={summary?.reviewed24h ?? '-'} />
+        <SummaryCard label={t('summary.unreliable')} value={summary?.unreliable ?? '-'} />
       </>
     );
   }
   return (
     <>
-      <SummaryCard label="Надійшло за 24 год" value={summary?.last24h ?? '—'} />
-      <SummaryCard label="Першочергово, не переглянуто" value={summary?.byRisk?.high ?? '—'} tone="high" />
+      <SummaryCard label={t('summary.last24h')} value={summary?.last24h ?? '-'} />
+      <SummaryCard label={t('summary.highUnreviewed')} value={summary?.byRisk?.high ?? '-'} tone="high" />
       <SummaryCard
-        label="Медіана до перегляду (першочергові)"
+        label={t('summary.median')}
         value={minutesLabel(summary?.medianToReviewHighMin)}
         hint={
           summary?.medianToReviewHighCount
-            ? `від надходження до підтвердження · за 24 год · ${summary.medianToReviewHighCount} досл.`
-            : 'за 24 год першочергових підтверджень ще немає'
+            ? t('summary.medianHint', { count: summary.medianToReviewHighCount })
+            : t('summary.medianNone')
         }
       />
-      <SummaryCard label="Можна відкласти" value={summary?.byRisk?.low ?? '—'} />
+      <SummaryCard label={t('common:risk.low')} value={summary?.byRisk?.low ?? '-'} />
     </>
   );
 }
@@ -103,35 +113,56 @@ function SummaryCard({
   );
 }
 
-/** «Пневмоторакс (ймовірно), плевральний випіт (можливо)». */
 export function findingsText(s: StudyListItem): string {
-  if (s.status === 'received' || s.status === 'analyzing') return 'Аналіз триває…';
-  if (s.status === 'failed') return 'Аналіз не вдався — потрібен перегляд без моделі';
+  const t = (k: string, o: Record<string, unknown> = {}) => i18n.t(`worklist:findings.${k}`, o) as string;
+  if (s.status === 'received' || s.status === 'analyzing') return t('analyzing');
+  if (s.status === 'failed') return t('failed');
   if (s.status === 'unreliable') {
     const severe = s.warnings.filter((w) => w.severity === 'severe');
-    const msgs = (severe.length ? severe : s.warnings).map((w) => w.message.replace(/[.\s]+$/, ''));
-    return msgs.length ? `${msgs.join('; ')}: результату не показано` : 'Результату не показано';
+    const msgs = (severe.length ? severe : s.warnings).map((w) => warningText(w).replace(/[.\s]+$/, ''));
+    return msgs.length ? t('unreliable', { reasons: msgs.join('; ') }) : t('unreliableNoReason');
   }
   if (!s.findings.length) {
-    // «переглянути» без станів «можливо» / «ймовірно»: модель не підтверджує норму (бал вище порогу)
-    return s.risk === 'mid' ? 'Явних знахідок немає, але норма не підтверджена' : 'Без значущих знахідок';
+    return s.risk === 'mid' ? t('noClear') : t('none');
   }
   return s.findings
-    .map(
-      (f, i) =>
-        `${i === 0 ? f.name_uk : f.name_uk.charAt(0).toLowerCase() + f.name_uk.slice(1)} (${LEVEL_UK[f.level]})`,
-    )
+    .map((f, i) => `${i === 0 ? className(f.name_en) : classNameLower(f.name_en)} (${levelLabel(f.level)})`)
     .join(', ');
 }
 
+function Findings({ s }: { s: StudyListItem }) {
+  const { t } = useTranslation('worklist');
+  const text = findingsText(s);
+  const more = s.findingsMore ?? 0;
+  const full = more ? `${text} ${t('findings.more', { count: more })}` : text;
+  return (
+    <Tooltip label={full} multiline w={360} withArrow openDelay={300}>
+      <span style={{ display: 'flex', alignItems: 'baseline', gap: 6, minWidth: 0 }} data-testid="findings">
+        <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', minWidth: 0 }}>
+          {text}
+        </span>
+        {more > 0 && (
+          <span
+            className="ms-tag"
+            style={{ flexShrink: 0, color: 'var(--ms-muted)' }}
+            data-testid="findings-more"
+          >
+            +{more}
+          </span>
+        )}
+      </span>
+    </Tooltip>
+  );
+}
+
 function Row({ s, onOpen }: { s: StudyListItem; onOpen?: () => void }) {
+  const { t } = useTranslation('worklist');
   if (!onOpen) {
-    // без ролі лікаря: лише статуси, без результатів моделі і без переходу в картку
     return (
-      <tr aria-label={`${s.patientCode} ${s.numberLabel}`} style={{ cursor: 'default' }}>
+      <tr aria-label={`${patientLabel(s.patientCode)} ${s.numberLabel}`} style={{ cursor: 'default' }}>
         <td>
           <span style={{ fontWeight: 600 }}>
-            {s.patientCode} · {s.numberLabel}
+            {patientLabel(s.patientCode)} · {s.numberLabel}
           </span>
         </td>
         <td style={{ color: 'var(--ms-text-soft)', whiteSpace: 'nowrap' }}>
@@ -140,10 +171,10 @@ function Row({ s, onOpen }: { s: StudyListItem; onOpen?: () => void }) {
             <span style={{ color: 'var(--ms-muted)' }}> · {agoLabel(s.receivedAt)}</span>
           )}
         </td>
-        <td style={{ color: 'var(--ms-text-soft)' }}>{s.sourceLabel}</td>
+        <td style={{ color: 'var(--ms-text-soft)' }}>{sourceLabel(s.source)}</td>
         <td style={{ color: 'var(--ms-text-soft)' }}>{viewLabel(s)}</td>
         <td>
-          <StatusBadge status={s.status} label={s.statusLabel} locked={Boolean(s.lock)} />
+          <StatusBadge status={s.status} label={statusLabel(s, true)} locked={Boolean(s.lock)} />
         </td>
       </tr>
     );
@@ -155,48 +186,55 @@ function Row({ s, onOpen }: { s: StudyListItem; onOpen?: () => void }) {
       onKeyDown={(e) => {
         if (e.key === 'Enter') onOpen();
       }}
-      aria-label={`${s.patientCode} ${s.numberLabel}`}
+      aria-label={`${patientLabel(s.patientCode)} ${s.numberLabel}`}
       style={s.reviewed ? { opacity: 0.72 } : undefined}
     >
       <td>
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
+        <div className="ms-risk-cell">
           <RiskBadge risk={s.risk} status={s.status} />
           <span style={{ color: 'var(--ms-muted)', fontSize: 12 }}>
             {s.triage && s.status !== 'unreliable' ? (
               <ScoreLabel score={s.triage.score} />
             ) : s.status === 'unreliable' ? (
-              'не оцінено'
+              t('notScored')
             ) : (
-              '—'
+              '-'
             )}
           </span>
         </div>
       </td>
       <td>
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+        <div className="ms-patient-cell">
           <span style={{ fontWeight: 600 }}>
-            {s.patientCode} · {s.numberLabel}
+            {patientLabel(s.patientCode)} · {s.numberLabel}
           </span>
           <span style={{ color: 'var(--ms-muted)', fontSize: 12 }}>
-            {viewLabel(s)} · {s.hasPrevious ? 'є попередній' : 'перший знімок'}
+            {viewLabel(s)} · {s.hasPrevious ? t('hasPrevious') : t('firstImage')}
           </span>
         </div>
       </td>
       <td style={{ color: 'var(--ms-text-soft)', whiteSpace: 'nowrap' }}>
         {timeLabel(s.receivedAt)}
         {agoLabel(s.receivedAt) && (
-          <span style={{ color: 'var(--ms-muted)' }}> · {agoLabel(s.receivedAt)}</span>
+          <span className="ms-ago" style={{ color: 'var(--ms-muted)' }}>
+            {' '}
+            · {agoLabel(s.receivedAt)}
+          </span>
         )}
       </td>
-      <td style={{ color: 'var(--ms-text-soft)' }}>{s.sourceLabel}</td>
-      <td style={{ maxWidth: 420 }}>{findingsText(s)}</td>
+      <td className="ms-col-source" style={{ color: 'var(--ms-text-soft)' }}>
+        {sourceLabel(s.source)}
+      </td>
+      <td className="ms-col-findings">
+        <Findings s={s} />
+      </td>
       <td>
-        <StatusBadge status={s.status} label={s.statusLabel} locked={Boolean(s.lock)} />
+        <StatusBadge status={s.status} label={statusLabel(s)} locked={Boolean(s.lock)} />
         {s.reviewed && s.reviewedBy && (
           <div style={{ color: 'var(--ms-muted)', fontSize: 12, marginTop: 3 }}>{s.reviewedBy}</div>
         )}
       </td>
-      <td style={{ textAlign: 'right' }}>
+      <td className="ms-col-open" style={{ textAlign: 'right' }}>
         <a
           href={`/studies/${s.id}`}
           onClick={(e) => {
@@ -206,7 +244,7 @@ function Row({ s, onOpen }: { s: StudyListItem; onOpen?: () => void }) {
           }}
           style={{ fontWeight: 600, textDecoration: 'none' }}
         >
-          Відкрити
+          {t('open')}
         </a>
       </td>
     </tr>
@@ -214,6 +252,7 @@ function Row({ s, onOpen }: { s: StudyListItem; onOpen?: () => void }) {
 }
 
 export function WorklistPage({ live }: { live: LiveState }) {
+  const { t } = useTranslation('worklist');
   const navigate = useNavigate();
   const { hasRole } = useAuth();
   const doctor = hasRole('doctor');
@@ -245,15 +284,14 @@ export function WorklistPage({ live }: { live: LiveState }) {
     fontWeight: on ? 700 : 400,
     borderBottom: `2px solid ${on ? 'var(--ms-accent)' : 'transparent'}`,
   });
-  // лічильники вкладок і фільтрів — з урахуванням пошуку (відповідь списку); поки її немає — загальні
   const counts =
     data?.counts ??
     (summary ? { main: summary.main, unreliable: summary.unreliable, byRisk: summary.byRisk } : undefined);
   const chips: { id: Risk | undefined; label: string; n?: number }[] = [
-    { id: undefined, label: 'Усі', n: counts?.main },
-    { id: 'high', label: 'Першочергово', n: counts?.byRisk?.high },
-    { id: 'mid', label: 'Переглянути', n: counts?.byRisk?.mid },
-    { id: 'low', label: 'Можна відкласти', n: counts?.byRisk?.low },
+    { id: undefined, label: t('chips.all'), n: counts?.main },
+    { id: 'high', label: t('common:risk.high'), n: counts?.byRisk?.high },
+    { id: 'mid', label: t('common:risk.mid'), n: counts?.byRisk?.mid },
+    { id: 'low', label: t('common:risk.low'), n: counts?.byRisk?.low },
   ];
   const pages = data ? Math.max(1, Math.ceil(data.total / PAGE_SIZE)) : 1;
 
@@ -261,17 +299,17 @@ export function WorklistPage({ live }: { live: LiveState }) {
     <>
       <header style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '12px 20px' }}>
         <div style={{ flex: '1 1 320px', display: 'flex', flexDirection: 'column', gap: 4 }}>
-          <h1 style={{ margin: 0, fontSize: 24, fontWeight: 700 }}>Робочий список</h1>
+          <h1 style={{ margin: 0, fontSize: 24, fontWeight: 700 }}>{t('title')}</h1>
           <span style={{ color: 'var(--ms-muted)' }}>
-            Нові знімки з’являються автоматично
-            {live !== 'live' && ' · підключення до оновлень…'}
-            {isFetching && !isLoading && ' · оновлення…'}
+            {t('subtitle')}
+            {live !== 'live' && t('connecting')}
+            {isFetching && !isLoading && t('updating')}
           </span>
         </div>
         <TextInput
-          aria-label="Пошук за номером дослідження або кодом пацієнта"
-          placeholder="№ дослідження або код пацієнта (П-0187)"
-          title="№0043, 43, П-0187, p187 — з нулями чи без; часткові збіги"
+          aria-label={t('search.aria')}
+          placeholder={t('search.placeholder')}
+          title={t('search.title')}
           value={search}
           onChange={(e) => {
             setSearch(e.currentTarget.value);
@@ -298,15 +336,12 @@ export function WorklistPage({ live }: { live: LiveState }) {
         />
         {hasRole('doctor', 'technician') && (
           <Button size="md" component={Link} to="/upload">
-            + Завантажити вручну
+            {t('uploadManual')}
           </Button>
         )}
       </header>
 
-      <section
-        aria-label="Підсумок"
-        style={{ display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', gap: 12 }}
-      >
+      <section aria-label={t('summary.region')} className="ms-kpi-grid">
         <SummaryCards summary={summary} doctor={doctor} />
       </section>
 
@@ -324,7 +359,8 @@ export function WorklistPage({ live }: { live: LiveState }) {
             setPage(1);
           }}
         >
-          Основна черга{counts ? ` · ${counts.main}` : ''}
+          {t('tabs.main')}
+          {counts ? ` · ${counts.main}` : ''}
         </button>
         <button
           type="button"
@@ -336,7 +372,8 @@ export function WorklistPage({ live }: { live: LiveState }) {
             setPage(1);
           }}
         >
-          Ненадійні знімки{counts ? ` · ${counts.unreliable}` : ''}
+          {t('tabs.unreliable')}
+          {counts ? ` · ${counts.unreliable}` : ''}
         </button>
       </div>
 
@@ -373,7 +410,7 @@ export function WorklistPage({ live }: { live: LiveState }) {
           })}
           <div style={{ flex: 1 }} />
           <Checkbox
-            label="Сховати переглянуті"
+            label={t('hideReviewed')}
             checked={hideReviewed}
             onChange={(e) => {
               const v = e.currentTarget.checked;
@@ -394,14 +431,13 @@ export function WorklistPage({ live }: { live: LiveState }) {
             fontSize: 13,
           }}
         >
-          Ці знімки система не оцінювала: погана якість або це не рентгенограма грудної клітки. Потрібен
-          повторний знімок або ручний перегляд.
+          {t('unreliableNote')}
         </div>
       )}
 
       {isError && (
-        <Alert color="red" title="Не вдалося завантажити список">
-          {(error as Error).message}
+        <Alert color="red" title={t('loadError')}>
+          {errorText(error)}
         </Alert>
       )}
 
@@ -410,21 +446,26 @@ export function WorklistPage({ live }: { live: LiveState }) {
           <thead>
             {doctor ? (
               <tr>
-                <th>Ризик</th>
-                <th>Пацієнт · дослідження</th>
-                <th>Надійшов</th>
-                <th>Джерело</th>
-                <th>Основні знахідки моделі</th>
-                <th>Статус</th>
-                <th aria-label="Дії" />
+                <th>
+                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                    {t('col.risk')}
+                    <ScoreHint />
+                  </span>
+                </th>
+                <th>{t('col.patient')}</th>
+                <th>{t('col.received')}</th>
+                <th className="ms-col-source">{t('col.source')}</th>
+                <th className="ms-col-findings">{t('col.findings')}</th>
+                <th>{t('col.status')}</th>
+                <th className="ms-col-open" aria-label={t('col.actions')} />
               </tr>
             ) : (
               <tr>
-                <th>Пацієнт · дослідження</th>
-                <th>Надійшов</th>
-                <th>Джерело</th>
-                <th>Проєкція</th>
-                <th>Статус</th>
+                <th>{t('col.patient')}</th>
+                <th>{t('col.received')}</th>
+                <th>{t('col.source')}</th>
+                <th>{t('col.view')}</th>
+                <th>{t('col.status')}</th>
               </tr>
             )}
           </thead>
@@ -438,7 +479,7 @@ export function WorklistPage({ live }: { live: LiveState }) {
           <div
             style={{ padding: '8px 16px 16px', display: 'flex', flexDirection: 'column', gap: 10 }}
             aria-busy="true"
-            aria-label="Завантаження списку"
+            aria-label={t('loading')}
           >
             {[0, 1, 2, 3, 4].map((i) => (
               <Skeleton key={i} height={44} radius={6} />
@@ -447,22 +488,14 @@ export function WorklistPage({ live }: { live: LiveState }) {
         )}
         {data && data.items.length === 0 && (
           <div style={{ padding: 24, color: 'var(--ms-muted)', textAlign: 'center' }}>
-            {debounced
-              ? 'Нічого не знайдено'
-              : 'Досліджень поки немає. Знімки з апарата з’являться тут автоматично.'}
+            {debounced ? t('emptySearch') : t('empty')}
           </div>
         )}
       </div>
 
       {pages > 1 && <Pagination total={pages} value={page} onChange={setPage} />}
 
-      <Disclaimer
-        extra={
-          doctor
-            ? 'Ризик = 1 − P(без патологій); «можна відкласти» — нижче порогу, підібраного на заданій чутливості.'
-            : 'Результати моделі й висновки бачать лише лікарі.'
-        }
-      />
+      <Disclaimer extra={doctor ? t('footerDoctor') : t('footerTech')} />
     </>
   );
 }

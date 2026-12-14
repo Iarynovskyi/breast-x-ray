@@ -1,15 +1,16 @@
 import { Button, Pagination, Select, Skeleton, Table, TextInput } from '@mantine/core';
 import { useState } from 'react';
+import { useTranslation } from 'react-i18next';
 
 import { auditCsvUrl, useAudit } from '../../api/client';
 import type { AuditFilters } from '../../api/types';
-import { ACTION_UK, auditSummary } from '../../lib/audit';
+import { AUDIT_ACTIONS, auditAction, auditSummary } from '../../lib/audit';
 import { dateTimeLabel } from '../../lib/format';
 
 const PAGE = 25;
 
-/** Журнал дій: фільтри (користувач, дія, дата, дослідження), пагінація, експорт CSV (експорт — теж у журнал). */
 export function AuditSection() {
+  const { t } = useTranslation('admin');
   const [draft, setDraft] = useState<AuditFilters>({});
   const [filters, setFilters] = useState<AuditFilters>({});
   const [page, setPage] = useState(1);
@@ -20,7 +21,7 @@ export function AuditSection() {
     setPage(1);
   };
   return (
-    <section aria-label="Журнал дій" className="ms-admin-card">
+    <section aria-label={t('audit.title')} className="ms-admin-card">
       <div
         style={{
           display: 'flex',
@@ -30,9 +31,16 @@ export function AuditSection() {
           flexWrap: 'wrap',
         }}
       >
-        <h2 style={{ margin: 0, fontSize: 16, fontWeight: 700 }}>Журнал дій</h2>
-        <Button component="a" size="xs" variant="outline" href={auditCsvUrl(filters)} download>
-          Експорт CSV
+        <h2 style={{ margin: 0, fontSize: 16, fontWeight: 700 }}>{t('audit.title')}</h2>
+        <Button
+          component="a"
+          size="xs"
+          variant="outline"
+          className="ms-btn-outline"
+          href={auditCsvUrl(filters)}
+          download
+        >
+          {t('audit.csv')}
         </Button>
       </div>
       <form
@@ -44,26 +52,26 @@ export function AuditSection() {
       >
         <TextInput
           size="xs"
-          label="Користувач"
-          placeholder="логін"
+          label={t('audit.user')}
+          placeholder={t('audit.loginPlaceholder')}
           value={draft.login ?? ''}
           onChange={(e) => setDraft({ ...draft, login: e.currentTarget.value })}
           w={140}
         />
         <Select
           size="xs"
-          label="Дія"
-          placeholder="усі"
+          label={t('audit.action')}
+          placeholder={t('audit.all')}
           clearable
           searchable
-          data={Object.entries(ACTION_UK).map(([value, label]) => ({ value, label }))}
+          data={AUDIT_ACTIONS.map((value) => ({ value, label: auditAction(value) }))}
           value={draft.action ?? null}
           onChange={(v) => setDraft({ ...draft, action: v ?? undefined })}
           w={210}
         />
         <TextInput
           size="xs"
-          label="Дослідження"
+          label={t('audit.study')}
           placeholder="№0431"
           value={draft.study ?? ''}
           onChange={(e) => setDraft({ ...draft, study: e.currentTarget.value })}
@@ -72,19 +80,19 @@ export function AuditSection() {
         <TextInput
           size="xs"
           type="date"
-          label="Від"
+          label={t('stats:period.from')}
           value={draft.from ?? ''}
           onChange={(e) => setDraft({ ...draft, from: e.currentTarget.value || undefined })}
         />
         <TextInput
           size="xs"
           type="date"
-          label="До"
+          label={t('stats:period.to')}
           value={draft.to ?? ''}
           onChange={(e) => setDraft({ ...draft, to: e.currentTarget.value || undefined })}
         />
         <Button size="xs" type="submit" loading={isFetching}>
-          Застосувати
+          {t('audit.apply')}
         </Button>
         <Button
           size="xs"
@@ -95,22 +103,22 @@ export function AuditSection() {
             setPage(1);
           }}
         >
-          Скинути
+          {t('study:viewer.reset')}
         </Button>
       </form>
       {isLoading ? (
         <Skeleton height={240} />
       ) : !data?.items.length ? (
-        <span style={{ color: 'var(--ms-muted)' }}>Записів за цими умовами немає.</span>
+        <span style={{ color: 'var(--ms-muted)' }}>{t('audit.empty')}</span>
       ) : (
-        <Table.ScrollContainer minWidth={720}>
+        <Table.ScrollContainer minWidth={720} type="native">
           <Table verticalSpacing={4} fz="sm" striped>
             <Table.Thead>
               <Table.Tr>
-                <Table.Th>Час</Table.Th>
-                <Table.Th>Користувач</Table.Th>
-                <Table.Th>Дія</Table.Th>
-                <Table.Th>Подробиці</Table.Th>
+                <Table.Th>{t('audit.time')}</Table.Th>
+                <Table.Th>{t('audit.user')}</Table.Th>
+                <Table.Th>{t('audit.action')}</Table.Th>
+                <Table.Th>{t('audit.details')}</Table.Th>
                 <Table.Th>IP</Table.Th>
               </Table.Tr>
             </Table.Thead>
@@ -118,8 +126,10 @@ export function AuditSection() {
               {data.items.map((r) => (
                 <Table.Tr key={r.id} data-testid="audit-row">
                   <Table.Td style={{ whiteSpace: 'nowrap' }}>{dateTimeLabel(r.at)}</Table.Td>
-                  <Table.Td>{r.login ?? <span style={{ color: 'var(--ms-muted)' }}>система</span>}</Table.Td>
-                  <Table.Td>{ACTION_UK[r.action] ?? r.action}</Table.Td>
+                  <Table.Td>
+                    {r.login ?? <span style={{ color: 'var(--ms-muted)' }}>{t('audit.system')}</span>}
+                  </Table.Td>
+                  <Table.Td>{auditAction(r.action)}</Table.Td>
                   <Table.Td style={{ color: 'var(--ms-text-soft)' }}>{auditSummary(r)}</Table.Td>
                   <Table.Td style={{ color: 'var(--ms-muted)' }}>{r.ip ?? ''}</Table.Td>
                 </Table.Tr>
@@ -130,7 +140,9 @@ export function AuditSection() {
       )}
       {data && data.total > PAGE && (
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
-          <span style={{ color: 'var(--ms-muted)', fontSize: 12 }}>Усього {data.total}</span>
+          <span style={{ color: 'var(--ms-muted)', fontSize: 12 }}>
+            {t('audit.total', { count: data.total })}
+          </span>
           <Pagination
             size="sm"
             total={pages}
@@ -139,14 +151,14 @@ export function AuditSection() {
             getControlProps={(c) => ({
               'aria-label':
                 c === 'previous'
-                  ? 'Попередня сторінка'
+                  ? t('audit.prev')
                   : c === 'next'
-                    ? 'Наступна сторінка'
+                    ? t('audit.next')
                     : c === 'first'
-                      ? 'Перша сторінка'
-                      : 'Остання сторінка',
+                      ? t('audit.first')
+                      : t('audit.last'),
             })}
-            getItemProps={(p) => ({ 'aria-label': `Сторінка ${p}` })}
+            getItemProps={(p) => ({ 'aria-label': t('audit.page', { page: p }) })}
           />
         </div>
       )}

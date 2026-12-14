@@ -1,14 +1,12 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
-import { ApiError, send } from '../../api/client';
+import { ApiError, errorText, send } from '../../api/client';
 import type { ReviewState, StudyDetail, VerdictValue } from '../../api/types';
+import i18n from '../../i18n';
 
-/** Затримка автозбереження після останньої зміни. */
 export const SAVE_DEBOUNCE_MS = 1000;
-/** ✓ / ✗ зберігаються майже одразу: від оцінки залежить чернетка висновку (стан з «Не згоден» з неї прибирається). */
 export const VERDICT_SAVE_MS = 150;
-/** Як часто продовжувати «В роботі», поки картка відкрита (блокування на сервері — 10 хв). */
 export const LOCK_RENEW_MS = 3 * 60_000;
 
 export interface DraftVerdict {
@@ -23,18 +21,13 @@ export type SaveState =
   | { kind: 'saved'; at: Date }
   | { kind: 'error'; message: string };
 
-/**
- * Локальна правка одного поля (оцінки стану або висновку) з номером версії. Правка живе, доки сервер не підтвердив
- * збереження саме цієї (або новішої) версії. Дані з сервера (SSE, відповідь на збереження, «В роботі») ніколи не
- * перезаписують правку — вони видні лише в полях, яких лікар не торкався.
- */
+// Правка живе, доки сервер не збереже цю або новішу версію
 interface Edit<T> {
   value: T;
   v: number;
 }
 
 export interface LocalEdits {
-  /** classId -> нова оцінка (null — оцінку знято). */
   verdicts: Map<number, Edit<DraftVerdict | null>>;
   conclusion: Edit<string> | null;
 }
@@ -47,7 +40,6 @@ export function serverVerdicts(r: ReviewState | null): Map<number, DraftVerdict>
   );
 }
 
-/** Злиття поле за полем: сервер + локальні правки (правки мають пріоритет). */
 export function mergeVerdicts(r: ReviewState | null, edits: LocalEdits): Map<number, DraftVerdict> {
   const out = serverVerdicts(r);
   for (const [classId, e] of edits.verdicts) {
@@ -57,7 +49,6 @@ export function mergeVerdicts(r: ReviewState | null, edits: LocalEdits): Map<num
   return out;
 }
 
-/** Після успішного збереження: зняти правки, версія яких не новіша за надіслану (новіші — чекають наступного). */
 export function settle(edits: LocalEdits, sentVersion: number): LocalEdits {
   const verdicts = new Map([...edits.verdicts].filter(([, e]) => e.v > sentVersion));
   const conclusion = edits.conclusion && edits.conclusion.v > sentVersion ? edits.conclusion : null;
@@ -66,13 +57,6 @@ export function settle(edits: LocalEdits, sentVersion: number): LocalEdits {
 
 export const hasEdits = (e: LocalEdits) => e.verdicts.size > 0 || e.conclusion !== null;
 
-/**
- * Рецензія лікаря в картці:
- *  - відкриття картки -> «В роботі» (якщо вільно); поки картка відкрита — продовження раз на 3 хв; закриття — звільнення;
- *  - оцінки ✓ / ✗ і висновок — локальні правки поверх даних сервера, автозбереження через ~1 с після останньої зміни;
- *    оновлення з сервера (SSE, інший лікар, відповідь на збереження) не перезаписують незбережені правки;
- *  - підтвердження надсилає останні зміни разом із собою.
- */
 export function useReview(s: StudyDetail) {
   const qc = useQueryClient();
   const id = s.id;
@@ -83,9 +67,7 @@ export function useReview(s: StudyDetail) {
   const timer = useRef<number | undefined>(undefined);
   const version = useRef(0);
   const saving = useRef(false);
-  // актуальна flush для таймерів (повторне збереження зсередини самої flush)
-  const flushRef = useRef<() => Promise<void>>(async () => undefined);
-  // останні значення для асинхронного збереження (обробники таймера бачать актуальний стан)
+  const flushRef = useRef<() => Promise<boolean>>(async () => true);
   const latest = useRef({ edits, server });
   useEffect(() => {
     latest.current = { edits, server };
@@ -100,7 +82,6 @@ export function useReview(s: StudyDetail) {
     [qc, id],
   );
 
-  // «В роботі»: відкриття, продовження, звільнення
   useEffect(() => {
     let alive = true;
     send<ReviewState>('POST', `/api/studies/${id}/lock`, { mode: 'open' })
@@ -120,7 +101,6 @@ export function useReview(s: StudyDetail) {
     };
   }, [id, apply]);
 
-  /** Тіло збереження з поточних серверних даних і правок; повертає й версію, до якої воно актуальне. */
   const body = useCallback(() => {
     const { edits: e, server: r } = latest.current;
     const merged = mergeVerdicts(r, e);
@@ -137,9 +117,9 @@ export function useReview(s: StudyDetail) {
     };
   }, []);
 
-  const flush = useCallback(async (): Promise<void> => {
+  const flush = useCallback(async (): Promise<boolean> => {
     window.clearTimeout(timer.current);
-    if (!hasEdits(latest.current.edits) || saving.current) return;
+    if (!hasEdits(latest.current.edits) || saving.current) return !saving.current;
     saving.current = true;
     setSave({ kind: 'saving' });
     const { sentVersion, payload } = body();
@@ -150,15 +130,16 @@ export function useReview(s: StudyDetail) {
       latest.current = { ...latest.current, edits: rest };
       setEdits(rest);
       if (hasEdits(rest)) {
-        // за час збереження лікар змінив ще щось — зберегти й це
         setSave({ kind: 'pending' });
         timer.current = window.setTimeout(() => void flushRef.current(), SAVE_DEBOUNCE_MS);
       } else {
         setSave({ kind: 'saved', at: new Date() });
       }
+      return true;
     } catch (e) {
-      setSave({ kind: 'error', message: e instanceof ApiError ? e.message : 'Сервер недоступний' });
+      setSave({ kind: 'error', message: errorText(e) });
       if (e instanceof ApiError && e.status === 409) void qc.invalidateQueries({ queryKey: ['study', id] });
+      return false;
     } finally {
       saving.current = false;
     }
@@ -174,7 +155,6 @@ export function useReview(s: StudyDetail) {
     timer.current = window.setTimeout(() => void flushRef.current(), delay);
   }, []);
 
-  // при закритті картки — зберегти те, що ще не збереглося
   useEffect(() => () => void flush(), [flush]);
 
   const edit = (f: (e: LocalEdits, v: number) => LocalEdits, delay?: number) => {
@@ -222,18 +202,20 @@ export function useReview(s: StudyDetail) {
     verdicts,
     conclusion: edits.conclusion?.value ?? server?.conclusion ?? server?.conclusionTemplate ?? '',
     conclusionEdited: edits.conclusion !== null,
-    /** Лікар редагував текст висновку (зараз або раніше) — чернетка з шаблону вже не оновлюється сама. */
     conclusionManual: edits.conclusion !== null || Boolean(server?.conclusion),
-    /** Є незбережені локальні правки. */
     dirty: hasEdits(edits),
     save,
     busy,
     setVerdict,
     setComment,
     editConclusion,
-    /** pacsHeatmapClass — стан, чия теплова карта піде в Secondary Capture для PACS (зараз вибраний у переглядачі). */
     confirm: (pacsHeatmapClass?: number | null) =>
       run(async () => {
+        window.clearTimeout(timer.current);
+        while (saving.current) await new Promise((resolve) => window.setTimeout(resolve, 25));
+        if (hasEdits(latest.current.edits) && !(await flushRef.current())) {
+          throw new Error(i18n.t('study:conclusion.saveBeforeConfirm'));
+        }
         window.clearTimeout(timer.current);
         const { payload } = body();
         const r = await send<ReviewState>('POST', `/api/studies/${id}/review/confirm`, {

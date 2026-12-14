@@ -18,7 +18,6 @@ export class PeriodQueryDto {
   to!: string;
 }
 
-/** Статистика (лікар і адміністратор); експорт оцінок у CSV — лише адміністратор. */
 @ApiTags('stats')
 @Controller('stats')
 export class StatsController {
@@ -37,7 +36,8 @@ export class StatsController {
   @Roles('admin')
   @Get('verdicts.csv')
   @ApiOperation({
-    summary: 'CSV оцінок лікарів по станах (без PatientID, імен і текстів коментарів); експорт — у журнал',
+    summary:
+      'CSV оцінок лікарів по станах (без PatientID, імен і текстів коментарів); експорт пишеться в журнал',
   })
   @ApiProduces('text/csv')
   async csv(
@@ -46,7 +46,12 @@ export class StatsController {
     @Req() req: Request,
     @Res() res: Response,
   ): Promise<void> {
-    const { csv } = await this.stats.verdictsCsv(q, { id: s.userId, login: s.login }, req.ip ?? null);
+    const { csv } = await this.stats.verdictsCsv(
+      q,
+      { id: s.userId, login: s.login },
+      req.ip ?? null,
+      s.locale,
+    );
     res.setHeader('Content-Type', 'text/csv; charset=utf-8');
     res.setHeader('Content-Disposition', `attachment; filename="mediscan-verdicts-${q.from}_${q.to}.csv"`);
     res.setHeader('Cache-Control', 'no-store');

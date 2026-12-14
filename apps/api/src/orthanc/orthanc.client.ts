@@ -54,7 +54,6 @@ export class OrthancError extends Error {
   }
 }
 
-/** REST-клієнт Orthanc (Basic-автентифікація; адреса — внутрішня мережа compose або 127.0.0.1). */
 @Injectable()
 export class OrthancClient {
   private readonly base: string;
@@ -74,10 +73,9 @@ export class OrthancClient {
         signal: AbortSignal.timeout(timeoutMs),
       });
     } catch (e) {
-      throw new OrthancError(`Orthanc недоступний: ${(e as Error).message}`);
+      throw new OrthancError(`Orthanc unavailable: ${(e as Error).message}`);
     }
     if (!res.ok) {
-      // шлях містить лише Orthanc ID (хеш), даних пацієнта в ньому немає
       throw new OrthancError(`Orthanc ${path.split('?')[0]}: HTTP ${res.status}`, res.status);
     }
     return res;
@@ -91,7 +89,6 @@ export class OrthancClient {
     return this.json(`/changes?since=${since}&limit=${limit}`);
   }
 
-  /** Останній Seq журналу змін (для перевірки, чи журнал не скинуто разом з базою Orthanc). */
   async lastSeq(): Promise<number> {
     const r = await this.json<{ Last: number }>('/changes?last');
     return r.Last;
@@ -109,16 +106,25 @@ export class OrthancClient {
     return this.json(`/series/${encodeURIComponent(seriesId)}/instances`);
   }
 
+  async renderedPng(instanceId: string): Promise<Buffer> {
+    const id = encodeURIComponent(instanceId);
+    let last: unknown;
+    for (const path of [`/instances/${id}/rendered`, `/instances/${id}/preview`]) {
+      try {
+        const res = await this.request(path, 60_000, { headers: { Accept: 'image/png' } });
+        return Buffer.from(await res.arrayBuffer());
+      } catch (e) {
+        last = e;
+      }
+    }
+    throw last;
+  }
+
   async instanceFile(instanceId: string): Promise<Buffer> {
     const res = await this.request(`/instances/${encodeURIComponent(instanceId)}/file`, 60_000);
     return Buffer.from(await res.arrayBuffer());
   }
 
-  /**
-   * Інстанція для аналізу й показу: перша (за InstanceNumber) у найкращій рентгенівській серії
-   * (PA > AP > невідома > бічна, див. frontal.ts) + ViewPosition цієї серії (null — не вказано).
-   * null — у дослідженні немає рентгенограми.
-   */
   async firstXrayInstance(
     studyId: string,
     seriesList?: OrthancSeries[],
@@ -133,7 +139,6 @@ export class OrthancClient {
     return { instanceId: instances[0].ID, viewPosition: view || null };
   }
 
-  /** Завантажити інстанцію (REST POST /instances). Status: Success | AlreadyStored. */
   async uploadInstance(dicom: Buffer): Promise<OrthancUploadResult> {
     const res = await this.request('/instances', 120_000, {
       method: 'POST',
@@ -143,7 +148,6 @@ export class OrthancClient {
     return (await res.json()) as OrthancUploadResult;
   }
 
-  /** Зареєструвати / оновити DICOM-модальність (зовнішній PACS) — до перезапуску Orthanc, тому перед кожним C-STORE. */
   async putModality(name: string, m: { aet: string; host: string; port: number }): Promise<void> {
     await this.request(`/modalities/${encodeURIComponent(name)}`, 15_000, {
       method: 'PUT',
@@ -152,7 +156,6 @@ export class OrthancClient {
     });
   }
 
-  /** C-STORE ресурсів (Orthanc ID) у модальність. */
   async storeToModality(name: string, resources: string[]): Promise<void> {
     await this.request(`/modalities/${encodeURIComponent(name)}/store`, 120_000, {
       method: 'POST',

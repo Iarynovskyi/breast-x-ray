@@ -13,23 +13,8 @@ import { OrthancClient, OrthancError, type OrthancSeries } from '../orthanc/orth
 import { patientIdHash } from '../patients/pseudonym';
 import { PrismaService } from '../prisma/prisma.service';
 
-/** Що зроблено з новими знімками в уже проаналізованому дослідженні (для тестів і журналу). */
 export type ExtraImagesOutcome = 'none' | 'reanalysis' | 'recorded' | 'after_review';
 
-/**
- * Прийом досліджень з Orthanc: створює Patient (псевдонім) і Study, зв'язує з попереднім дослідженням пацієнта,
- * ставить аналіз у чергу. Усі кроки ідемпотентні (унікальні orthancId / idHash, jobId черги = studyId), тож
- * повторна обробка тих самих змін після рестарту нічого не задвоює.
- * PatientID / PatientName з DICOM використовуються лише для HMAC і ніде не зберігаються й не логуються.
- *
- * Фаза 3:
- *  - ручне завантаження: рядок uploads створюється ДО відправки в Orthanc, тож тут пацієнт і джерело (manual)
- *    беруться з нього за StudyInstanceUID — без гонок;
- *  - серії результатів MediScan (SR, Secondary Capture) ігноруються: дослідження лише з ними не створюється, нові
- *    знімки в них не рахуються;
- *  - нові знімки після аналізу: краща проєкція — повторний аналіз (попередній лишається в історії), інакше — запис у
- *    журнал; після підтвердження — лише позначка в картці.
- */
 @Injectable()
 export class IngestService {
   private readonly log = new Logger(IngestService.name);
@@ -43,7 +28,6 @@ export class IngestService {
     private readonly audit: AuditService,
   ) {}
 
-  /** SeriesInstanceUID серій, які MediScan уже надсилав (для дослідження з таким UID). */
   private async exportedSeriesUids(studyInstanceUid: string): Promise<Set<string>> {
     const rows = await this.prisma.pacsExport.findMany({
       where: { study: { studyInstanceUid } },
@@ -54,7 +38,6 @@ export class IngestService {
     );
   }
 
-  /** Пацієнт для нового дослідження: з очікуваного завантаження, за непрозорим PatientID або за HMAC(PatientID). */
   private async patientFor(uid: string, patientIdTag: string | undefined) {
     const upload = await this.prisma.upload.findFirst({
       where: { studyInstanceUid: uid },
@@ -72,7 +55,6 @@ export class IngestService {
     return { patientId: patient.id, manual: false };
   }
 
-  /** NewStudy: дослідження з'являється в робочому списку зі статусом «новий». null — його немає або лише MediScan. */
   async onNewStudy(orthancId: string): Promise<Study | null> {
     const existing = await this.prisma.study.findUnique({ where: { orthancId } });
     if (existing) return existing;
@@ -83,7 +65,7 @@ export class IngestService {
       series = await this.orthanc.seriesOfStudy(orthancId);
     } catch (e) {
       if (e instanceof OrthancError && e.status === 404) {
-        this.log.warn(`Дослідження ${orthancId} уже видалено з Orthanc — пропускаю`);
+        this.log.warn(`Дослідження ${orthancId} уже видалено з Orthanc, пропускаю`);
         return null;
       }
       throw e;
@@ -91,8 +73,7 @@ export class IngestService {
     const uid = s.MainDicomTags.StudyInstanceUID ?? orthancId;
     const known = await this.exportedSeriesUids(uid);
     if (series.length > 0 && series.every((x) => isMediScanSeries(x, known))) {
-      // результати MediScan без знімка (напр. повернулися з PACS): нове дослідження не створюємо
-      this.log.log(`Дослідження ${orthancId}: лише серії MediScan AI — пропускаю`);
+      this.log.log(`Дослідження ${orthancId}: лише серії MediScan AI, пропускаю`);
       return null;
     }
     const { patientId, manual } = await this.patientFor(uid, s.PatientMainDicomTags?.PatientID);
@@ -112,7 +93,6 @@ export class IngestService {
         },
       });
     } catch (e) {
-      // той самий StudyInstanceUID під іншим Orthanc ID (повторне надсилання після видалення) або гонка
       const again = await this.prisma.study.findFirst({
         where: { OR: [{ orthancId }, { studyInstanceUid: uid }] },
       });
@@ -133,7 +113,6 @@ export class IngestService {
     return study;
   }
 
-  /** Завантаження з цим StudyInstanceUID, ще не прив'язані до дослідження. */
   async linkUploads(study: Pick<Study, 'id' | 'studyInstanceUid'>): Promise<void> {
     await this.prisma.upload.updateMany({
       where: { studyInstanceUid: study.studyInstanceUid, studyId: null },
@@ -141,18 +120,12 @@ export class IngestService {
     });
   }
 
-  /**
-   * Ручне завантаження одного зображення (JPEG / PNG -> DICOM): дослідження складається рівно з цього знімка, тож
-   * чекати StableStudy (StableAge 3 с + опитування /changes) не потрібно — одразу в чергу з пріоритетом завантаження.
-   * StableStudy, що прийде пізніше, нічого не задвоїть (jobId = studyId, статус уже не «received»).
-   */
   async onSingleImageUploaded(orthancStudyId: string): Promise<Study | null> {
     const study = await this.onNewStudy(orthancStudyId);
     if (study?.status === 'received') await this.queue.enqueue(study.id, 'initial', 'upload');
     return study;
   }
 
-  /** StableStudy: усі інстанції прийнято — аналіз (якщо ще не аналізували) або перевірка нових знімків. */
   async onStableStudy(orthancId: string): Promise<void> {
     const study = await this.onNewStudy(orthancId);
     if (!study) return;
@@ -163,13 +136,6 @@ export class IngestService {
     await this.checkNewImages(study.id);
   }
 
-  /**
-   * Нові знімки (інстанції без серій MediScan) у дослідженні, яке вже проаналізовано:
-   *  - підтверджене лікарем — позначка в картці, статус не змінюється (лікар вирішує сам);
-   *  - краща проєкція (фронтальна замість бічної / невідомої) — повторний аналіз, попередній лишається в історії;
-   *  - інакше — лише запис «отримано додаткові знімки» в журнал.
-   * Поки аналіз триває, нічого не робить: воркер викличе перевірку після завершення.
-   */
   async checkNewImages(studyId: string): Promise<ExtraImagesOutcome> {
     const study = await this.prisma.study.findUnique({ where: { id: studyId }, include: { analysis: true } });
     if (!study || study.status === 'received' || study.status === 'analyzing') return 'none';
@@ -183,7 +149,6 @@ export class IngestService {
     const count = imageInstanceCount(series, await this.exportedSeriesUids(study.studyInstanceUid));
     await this.linkUploads(study);
     if (study.knownInstances === 0) {
-      // 0 — ще не рахували (дослідження з часів до фази 3): лише запам'ятати поточну кількість, без висновків
       await this.prisma.study.update({ where: { id: study.id }, data: { knownInstances: count } });
       return 'none';
     }
@@ -244,7 +209,7 @@ export class IngestService {
       });
       outcome = 'recorded';
     }
-    this.log.log(`${studyLabel(study.number)}: +${added} знімків — ${outcome}`);
+    this.log.log(`${studyLabel(study.number)}: +${added} знімків: ${outcome}`);
     const after = await this.prisma.study.findUniqueOrThrow({ where: { id: study.id } });
     this.events.emit({
       type: 'study.updated',
@@ -256,10 +221,6 @@ export class IngestService {
     return outcome;
   }
 
-  /**
-   * Лікар скасував підтвердження дослідження, у яке після підтвердження надійшли нові знімки: позначка знімається, а
-   * якщо серед нових знімків краща проєкція — повторний аналіз (рецензія лишається чернеткою).
-   */
   async reconsiderAfterUnconfirm(studyId: string): Promise<boolean> {
     const study = await this.prisma.study.findUnique({ where: { id: studyId }, include: { analysis: true } });
     if (!study || study.newImagesAfterReview === 0) return false;
@@ -303,11 +264,6 @@ export class IngestService {
     return true;
   }
 
-  /**
-   * previousStudyId = найновіше раніше надійне дослідження того самого пацієнта з завершеним аналізом (правило —
-   * dynamics/previous.ts). Перераховується для всіх досліджень пацієнта: знімок може прийти не в хронологічному
-   * порядку, а придатність для порівняння з'являється лише після аналізу. Повертає кількість змінених зв'язків.
-   */
   async relinkPrevious(patientId: string): Promise<number> {
     const studies = await this.prisma.study.findMany({
       where: { patientId },
@@ -334,7 +290,6 @@ export class IngestService {
     return changed;
   }
 
-  /** Перерахувати зв'язки всіх пацієнтів (при старті api: старі зв'язки могли вказувати на ненадійний знімок). */
   async relinkAllPrevious(): Promise<number> {
     const patients = await this.prisma.patient.findMany({ select: { id: true } });
     let changed = 0;

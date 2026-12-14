@@ -1,10 +1,3 @@
-"""Фаза 3: DICOM з сервісу моделі — розбір завантажень, JPEG / PNG -> SC без EXIF, результати -> SR і SC.
-
-Перевіряється: файли валідні (pydicom + highdicom читають їх назад), є текст і позначка «ШІ», серія позначена як
-MediScan AI, а даних пацієнта немає понад ті, що були в оригіналі. Тести ендпоінтів з моделлю (SC з тепловою картою)
-пропускаються без пакета моделі.
-"""
-
 from __future__ import annotations
 
 import io
@@ -16,6 +9,7 @@ from PIL import Image
 from pydicom.uid import generate_uid
 
 from inference import dicom, dicom_out
+from tests import synthetic
 from tests.dicom_utils import as_dataset, make_dicom, make_mr
 
 SECRET = "SECRET-IVANENKO-0042"
@@ -27,13 +21,12 @@ def _gray(h: int = 300, w: int = 200) -> np.ndarray:
 
 
 def jpeg_with_exif(img: np.ndarray, orientation: int = 1) -> bytes:
-    """JPEG з EXIF: опис з «даними пацієнта», орієнтація і GPS (як у фото з телефона)."""
     pil = Image.fromarray(img)
     exif = Image.Exif()
-    exif[0x010E] = SECRET  # ImageDescription
+    exif[0x010E] = SECRET
     exif[0x010F] = "PhoneMaker"
     exif[0x0112] = orientation
-    exif[0x8825] = {1: "N", 2: (50.0, 27.0, 0.0), 3: "E", 4: (30.0, 31.0, 0.0)}  # GPSInfo: Київ
+    exif[0x8825] = {1: "N", 2: (50.0, 27.0, 0.0), 3: "E", 4: (30.0, 31.0, 0.0)}
     buf = io.BytesIO()
     pil.save(buf, "JPEG", quality=95, exif=exif.tobytes())
     data = buf.getvalue()
@@ -57,12 +50,10 @@ def meta(**kw) -> dict:
     return m
 
 
-# ------------------------------------------------------------------ JPEG / PNG -> Secondary Capture
 def test_wrap_jpeg_strips_exif_and_gps():
     img = _gray()
     src = jpeg_with_exif(img)
     out = dicom_out.wrap_image(src, meta())
-    # у DICOM немає ні сегмента EXIF, ні GPS, ні тексту з метаданих
     for marker in (b"Exif", b"GPS", SECRET.encode(), b"PhoneMaker", b"\xff\xe1"):
         assert marker not in out
     ds = as_dataset(out)
@@ -72,7 +63,6 @@ def test_wrap_jpeg_strips_exif_and_gps():
     assert str(ds.PatientName) == "" and ds.PatientBirthDate == "" and ds.PatientSex == ""
     assert (ds.StudyDate, ds.StudyTime, ds.TimezoneOffsetFromUTC) == ("20261112", "101530", "+0200")
     assert ds.ConversionType == "WSD"
-    # пікселі — ті самі, що декодує модель з JPEG (сіре зображення)
     decoded = cv2.cvtColor(cv2.imdecode(np.frombuffer(src, np.uint8), cv2.IMREAD_COLOR), cv2.COLOR_BGR2GRAY)
     assert np.array_equal(ds.pixel_array, decoded)
 
@@ -80,24 +70,44 @@ def test_wrap_jpeg_strips_exif_and_gps():
 def test_wrap_applies_exif_orientation():
     img = _gray(300, 200)
     ds = as_dataset(dicom_out.wrap_image(jpeg_with_exif(img, orientation=6), meta(device="mobile")))
-    assert (ds.Rows, ds.Columns) == (200, 300)  # повернуто на 90°, як показує телефон
-    assert ds.SeriesDescription == "Фото з телефона" and ds.ConversionType == "SI"
+    assert (ds.Rows, ds.Columns) == (200, 300)
+    assert ds.SeriesDescription == "Phone photo" and ds.ConversionType == "SI"
+    uk = as_dataset(dicom_out.wrap_image(jpeg_with_exif(img, orientation=6), meta(device="mobile", lang="uk")))
+    assert uk.SeriesDescription == "Фото з телефона"
 
 
 def test_wrap_png_is_same_input_as_png():
     img = _gray()
     png = cv2.imencode(".png", img)[1].tobytes()
     out = dicom_out.wrap_image(png, meta(view_position=""))
-    # 8-бітний SC модель бачить побітово так само, як сам PNG (inference/dicom.py)
     assert np.array_equal(dicom.dicom_to_image(out).rgb[..., 0], img)
     assert as_dataset(out).ViewPosition == ""
+
+
+def _tinted(img: np.ndarray, bgr: tuple[float, float, float]) -> bytes:
+    col = cv2.cvtColor(img, cv2.COLOR_GRAY2BGR).astype(np.float32) * np.array(bgr, np.float32)
+    return cv2.imencode(".jpg", np.clip(col, 0, 255).astype(np.uint8), [cv2.IMWRITE_JPEG_QUALITY, 95])[1].tobytes()
+
+
+def test_wrap_keeps_color_only_for_clearly_colored_images():
+    photo = synthetic.png_bytes("synthetic_color_photo")
+    ds = as_dataset(dicom_out.wrap_image(photo, meta(device="mobile"), keep_color_at=25.0))
+    assert (ds.SamplesPerPixel, ds.PhotometricInterpretation) == (3, "RGB")
+    rgb = cv2.cvtColor(cv2.imdecode(np.frombuffer(photo, np.uint8), cv2.IMREAD_COLOR), cv2.COLOR_BGR2RGB)
+    assert np.array_equal(ds.pixel_array, rgb)
+    assert np.array_equal(dicom.dicom_to_image(dicom_out.wrap_image(photo, meta(), keep_color_at=25.0)).rgb, rgb)
+    assert as_dataset(dicom_out.wrap_image(photo, meta())).PhotometricInterpretation == "MONOCHROME2"
+    tinted = _tinted(_gray(), (0.9, 1.0, 1.1))
+    assert as_dataset(dicom_out.wrap_image(tinted, meta(), keep_color_at=25.0)).PhotometricInterpretation == (
+        "MONOCHROME2"
+    )
 
 
 @pytest.mark.parametrize(
     "data, msg",
     [
-        (b"GIF89a....", "Очікується JPEG або PNG"),
-        (b"\xff\xd8\xff\xe0broken", "Не вдалося прочитати"),
+        (b"GIF89a....", "JPEG or PNG expected"),
+        (b"\xff\xd8\xff\xe0broken", "Could not read the image"),
     ],
 )
 def test_wrap_rejects_bad_files(data, msg):
@@ -110,7 +120,6 @@ def test_wrap_rejects_bad_view():
         dicom_out.wrap_image(cv2.imencode(".png", _gray())[1].tobytes(), meta(view_position="LL"))
 
 
-# ------------------------------------------------------------------ розбір завантаженого DICOM
 def test_dicom_meta():
     raw = make_dicom(_gray())
     m = dicom_out.dicom_meta(raw)
@@ -122,14 +131,13 @@ def test_dicom_meta():
 def test_dicom_meta_rejects_broken_and_non_xray():
     raw = make_dicom(_gray())
     with pytest.raises(dicom.DicomError):
-        dicom_out.dicom_meta(raw[: len(raw) // 2])  # обрізаний файл: пікселів не вистачає
+        dicom_out.dicom_meta(raw[: len(raw) // 2])
     with pytest.raises(dicom.DicomError, match="рентгенограми"):
         dicom_out.dicom_meta(make_mr(_gray()))
     with pytest.raises(dicom.DicomError, match="Очікується файл DICOM"):
         dicom_out.dicom_meta(cv2.imencode(".png", _gray())[1].tobytes())
 
 
-# ------------------------------------------------------------------ SR
 PREDICTIONS = [
     {"id": 9, "name_uk": "Плевральний випіт", "name_en": "Pleural Effusion", "level": "likely", "probability": 0.85},
     {"id": 1, "name_uk": "Кардіомегалія", "name_en": "Cardiomegaly", "level": "unlikely", "probability": 0.05},
@@ -139,6 +147,7 @@ PREDICTIONS = [
 def sr_payload(kind: str, **kw) -> dict:
     p = {
         "kind": kind,
+        "lang": "uk",
         "series_uid": generate_uid(),
         "sop_uid": generate_uid(),
         "series_number": 9002,
@@ -155,7 +164,6 @@ def sr_payload(kind: str, **kw) -> dict:
 
 
 def sr_texts(ds) -> list[tuple[str, str]]:
-    """Усі текстові пункти SR (з розділів теж) як (назва поняття, текст)."""
     out: list[tuple[str, str]] = []
     for it in ds.ContentSequence:
         if it.ValueType == "CONTAINER":
@@ -196,26 +204,23 @@ def test_sr_confirmed():
     orig = as_dataset(raw)
     out = dicom_out.build_sr(raw, sr_payload("confirmed"))
     ds = as_dataset(out)
-    assert ds.SOPClassUID == "1.2.840.10008.5.1.4.1.1.88.33"  # Comprehensive SR
+    assert ds.SOPClassUID == "1.2.840.10008.5.1.4.1.1.88.33"
     assert ds.StudyInstanceUID == orig.StudyInstanceUID and ds.SeriesInstanceUID != orig.SeriesInstanceUID
     assert ds.SeriesDescription == "MediScan AI" and ds.Manufacturer == "MediScan"
     assert ds.VerificationFlag == "VERIFIED" and ds.CompletionFlag == "COMPLETE"
     texts = sr_texts(ds)
-    assert ("Comment", dicom_out.AI_DISCLAIMER) in texts
+    assert ("Comment", dicom_out.TEXTS["uk"]["disclaimer"]) in texts
     assert ("Algorithm Version", "run_test · 01234567") in texts
     assert ("Finding", "Першочергово (бал 0.83, поріг 0.77, ціль чутливості 0.98)") in texts
-    # розділи (підконтейнери): сортування, стани, висновок лікаря — з локальної схеми кодів
     assert sr_sections(ds) == ["Сортування", "Стани", "Висновок лікаря"]
     sec = [it for it in ds.ContentSequence if it.ValueType == "CONTAINER"]
     assert {it.ConceptNameCodeSequence[0].CodingSchemeDesignator for it in sec} == {"99MEDISCAN"}
     assert len(sec[1].ContentSequence) == len(PREDICTIONS)
-    assert ("Finding", "Плевральний випіт (Pleural Effusion): ймовірно, 85%; лікар: не згоден — випіт малий") in texts
+    assert ("Finding", "Плевральний випіт (Pleural Effusion): ймовірно, 85%; лікар: не згоден, випіт малий") in texts
     assert ("Conclusion", "Ймовірні ознаки: плевральний випіт.") in texts
-    # посилання на оригінальну інстанцію
     ev = ds.CurrentRequestedProcedureEvidenceSequence[0].ReferencedSeriesSequence[0].ReferencedSOPSequence[0]
     assert ev.ReferencedSOPInstanceUID == orig.SOPInstanceUID
     assert_no_extra_patient_data(ds, orig)
-    # highdicom читає назад
     assert hd.sr.ComprehensiveSR.from_dataset(ds) is not None
 
 
@@ -230,11 +235,27 @@ def test_sr_ai_has_no_doctor_data():
     assert not any("лікар:" in t for _, t in texts)
 
 
+def test_sr_english_by_default_lang():
+    raw = make_dicom(_gray())
+    payload = sr_payload("confirmed", lang="en")
+    payload["predictions"] = [
+        {**p, "name": {"Pleural Effusion": "Pleural effusion", "Cardiomegaly": "Cardiomegaly"}[p["name_en"]]}
+        for p in PREDICTIONS
+    ]
+    ds = as_dataset(dicom_out.build_sr(raw, payload))
+    texts = sr_texts(ds)
+    assert ("Comment", "AI result, not a diagnosis. The physician makes the final decision.") in texts
+    assert sr_sections(ds) == ["Triage", "Conditions", "Physician's conclusion"]
+    assert ("Finding", "Pleural effusion (Pleural Effusion): likely, 85%; physician: disagree, випіт малий") in texts
+    assert ("Finding", "Cardiomegaly: unlikely, 5%") in texts
+    payload.pop("lang")
+    assert sr_sections(as_dataset(dicom_out.build_sr(raw, payload)))[0] == "Triage"
+
+
 def test_sr_view_label():
     raw = make_dicom(_gray())
     texts = sr_texts(as_dataset(dicom_out.build_sr(raw, sr_payload("ai", view="фронтальна (авто)"))))
     assert ("Comment", "Проєкція: фронтальна (авто)") in texts
-    # без підпису (старий api) — без рядка
     texts = sr_texts(as_dataset(dicom_out.build_sr(raw, sr_payload("ai"))))
     assert not any(t.startswith("Проєкція") for _, t in texts)
 
@@ -256,7 +277,6 @@ def test_sr_revoked_references_previous_version():
     assert ref.ReferencedSOPInstanceUID == prev["sop_uid"]
 
 
-# ------------------------------------------------------------------ SC
 def test_sc_overlay_and_caption():
     import highdicom as hd
 
@@ -275,20 +295,19 @@ def test_sc_overlay_and_caption():
     }
     ds = as_dataset(dicom_out.build_sc(raw, gray, mask, payload))
     assert ds.SOPClassUID == dicom_out.SC_SOP_CLASS
-    assert ds.Modality == "OT" and ds.PhotometricInterpretation == "RGB"  # не рентгенограма: прийом не аналізує
+    assert ds.Modality == "OT" and ds.PhotometricInterpretation == "RGB"
     assert ds.SeriesDescription == "MediScan AI" and ds.Manufacturer == "MediScan"
     assert ds.BurnedInAnnotation == "YES" and ds.ImageComments == dicom_out.AI_DISCLAIMER
     assert ds.StudyInstanceUID == orig.StudyInstanceUID
     px = ds.pixel_array
-    assert px.shape[1] == 360 and px.shape[0] > 400  # смуга з текстом над знімком
+    assert px.shape[1] == 360 and px.shape[0] > 400
     band = px.shape[0] - 400
-    assert px[band + 200, 180, 0] > px[band + 200, 180, 2]  # центр плями — червоний (jet на максимумі)
-    assert px[band + 10, 10].tolist() == px[band + 10, 10, :1].tolist() * 3  # поза маскою — сірий знімок
+    assert px[band + 200, 180, 0] > px[band + 200, 180, 2]
+    assert px[band + 10, 10].tolist() == px[band + 10, 10, :1].tolist() * 3
     assert_no_extra_patient_data(ds, orig)
     assert hd.imread(io.BytesIO(dicom_out.build_sc(raw, gray, mask, payload))) is not None
 
 
-# ------------------------------------------------------------------ ендпоінти (з моделлю)
 def test_endpoints(client):
     png = cv2.imencode(".png", _gray())[1].tobytes()
     import json
@@ -317,3 +336,20 @@ def test_endpoints(client):
     assert r.status_code == 200
     ds = as_dataset(r.content)
     assert ds.Modality == "OT" and ds.Columns == 200
+
+
+def test_color_upload_is_unreliable_after_wrapping(client):
+    import json
+
+    photo = synthetic.png_bytes("synthetic_color_photo")
+    r = client.post(
+        "/v1/wrap-image", files={"file": ("x.png", photo)}, data={"meta": json.dumps(meta(device="mobile"))}
+    )
+    assert r.status_code == 200
+    assert as_dataset(r.content).PhotometricInterpretation == "RGB"
+    res = client.post("/v1/analyze-dicom", files={"file": ("x.dcm", r.content)}).json()
+    assert res["unreliable"] is True
+    assert any(w["code"] == "not_xray_color" and w["severity"] == "severe" for w in res["input_warnings"])
+    gray = cv2.imencode(".png", _gray())[1].tobytes()
+    r = client.post("/v1/wrap-image", files={"file": ("x.png", gray)}, data={"meta": json.dumps(meta(device="mobile"))})
+    assert as_dataset(r.content).PhotometricInterpretation == "MONOCHROME2"

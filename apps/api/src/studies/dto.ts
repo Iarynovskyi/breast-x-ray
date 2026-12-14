@@ -4,6 +4,7 @@ import { IsBoolean, IsIn, IsInt, IsOptional, IsString, Max, MaxLength, Min } fro
 
 import type { DynamicsRow } from '../dynamics/dynamics';
 import { ReviewStateDto } from '../reviews/review.dto';
+import { type Lang, LANGS } from '../i18n/messages';
 
 export class StudiesQueryDto {
   @ApiPropertyOptional({
@@ -59,7 +60,7 @@ export class HeatmapQueryDto {
 
 export class ReportPdfQueryDto {
   @ApiPropertyOptional({
-    description: 'id стану 0..13 — додати теплову карту цього стану',
+    description: 'id стану 0..13: додати теплову карту цього стану',
     minimum: 0,
     maximum: 13,
   })
@@ -69,17 +70,22 @@ export class ReportPdfQueryDto {
   @Min(0)
   @Max(13)
   heatmap?: number;
+
+  @ApiPropertyOptional({ enum: LANGS, description: 'мова PDF; за замовчуванням мова користувача' })
+  @IsOptional()
+  @IsIn(LANGS)
+  lang?: Lang;
 }
 
 export class FindingDto {
-  @ApiProperty() name_uk!: string;
   @ApiProperty() name_en!: string;
-  @ApiProperty({ enum: ['possible', 'likely'] }) level!: string;
+  @ApiProperty({ enum: ['possible', 'likely'], description: 'рівень показу' }) level!: string;
   @ApiProperty() probability!: number;
+  @ApiProperty({ description: 'критичний стан (CRITICAL_CLASSES)' }) critical!: boolean;
 }
 
 export class TriageDto {
-  @ApiProperty({ description: '1 − P(Без патологій)' }) score!: number;
+  @ApiProperty({ description: '1 - P(Без патологій)' }) score!: number;
   @ApiProperty() threshold!: number;
   @ApiProperty({ enum: ['review', 'deferrable'] }) decision!: string;
   @ApiPropertyOptional({ description: 'цільова чутливість (0.95 / 0.98)' }) targetSensitivity?: number | null;
@@ -93,15 +99,13 @@ export class StudyListItemDto {
   @ApiProperty() receivedAt!: Date;
   @ApiPropertyOptional() studyDate!: Date | null;
   @ApiProperty({ enum: ['dicom', 'manual'] }) source!: string;
-  @ApiProperty({ example: 'Апарат' }) sourceLabel!: string;
   @ApiProperty({ enum: ['received', 'analyzing', 'done', 'unreliable', 'failed', 'reviewed'] })
   status!: string;
-  @ApiProperty({ example: 'Готово' }) statusLabel!: string;
   @ApiPropertyOptional({ enum: ['high', 'mid', 'low'] }) risk!: string | null;
-  @ApiPropertyOptional({ example: 'Першочергово' }) riskLabel!: string | null;
   @ApiPropertyOptional({ type: TriageDto }) triage!: TriageDto | null;
   @ApiProperty({ type: [FindingDto], description: 'до 3 патологій з рівнем «ймовірно» / «можливо»' })
   findings!: FindingDto[];
+  @ApiProperty({ description: 'скільки ще знахідок поза трьома основними («+N»)' }) findingsMore!: number;
   @ApiProperty() warningsCount!: number;
   @ApiProperty({ description: 'попередження якості входу: code, severity (warning / severe), message' })
   warnings!: { code: string; severity: string; message: string }[];
@@ -118,9 +122,9 @@ export class StudyListItemDto {
   viewPosition!: string | null;
   @ApiProperty({
     description:
-      'підпис проєкції (common/view.ts): «PA», «AP», «фронтальна (авто)» (детектор), «проєкція не визначена»',
+      'код підпису проєкції (common/view.ts): PA / AP / LL… з DICOM або вибору, frontal_auto, unknown',
   })
-  viewLabel!: string;
+  viewCode!: string;
 }
 
 export class StudyListDto {
@@ -130,7 +134,7 @@ export class StudyListDto {
   @ApiProperty() pageSize!: number;
   @ApiProperty({
     description:
-      'лічильники вкладок (main / unreliable) і фільтрів ризику з урахуванням пошуку; byRisk — лише лікарю',
+      'лічильники вкладок (main / unreliable) і фільтрів ризику з урахуванням пошуку; byRisk лише для лікаря',
   })
   counts!: { main: number; unreliable: number; byRisk: { high: number; mid: number; low: number } | null };
 }
@@ -146,10 +150,10 @@ export class PreviousStudyDto {
 }
 
 export class DynamicsDto {
-  @ApiProperty({ description: 'попередній знімок ненадійний — порівняння лише довідкове' })
+  @ApiProperty({ description: 'попередній знімок ненадійний, порівняння лише довідкове' })
   previousUnreliable!: boolean;
   @ApiPropertyOptional({
-    description: 'попередження до всього порівняння, напр. «Різні проєкції (AP/PA): …»; null — немає',
+    description: 'попередження до всього порівняння, напр. «Різні проєкції (AP/PA): …»; null: немає',
   })
   warning!: string | null;
   @ApiPropertyOptional({ description: 'ViewPosition попереднього знімка (PA / AP / …)' }) previousView!:
@@ -167,7 +171,6 @@ export class FlaggedSentenceDto {
   @ApiProperty() sentence!: string;
   @ApiProperty({ description: 'стани (name_en) з рівнем «ймовірно», які речення заперечує' })
   classes!: string[];
-  @ApiProperty() classesUk!: string[];
   @ApiProperty({ enum: ['contradicts_likely'] }) reason!: string;
 }
 
@@ -177,30 +180,28 @@ export class ReportEnDto {
   sentences!: string[];
   @ApiProperty({
     type: [FlaggedSentenceDto],
-    description: 'речення, що заперечують стан з рівнем «ймовірно» (не видаляються — для підсвічування)',
+    description: 'речення, що заперечують стан з рівнем «ймовірно» (не видаляються, лише підсвічуються)',
   })
   flaggedSentences!: FlaggedSentenceDto[];
   @ApiProperty({ description: 'речення, вирізані з тексту моделі (порівняння з попереднім, суперечності)' })
   removedSentences!: unknown[];
-  @ApiProperty({ example: 'Згенеровано моделлю, потребує перевірки' }) note!: string;
 }
 
 export class AnalysisDto {
   @ApiProperty() modelVersion!: string;
   @ApiProperty() thresholdMethod!: string;
-  @ApiProperty({ description: 'підказка до позначки «низька точність моделі» (стани з test AUROC < 0.75)' })
-  lowAccuracyHint!: string;
   @ApiProperty() processingMs!: number;
   @ApiProperty() createdAt!: Date;
   @ApiProperty({
     description:
-      '14 станів: id, name_en, name_uk, probability (калібрована), threshold, is_detected, level (правило API: ' +
-      '≥ 0.5 — likely, від порогу до 0.5 — possible), model_level (рівень сервісу моделі, довідково), ' +
-      'test_auroc, low_accuracy (test AUROC < 0.75)',
+      '14 станів: id, name_en, probability (калібрована), threshold, display_threshold, is_detected, ' +
+      'level (рівень показу), risk_level (для сортування), model_level (сервіс моделі, довідково), auroc і ' +
+      'auroc_source (chexpert_radiologists / nih / mimic_test), low_accuracy (AUROC < 0.75), prevalence (class_stats.json або null), affects_risk, level_note, ' +
+      'covered_by (показані конкретні причини загальної ознаки; тоді вона не показується окремим рядком)',
   })
   predictions!: unknown[];
-  @ApiProperty({ description: 'правило «Без патологій» не вище «можливо» одним реченням (легенда рівнів)' })
-  noFindingRule!: string;
+  @ApiProperty({ enum: ['risk', 'spec90'], description: 'поріг показу, з яким оцінено аналіз' })
+  displayMethod!: string;
   @ApiPropertyOptional({ type: TriageDto }) triage!: TriageDto | null;
   @ApiProperty() inputWarnings!: unknown[];
   @ApiProperty() unreliable!: boolean;
@@ -226,8 +227,6 @@ export class AnalysisHistoryItemDto {
 export class PacsExportItemDto {
   @ApiProperty() version!: number;
   @ApiProperty({ enum: ['ai', 'confirmed', 'revoked'] }) kind!: string;
-  @ApiProperty({ description: '«Результат ШІ», «Підтверджено лікарем», «Підтвердження скасовано»' })
-  kindLabel!: string;
   @ApiProperty() createdAt!: Date;
   @ApiProperty({ description: 'серії збережено в Orthanc' }) stored!: boolean;
   @ApiPropertyOptional() forwardedAt!: Date | null;
@@ -236,9 +235,12 @@ export class PacsExportItemDto {
 
 export class StudyDetailDto extends StudyListItemDto {
   @ApiPropertyOptional({
-    description: 'чому такий ризик (критичний стан, ймовірність ≥ 0.7 …); null — пояснювати нічого',
+    description:
+      'чому такий ризик: risk, deferrableScore, highProbability і стани (name_en, probability, hidden: нижче ' +
+      'порогу показу) у групах criticalLikely / strong / criticalPossible / likelyNonCritical / generalStrong ' +
+      '(загальні ознаки ≥ межі дають «переглянути») / hiddenPossible; null: нічого',
   })
-  riskReason!: string | null;
+  riskReason!: unknown;
   @ApiPropertyOptional({
     description: 'демо: мітки NIH проти рівнів моделі (лише з DEMO_SHOW_TRUTH=true і для знімків симулятора)',
   })
@@ -247,7 +249,7 @@ export class StudyDetailDto extends StudyListItemDto {
   newImagesAfterReview!: NewImagesDto | null;
   @ApiProperty({
     type: [AnalysisHistoryItemDto],
-    description: 'історія аналізів (повторний — краща проєкція)',
+    description: 'історія аналізів (повторний: краща проєкція)',
   })
   analysisHistory!: AnalysisHistoryItemDto[];
   @ApiProperty({ type: [PacsExportItemDto], description: 'версії результатів, надісланих в Orthanc / PACS' })
@@ -257,12 +259,16 @@ export class StudyDetailDto extends StudyListItemDto {
     description: 'рецензія лікаря (оцінки, висновок, «В роботі»)',
   })
   review!: ReviewStateDto | null;
-  @ApiPropertyOptional({ description: 'текст помилки аналізу' }) error!: string | null;
-  @ApiPropertyOptional({ type: AnalysisDto }) analysis!: AnalysisDto | null;
-  @ApiPropertyOptional({ description: 'короткий структурований висновок українською (за шаблоном)' })
-  summaryUk!: string | null;
   @ApiPropertyOptional({
-    description: 'службове речення про автоматичний шаблон — окрема примітка, не частина висновку',
+    description:
+      'помилка аналізу: code (ANALYSIS_NO_XRAY / ANALYSIS_REJECTED / ANALYSIS_FAILED / REANALYSIS_FAILED) і detail',
+  })
+  error!: { code: string; detail: string } | null;
+  @ApiPropertyOptional({ type: AnalysisDto }) analysis!: AnalysisDto | null;
+  @ApiPropertyOptional({ description: 'короткий структурований висновок за шаблоном мовою користувача' })
+  summary!: string | null;
+  @ApiPropertyOptional({
+    description: 'службове речення про автоматичний шаблон; окрема примітка, не частина висновку',
   })
   summaryNote!: string | null;
   @ApiPropertyOptional({ type: ReportEnDto }) reportEn!: ReportEnDto | null;
@@ -274,7 +280,7 @@ export class StudiesSummaryDto {
   @ApiProperty({ description: 'основна черга (усе, крім ненадійних)' }) main!: number;
   @ApiProperty({ description: 'черга «Ненадійні знімки»' }) unreliable!: number;
   @ApiPropertyOptional({
-    description: 'основна черга за ризиком (непереглянуті); null — для ролей без «лікаря»',
+    description: 'основна черга за ризиком (непереглянуті); null: для ролей без «лікаря»',
   })
   byRisk!: {
     high: number;

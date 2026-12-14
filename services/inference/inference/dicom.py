@@ -1,27 +1,3 @@
-"""DICOM -> 8-бітне RGB-зображення для моделі (далі — той самий препроцесинг, що для JPEG / PNG).
-
-Модель навчено на MIMIC-CXR-JPG (і CheXpert), а перевірено на PNG NIH. Перетворення повторює опис MIMIC-CXR-JPG
-(Johnson et al., arXiv:1901.07042 v5, розд. «Chest radiographs»; сторінка датасету PhysioNet v2.1.0):
-  1. пікселі — pydicom;
-  2. нормалізація до [0, 255]: відняти мінімум, поділити на максимум зсунутого зображення, обрізати,
-     привести до беззнакового цілого;
-  3. за PhotometricInterpretation — інверсія, щоб яскравість зростала зі значенням пікселя (MONOCHROME1 -> 255 − x);
-  4. вирівнювання гістограми OpenCV (cv2.equalizeHist);
-  5. (у MIMIC — JPEG q95; тут не потрібен, зображення йде одразу в модель).
-Код конвертації MIMIC не опублікований, тож це реалізація за текстом статті.
-
-Відхилення й рішення:
-- Modality LUT (RescaleSlope / Intercept, LUT) застосовується завжди: лінійне перетворення з додатним нахилом не
-  змінює результат після min-max, а від'ємний нахил змінює напрям шкали.
-- VOI LUT / вікно в MIMIC не застосовувались («no filtering or processing»), тож за замовчуванням вимкнено
-  (DICOM_VOI=none); DICOM_VOI=apply — застосувати перед нормалізацією.
-- 8-бітні дані (BitsStored ≤ 8: Secondary Capture, оцифровані знімки, JPEG/PNG, загорнуті в DICOM) уже
-  підготовлені для показу. Їх не нормалізуємо й не вирівнюємо, лише інвертуємо MONOCHROME1. Так 8-бітний DICOM з
-  JPEG дає побітово той самий вхід, що й сам JPEG.
-- Вирівнювання гістограми (DICOM_HISTEQ): auto — лише для > 8 біт (сирі дані апарата, як у MIMIC);
-  always / never — примусово. Повторне вирівнювання вже вирівняного JPEG MIMIC змінює ймовірності до 0.04.
-"""
-
 from __future__ import annotations
 
 import io
@@ -31,23 +7,22 @@ from typing import Any
 import cv2
 import numpy as np
 
-ALLOWED_MODALITIES = ("CR", "DX", "DR")  # DR — не стандартний код DICOM, але трапляється в апаратах
+ALLOWED_MODALITIES = ("CR", "DX", "DR")
 HISTEQ_MODES = ("auto", "always", "never")
 VOI_MODES = ("none", "apply")
 
 
 class DicomError(ValueError):
-    """Файл не є придатним DICOM-знімком (HTTP 400)."""
+    pass
 
 
 @dataclass(frozen=True)
 class DicomImage:
-    rgb: np.ndarray  # uint8 [H, W, 3], R = G = B
-    info: dict[str, Any]  # опис перетворення без даних пацієнта
+    rgb: np.ndarray
+    info: dict[str, Any]
 
 
 def is_dicom(data: bytes) -> bool:
-    """Part 10: 128 байт преамбули + 'DICM'."""
     return len(data) >= 132 and data[128:132] == b"DICM"
 
 
@@ -65,15 +40,12 @@ def read_dataset(data: bytes):
         ds = pydicom.dcmread(io.BytesIO(data), force=not is_dicom(data))
     except (InvalidDicomError, EOFError, ValueError, TypeError, KeyError, OSError) as e:
         raise DicomError("Файл не є коректним DICOM") from e
-    # force=True (файл без преамбули) «читає» і сміття — як порожній або випадковий набір елементів
     if not is_dicom(data) and not ("SOPClassUID" in ds or "PixelData" in ds):
         raise DicomError("Файл не є коректним DICOM")
     return ds
 
 
 def _minmax_uint8(a: np.ndarray) -> np.ndarray:
-    """MIMIC: (x − min) / max(x − min), обрізати, у беззнакове ціле (відкидання дробової частини, не округлення).
-    Множимо на 255 до ділення: для цілих x·257 (16 біт з 8-бітного) результат точно дорівнює x."""
     a = a.astype(np.float64)
     lo, hi = float(a.min()), float(a.max())
     if hi <= lo:
@@ -82,7 +54,6 @@ def _minmax_uint8(a: np.ndarray) -> np.ndarray:
 
 
 def dicom_to_image(data: bytes, histeq: str = "auto", voi: str = "none") -> DicomImage:
-    """Байти DICOM -> DicomImage. Помилки входу -> DicomError (з текстом українською)."""
     if histeq not in HISTEQ_MODES:
         raise ValueError(f"histeq: {histeq!r}")
     if voi not in VOI_MODES:
@@ -99,14 +70,14 @@ def dicom_to_image(data: bytes, histeq: str = "auto", voi: str = "none") -> Dico
     photometric = str(ds.get("PhotometricInterpretation", "MONOCHROME2")).upper()
     try:
         arr = ds.pixel_array
-    except Exception as e:  # декодер стиснення, пошкоджені дані
+    except Exception as e:
         ts = getattr(getattr(ds, "file_meta", None), "TransferSyntaxUID", None)
         name = getattr(ts, "name", None) or "невідомий"
         raise DicomError(f"Не вдалося декодувати пікселі DICOM (transfer syntax: {name})") from e
     frames = int(ds.get("NumberOfFrames", 1) or 1)
     samples = int(ds.get("SamplesPerPixel", 1) or 1)
     if frames > 1:
-        arr = arr[0]  # багатокадровий: беремо перший кадр
+        arr = arr[0]
     bits = int(ds.get("BitsStored", 8 * arr.dtype.itemsize))
     info: dict[str, Any] = {
         "modality": modality,
@@ -121,7 +92,7 @@ def dicom_to_image(data: bytes, histeq: str = "auto", voi: str = "none") -> Dico
         "histeq": False,
     }
 
-    if samples == 3:  # кольоровий DICOM (рідко для рентгену): лише в RGB
+    if samples == 3:
         if photometric not in ("RGB",):
             from pydicom.pixels import convert_color_space
 

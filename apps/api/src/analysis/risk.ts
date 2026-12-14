@@ -1,23 +1,14 @@
 import type { Prediction, Triage } from '../common/types';
-import { CLASS_NAME_UK, classNameLower } from '../common/class-names';
-import { levelOf, NON_PATHOLOGY } from '../common/levels';
+import { GENERAL_SIGNS } from '../common/hierarchy';
+import { hiddenInDisplay, levelForRisk as levelOf, NON_PATHOLOGY } from '../common/levels';
 
-export { NON_PATHOLOGY };
+export { GENERAL_SIGNS, NON_PATHOLOGY };
 
 export type Risk = 'high' | 'mid' | 'low';
 export type StudyStatus = 'received' | 'analyzing' | 'done' | 'unreliable' | 'failed' | 'reviewed';
 
-export const RISK_LABEL_UK: Record<Risk, string> = {
-  high: 'Першочергово',
-  mid: 'Переглянути',
-  low: 'Можна відкласти',
-};
-
-/** Налаштування правила ризику (config: CRITICAL_CLASSES, HIGH_RISK_PROBABILITY). */
 export interface RiskPolicy {
-  /** Критичні стани (name_en): на рівні «можливо» / «ймовірно» знімок ніколи не «можна відкласти». */
   critical: ReadonlySet<string>;
-  /** Будь-яка патологія з каліброваною ймовірністю ≥ цього — «першочергово». */
   highProbability: number;
 }
 
@@ -28,16 +19,12 @@ export function riskPolicy(c: { CRITICAL_CLASSES: string[]; HIGH_RISK_PROBABILIT
   return { critical: new Set(c.CRITICAL_CLASSES), highProbability: c.HIGH_RISK_PROBABILITY };
 }
 
-/**
- * Ризик для робочого списку (ручне тестування, 13.11.2026; рівні — common/levels.ts):
- *  - high «першочергово» — критичний стан (пневмоторакс, плевральний випіт, набряк — CRITICAL_CLASSES) з рівнем
- *    «ймовірно» АБО будь-яка патологія з P ≥ HIGH_RISK_PROBABILITY (0.7). Незалежно від triage: triage рахується лише
- *    з P(Без патологій) і може «відкласти» знімок із явною патологією;
- *  - low «можна відкласти» — triage = deferrable, жодної патології «ймовірно» і жодного критичного стану
- *    «можливо» / «ймовірно» (сервіс моделі ніколи не відкладає ненадійні знімки);
- *  - mid «переглянути» — решта: review (зокрема ненадійний знімок і пакет без triage), патологія «ймовірно» з
- *    P < 0.7, критичний стан «можливо».
- */
+export function strongByProbability(p: Prediction, policy: RiskPolicy = DEFAULT_RISK_POLICY): boolean {
+  return (
+    !NON_PATHOLOGY.has(p.name_en) && !GENERAL_SIGNS.has(p.name_en) && p.probability >= policy.highProbability
+  );
+}
+
 export function riskOf(
   triage: Pick<Triage, 'decision'> | null | undefined,
   predictions: Prediction[],
@@ -47,7 +34,7 @@ export function riskOf(
   const critical = pathology.filter((p) => policy.critical.has(p.name_en));
   if (
     critical.some((p) => levelOf(p) === 'likely') ||
-    pathology.some((p) => p.probability >= policy.highProbability)
+    pathology.some((p) => strongByProbability(p, policy))
   ) {
     return 'high';
   }
@@ -57,33 +44,15 @@ export function riskOf(
   return 'mid';
 }
 
-/** «70 %» */
-const pctLabel = (p: number) => `${Math.round(p * 100)} %`;
-
-/**
- * Правило ризику словами — з тих самих констант, що й riskOf (як LEVEL_RULE_UK у common/levels.ts), щоб текст у
- * «Про систему», PDF і документації не розходився з кодом. Критичні стани й межа — з налаштувань api.
- */
-export function riskRuleUk(policy: RiskPolicy = DEFAULT_RISK_POLICY): {
-  high: string;
-  mid: string;
-  low: string;
-  full: string;
-} {
-  const crit = [...policy.critical].map((en) => classNameLower(en, CLASS_NAME_UK[en])).join(', ');
-  const nonPath = [...NON_PATHOLOGY].map((en) => `«${CLASS_NAME_UK[en] ?? en}»`).join(' і ');
-  const high =
-    `«${RISK_LABEL_UK.high}» — критичний стан (${crit}) з рівнем «ймовірно» або будь-яка патологія ` +
-    `з імовірністю від ${pctLabel(policy.highProbability)}.`;
-  const low =
-    `«${RISK_LABEL_UK.low}» — бал нижче порогу сортування, жодної патології «ймовірно» і жодного критичного ` +
-    `стану «можливо» / «ймовірно».`;
-  const mid = `«${RISK_LABEL_UK.mid}» — решта, зокрема ненадійні знімки.`;
-  const note = `${nonPath} патологією не вважаються.`;
-  return { high, mid, low, full: `${high} ${low} ${mid} ${note}` };
+export function riskRuleParams(policy: RiskPolicy = DEFAULT_RISK_POLICY) {
+  return {
+    critical: [...policy.critical],
+    highProbability: policy.highProbability,
+    nonPathology: [...NON_PATHOLOGY],
+    generalSigns: [...GENERAL_SIGNS],
+  };
 }
 
-/** Критичні стани з рівнем «ймовірно» (name_uk) — для сигналу лікарю про новий першочерговий знімок. */
 export function criticalLikely(
   predictions: Prediction[],
   policy: RiskPolicy = DEFAULT_RISK_POLICY,
@@ -91,54 +60,77 @@ export function criticalLikely(
   return predictions
     .filter((p) => policy.critical.has(p.name_en) && levelOf(p) === 'likely')
     .sort((a, b) => b.probability - a.probability)
-    .map((p) => p.name_uk);
+    .map((p) => p.name_en);
 }
 
-/** Чому саме такий ризик — для картки (той самий розбір, що й riskOf; null — пояснювати нічого). */
+export interface RiskStateRef {
+  name_en: string;
+  probability: number;
+  hidden: boolean;
+}
+
+export interface RiskReason {
+  risk: Risk;
+  deferrableScore: boolean;
+  highProbability: number;
+  criticalLikely: RiskStateRef[];
+  strong: RiskStateRef[];
+  criticalPossible: RiskStateRef[];
+  likelyNonCritical: RiskStateRef[];
+  generalStrong: RiskStateRef[];
+  hiddenPossible: RiskStateRef[];
+}
+
 export function riskReason(
   triage: Pick<Triage, 'decision'> | null | undefined,
-  predictions: Prediction[],
+  predictions: (Prediction & { display_threshold?: number | null })[],
   policy: RiskPolicy = DEFAULT_RISK_POLICY,
-): string | null {
-  const names = (ps: Prediction[], withPct = false) =>
-    ps
+): RiskReason | null {
+  const ref = (ps: typeof predictions): RiskStateRef[] =>
+    [...ps]
       .sort((a, b) => b.probability - a.probability)
-      .map(
-        (p) =>
-          `${p.name_uk.toLocaleLowerCase('uk-UA')}${withPct ? ` (${Math.round(p.probability * 100)} %)` : ''}`,
-      )
-      .join(', ');
+      .map((p) => ({ name_en: p.name_en, probability: p.probability, hidden: hiddenInDisplay(p) }));
   const pathology = predictions.filter((p) => !NON_PATHOLOGY.has(p.name_en));
   const critical = pathology.filter((p) => policy.critical.has(p.name_en));
   const critLikely = critical.filter((p) => levelOf(p) === 'likely');
-  const strong = pathology.filter((p) => p.probability >= policy.highProbability && !critLikely.includes(p));
-  const pct = Math.round(policy.highProbability * 100);
   const risk = riskOf(triage, predictions, policy);
+  const base: RiskReason = {
+    risk,
+    deferrableScore: triage?.decision === 'deferrable',
+    highProbability: policy.highProbability,
+    criticalLikely: [],
+    strong: [],
+    criticalPossible: [],
+    likelyNonCritical: [],
+    generalStrong: [],
+    hiddenPossible: [],
+  };
   if (risk === 'high') {
-    const parts = [];
-    if (critLikely.length) parts.push(`критичний стан «ймовірно»: ${names(critLikely)}`);
-    if (strong.length) parts.push(`ймовірність ≥ ${pct} %: ${names(strong, true)}`);
-    return `Першочергово — ${parts.join('; ')}.`;
+    return {
+      ...base,
+      criticalLikely: ref(critLikely),
+      strong: ref(pathology.filter((p) => strongByProbability(p, policy) && !critLikely.includes(p))),
+    };
   }
   if (risk === 'mid') {
-    const critPossible = critical.filter((p) => levelOf(p) === 'possible');
-    const likely = pathology.filter((p) => levelOf(p) === 'likely');
-    const parts = [];
-    if (critPossible.length)
-      parts.push(`критичний стан «можливо»: ${names(critPossible)} (такі не відкладаються)`);
-    if (likely.length) parts.push(`«ймовірно», але некритичне і нижче ${pct} %: ${names(likely, true)}`);
-    if (!parts.length) return null;
-    const lead = triage?.decision === 'deferrable' ? 'Бал нижче порогу «можна відкласти», але є ' : 'Є ';
-    return `${lead}${parts.join('; ')} — тому «Переглянути».`;
+    const criticalPossible = ref(critical.filter((p) => levelOf(p) === 'possible'));
+    const isGeneralStrong = (p: Prediction) =>
+      GENERAL_SIGNS.has(p.name_en) && p.probability >= policy.highProbability;
+    const likelyNonCritical = ref(pathology.filter((p) => levelOf(p) === 'likely' && !isGeneralStrong(p)));
+    const generalStrong = ref(pathology.filter(isGeneralStrong));
+    const hiddenPossible = ref(pathology.filter((p) => hiddenInDisplay(p) && !critical.includes(p)));
+    if (
+      !criticalPossible.length &&
+      !likelyNonCritical.length &&
+      !generalStrong.length &&
+      !hiddenPossible.length
+    )
+      return null;
+    return { ...base, criticalPossible, likelyNonCritical, generalStrong, hiddenPossible };
   }
   return null;
 }
 
-/**
- * Ключ сортування робочого списку (менше — вище): нові й ті, що аналізуються, — нагорі (за секунди отримають
- * ризик), далі high, mid разом з помилками аналізу (їх треба переглянути вручну), low, і в самому кінці — переглянуті
- * (лишаються в списку, але не заважають черзі).
- */
 export function sortRank(status: StudyStatus, risk: Risk | null): number {
   if (status === 'reviewed') return 4;
   if (status === 'received' || status === 'analyzing') return 0;

@@ -2,8 +2,6 @@ import { randomInt } from 'node:crypto';
 
 import { type Algorithm, hash, verify } from '@node-rs/argon2';
 
-/** argon2id з параметрами OWASP (19 МіБ, 2 проходи, 1 потік) — типові для @node-rs/argon2, задаємо явно. */
-// Algorithm.Argon2id = 2 (const enum: з isolatedModules значення задаємо числом)
 const ARGON2 = { algorithm: 2 as Algorithm, memoryCost: 19_456, timeCost: 2, parallelism: 1 } as const;
 
 export const PASSWORD_MIN = 10;
@@ -13,7 +11,6 @@ export function hashPassword(password: string): Promise<string> {
   return hash(password, ARGON2);
 }
 
-/** Хеш для порівняння, коли користувача немає: час відповіді не видає, чи існує логін. */
 let dummyHash: Promise<string> | null = null;
 
 export async function verifyPassword(passwordHash: string | null, password: string): Promise<boolean> {
@@ -29,17 +26,29 @@ export async function verifyPassword(passwordHash: string | null, password: stri
   }
 }
 
-/** Помилка правил пароля українською або null. */
-export function passwordProblem(password: string, login?: string): string | null {
-  if (password.length < PASSWORD_MIN) return `Пароль має містити щонайменше ${PASSWORD_MIN} символів`;
-  if (password.length > PASSWORD_MAX) return `Пароль задовгий (до ${PASSWORD_MAX} символів)`;
+export function passwordProblem(
+  password: string,
+  login?: string,
+): { code: string; message: string; params?: Record<string, number> } | null {
+  if (password.length < PASSWORD_MIN)
+    return {
+      code: 'PASSWORD_TOO_SHORT',
+      message: `The password must be at least ${PASSWORD_MIN} characters long`,
+      params: { min: PASSWORD_MIN },
+    };
+  if (password.length > PASSWORD_MAX)
+    return {
+      code: 'PASSWORD_TOO_LONG',
+      message: `The password is too long (up to ${PASSWORD_MAX} characters)`,
+      params: { max: PASSWORD_MAX },
+    };
   if (login && password.trim().toLowerCase() === login.toLowerCase())
-    return 'Пароль не може збігатися з логіном';
-  if (/^(.)\1+$/.test(password)) return 'Пароль не може складатися з одного повтореного символу';
+    return { code: 'PASSWORD_EQUALS_LOGIN', message: 'The password must not match the login' };
+  if (/^(.)\1+$/.test(password))
+    return { code: 'PASSWORD_ONE_CHAR', message: 'The password must not consist of one repeated character' };
   return null;
 }
 
-/** Тимчасовий пароль: 16 символів без схожих між собою (0/O, 1/l/I). */
 export function generatePassword(length = 16): string {
   const alphabet = 'abcdefghijkmnopqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789';
   let out = '';
@@ -47,7 +56,6 @@ export function generatePassword(length = 16): string {
   return out;
 }
 
-/** Логін: 3–32 символи a-z, 0-9, «.», «-», «_», у нижньому регістрі. */
 export const LOGIN_RE = /^[a-z0-9][a-z0-9._-]{2,31}$/;
 
 export function normalizeLogin(login: string): string {

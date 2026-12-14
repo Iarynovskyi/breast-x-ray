@@ -1,13 +1,4 @@
 #!/usr/bin/env node
-/**
- * Одна команда для демонстрації MediScan:
- *   pnpm demo            # підняти стек, створити користувачів doctor / lab / admin, надіслати 20 знімків NIH
- *   pnpm demo --reset    # те саме з чистими даними: УСІ дані (БД, Orthanc, Redis) видаляються
- *   pnpm demo --no-build # не перезбирати образи (швидше, якщо код не змінювався)
- *
- * Паролі демо-користувачів — у .env.demo (не в git; шаблон — .env.demo.example). Якщо .env або .env.demo немає,
- * скрипт створить їх із шаблонів з випадковими секретами. Знімки — лише NIH ChestX-ray14 (DEMO_NIH_DIR).
- */
 import { spawnSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -16,6 +7,7 @@ import { fileURLToPath } from 'node:url';
 
 import { login, parseEnv } from './lib/env.mjs';
 import { describeError, request, webTarget } from './lib/http.mjs';
+import { busyMessage, busyPorts, resolvePorts } from './lib/ports.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const args = new Set(process.argv.slice(2));
@@ -30,7 +22,6 @@ const fail = (s) => {
 };
 const secret = () => randomBytes(24).toString('base64url');
 
-/** .env з .env.example: кожне «change-me…» замінюється випадковим секретом. */
 function ensureEnv(target, example, label) {
   const file = join(ROOT, target);
   if (existsSync(file)) return false;
@@ -40,7 +31,6 @@ function ensureEnv(target, example, label) {
   return true;
 }
 
-/** docker: з PATH, а на Windows — ще й із типового місця Docker Desktop. */
 function findDocker() {
   const candidates = ['docker'];
   if (process.platform === 'win32') {
@@ -63,6 +53,16 @@ function findDocker() {
   return fail('Не знайдено Docker. Встановіть Docker Desktop / Docker Engine і запустіть його.');
 }
 
+function readFeatured(dir) {
+  try {
+    const m = JSON.parse(readFileSync(join(dir, 'manifest.json'), 'utf8'));
+    const list = (v) => (Array.isArray(v) ? v.map(String).filter(Boolean) : []);
+    return { include: list(m.featured?.include), exclude: list(m.featured?.exclude) };
+  } catch {
+    return { include: [], exclude: [] };
+  }
+}
+
 const docker = findDocker();
 const compose = (a, opts = {}) => {
   const r = spawnSync(docker, ['compose', ...a], {
@@ -76,7 +76,6 @@ const compose = (a, opts = {}) => {
   return r;
 };
 
-// ------------------------------------------------------------------ 1. налаштування
 say('Налаштування');
 ensureEnv('.env', '.env.example', 'налаштування сервера');
 const createdDemo = ensureEnv('.env.demo', '.env.demo.example', 'паролі демо-користувачів');
@@ -85,7 +84,6 @@ const demo = parseEnv(join(ROOT, '.env.demo'));
 if (!existsSync(join(ROOT, 'model-bundle', 'model_card.json'))) {
   fail('Немає пакета моделі: покладіть його в model-bundle/ (README, розд. 1). Ваги в git не зберігаються.');
 }
-// змінна середовища має перевагу над .env.demo (напр. DEMO_NIH_DIR=./demo-pack pnpm demo на іншому комп'ютері)
 const nih = process.env.DEMO_NIH_DIR || demo.DEMO_NIH_DIR;
 if (!nih || !existsSync(nih))
   fail(`DEMO_NIH_DIR у .env.demo не вказує на теку NIH ChestX-ray14 (зараз: ${nih || 'порожньо'})`);
@@ -111,20 +109,43 @@ const users = [
 ];
 for (const u of users)
   if (!u.password || u.password.length < 10)
-    fail(`Пароль для ${u.login} у .env.demo — щонайменше 10 символів`);
+    fail(`Пароль для ${u.login} у .env.demo має бути щонайменше 10 символів`);
 
-// ------------------------------------------------------------------ 2. стек
 if (RESET) {
   say('Скидання: docker compose down -v (видаляються всі дані демо: БД, знімки Orthanc, Redis)');
   compose(['down', '-v', '--remove-orphans']);
-  // відповідність знімків NIH (для pnpm demo:check) — від старих досліджень, яких уже немає
   rmSync(join(ROOT, 'demo-truth', 'nih_truth.jsonl'), { force: true });
+}
+say('Перевірка портів');
+{
+  const own = new Set(
+    (
+      compose(['ps', '--format', '{{range .Publishers}}{{.PublishedPort}} {{end}}'], {
+        quiet: true,
+        allowFail: true,
+      }).stdout ?? ''
+    )
+      .split(/\s+/)
+      .map(Number)
+      .filter((n) => n > 0),
+  );
+  const busy = await busyPorts(resolvePorts(env, process.env), own);
+  if (busy.length) {
+    const holders = (port) =>
+      (
+        spawnSync(docker, ['ps', '--filter', `publish=${port}`, '--format', '{{.Names}}'], {
+          encoding: 'utf8',
+        }).stdout ?? ''
+      )
+        .split('\n')
+        .filter(Boolean);
+    fail(busy.map((p) => busyMessage(p, holders(p.port))).join('\n\n'));
+  }
+  console.log('  вільні');
 }
 say(`Запуск стеку${BUILD ? ' (зі збіркою образів)' : ''}`);
 compose(['up', '-d', ...(BUILD ? ['--build'] : [])]);
 
-// Готовність — зсередини контейнера api (http://127.0.0.1:3000): не залежить від HTTPS web і сертифіката, тож з
-// --reset користувачі створюються одразу, щойно api готовий, навіть якщо до web з цього комп'ютера не достукатись.
 say('Очікування готовності api (модель завантажується до ~1 хв)');
 const apiHealth = () =>
   compose(
@@ -147,8 +168,7 @@ for (let i = 0; !apiHealth(); i++) {
   await new Promise((r) => setTimeout(r, 2000));
 }
 
-// ------------------------------------------------------------------ 3. користувачі
-say('Демо-користувачі (паролі — з .env.demo)');
+say('Демо-користувачі (паролі з .env.demo)');
 for (const u of users) {
   const r = compose(
     [
@@ -167,11 +187,10 @@ for (const u of users) {
     { input: `${u.password}\n${u.password}\n` },
   );
   console.log(
-    `  ${u.login.padEnd(8)} — ${u.label}${r.stdout?.includes('оновлено') ? ' (пароль оновлено)' : ''}`,
+    `  ${u.login.padEnd(8)} ${u.label}${r.stdout?.includes('оновлено') ? ' (пароль оновлено)' : ''}`,
   );
 }
 
-// web — та адреса, якою користуються люди (з сертифікатом — HTTPS з довірою саме до нього, scripts/lib/http.mjs)
 const target = webTarget(ROOT, env);
 say(`Перевірка web (${target.base}${target.tls ? ', HTTPS' : ''})`);
 for (let i = 0; ; i++) {
@@ -182,7 +201,7 @@ for (let i = 0; ; i++) {
   } catch (e) {
     if (i > 30) {
       fail(
-        `web недоступний: ${describeError(target, e)}\n  Користувачі вже створені; стан — docker compose ps, ` +
+        `web недоступний: ${describeError(target, e)}\n  Користувачі вже створені; стан: docker compose ps, ` +
           'docker compose logs --tail 50 web.',
       );
     }
@@ -190,11 +209,9 @@ for (let i = 0; ; i++) {
   await new Promise((r) => setTimeout(r, 2000));
 }
 
-// ------------------------------------------------------------------ 4. симулятор апарата
 say('Симулятор апарата: 20 знімків NIH (повторні знімки пацієнтів), ~1 хв');
 const sim = join(ROOT, 'tools', 'simulator');
 const venvPy = join(sim, '.venv', process.platform === 'win32' ? 'Scripts\\python.exe' : 'bin/python');
-/** Python >= 3.12 (залежності симулятора — numpy 2.5 — його потребують). */
 const okPython = (py, pre = []) => {
   const r = spawnSync(py, [...pre, '-c', 'import sys; print(sys.version_info >= (3, 12))'], {
     encoding: 'utf8',
@@ -222,7 +239,7 @@ const simReady = () =>
   spawnSync(venvPy, ['-c', 'import numpy, pydicom, pynetdicom, PIL'], { encoding: 'utf8' }).status === 0;
 if (!simReady()) {
   if (existsSync(venvPy) && !okPython(venvPy)) {
-    console.log('  venv симулятора зі старим Python — створюю заново');
+    console.log('  venv симулятора зі старим Python, створюю заново');
     rmSync(join(sim, '.venv'), { recursive: true, force: true });
   }
   if (!existsSync(venvPy)) {
@@ -245,6 +262,12 @@ if (!simReady()) {
     fail('Не вдалося встановити залежності симулятора');
   }
 }
+const featured = readFeatured(nih);
+if (featured.include.length) {
+  console.log(
+    `  обов'язкові пацієнти NIH: ${featured.include.join(', ')} (замість ${featured.exclude.join(', ') || '-'})`,
+  );
+}
 const s = spawnSync(
   venvPy,
   [
@@ -256,6 +279,8 @@ const s = spawnSync(
     '--count',
     '20',
     '--followups',
+    ...(featured.include.length ? ['--include-patients', featured.include.join(',')] : []),
+    ...(featured.exclude.length ? ['--exclude-patients', featured.exclude.join(',')] : []),
     '--rate',
     '3s',
     '--port',
@@ -265,7 +290,6 @@ const s = spawnSync(
 );
 if (s.status !== 0) fail('Симулятор завершився з помилкою');
 
-// ------------------------------------------------------------------ 5. готово
 say('Очікування аналізу');
 try {
   const doc = await login(target, users[0].login, users[0].password);
@@ -286,8 +310,8 @@ const publicUrl = env.PUBLIC_URL || target.base;
 const tlsNote = target.tls
   ? `
   HTTPS увімкнено (infra/tls/server.crt). Телефон відкриє ${publicUrl.replace(/\/$/, '')}/m без попереджень, лише якщо
-  довіряє центру сертифікації mkcert: rootCA.pem з «mkcert -CAROOT» — на телефон (НЕ rootCA-key.pem),
-  кроки для Android / iOS — infra/tls/README.md, розд. 6.`
+  довіряє центру сертифікації mkcert: rootCA.pem з «mkcert -CAROOT» на телефон (НЕ rootCA-key.pem),
+  кроки для Android / iOS: infra/tls/README.md, розд. 6.`
   : `
   Без HTTPS MediScan відкривається лише на цьому комп'ютері. Демо з телефона в одній Wi-Fi: pnpm lan
   (README, «Демо з телефона в одній Wi-Fi»).`;
@@ -297,11 +321,11 @@ console.log(`
   MediScan:  ${publicUrl}
   Телефон:   ${publicUrl.replace(/\/$/, '')}/m  (лаборант)
   OHIF:      ${env.OHIF_PUBLIC_URL || 'http://localhost:8043/ohif/viewer'}  (після входу лікаря)
-  Вхід:      ${users.map((u) => `${u.login} (${u.label})`).join(', ')} — паролі в .env.demo${createdDemo ? ' (щойно згенеровано)' : ''}
+  Вхід:      ${users.map((u) => `${u.login} (${u.label})`).join(', ')}, паролі в .env.demo${createdDemo ? ' (щойно згенеровано)' : ''}
 ${tlsNote}
 
-  Сценарій: лікар — робочий список -> картка -> ✓ / ✗ -> висновок -> «Підтвердити» -> PDF;
-  лаборант — «Завантаження» (JPEG / PNG / DICOM) і телефон (/m); адміністратор — статистика й адміністрування.
-  Перевірити рівні моделі на мітках NIH: pnpm demo:check  (панель у картці лікаря — DEMO_SHOW_TRUTH=true у .env)
+  Сценарій лікаря: робочий список -> картка -> ✓ / ✗ -> висновок -> «Підтвердити» -> PDF;
+  лаборант: «Завантаження» (JPEG / PNG / DICOM) і телефон (/m); адміністратор: статистика й адміністрування.
+  Перевірити рівні моделі на мітках NIH: pnpm demo:check  (панель у картці лікаря: DEMO_SHOW_TRUTH=true у .env)
   Повторити з чистими даними: pnpm demo --reset
 `);

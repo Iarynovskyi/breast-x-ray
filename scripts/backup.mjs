@@ -1,17 +1,4 @@
 #!/usr/bin/env node
-/**
- * Резервне копіювання MediScan: PostgreSQL (усі дані системи, журнал дій) і том Orthanc (знімки DICOM).
- *
- *   pnpm backup                      # backups/<дата-час>/: mediscan.dump + orthanc-data.tar.gz + manifest.json
- *   pnpm backup -- --hot             # без зупинки Orthanc (швидше, але копія тому може бути неузгодженою)
- *   pnpm backup verify <тека>        # перевірити копію: відновити БД у тимчасову базу й порахувати рядки, архів — цілісність
- *   pnpm backup restore <тека>       # ВІДНОВИТИ: замінює поточні БД і знімки Orthanc даними з копії
- *
- * Тека копій — BACKUP_DIR (за замовчуванням ./backups, у git не потрапляє). Копія містить дані пацієнтів:
- * зберігайте її як медичні дані (шифрований диск, обмежений доступ). .env у копію НЕ входить — збережіть його окремо:
- * без PATIENT_ID_SECRET ті самі пацієнти після відновлення отримають нові номери.
- * Redis (сесії, черги) не копіюється: після відновлення всі виходять із системи.
- */
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import {
@@ -31,7 +18,7 @@ const argv = process.argv.slice(2).filter((a) => a !== '--');
 const cmd = ['verify', 'restore'].includes(argv[0]) ? argv[0] : 'backup';
 const HOT = argv.includes('--hot');
 const PROJECT = process.env.COMPOSE_PROJECT_NAME || 'mediscan';
-const PG_IMAGE = 'postgres:18.6-alpine'; // уже є в стеку: tar / gzip для тому Orthanc без завантаження інших образів
+const PG_IMAGE = 'postgres:18.6-alpine';
 
 const say = (s) => console.log(`▶ ${s}`);
 const fail = (s) => {
@@ -58,7 +45,6 @@ function findDocker() {
 }
 const docker = findDocker();
 
-/** Команда docker; out — файл для stdout (дамп), input — файл для stdin (відновлення). */
 function run(args, { out, input, allowFail = false } = {}) {
   const r = spawnSync(docker, args, {
     cwd: ROOT,
@@ -142,7 +128,7 @@ async function backup() {
       .join(', ')}`,
   );
   console.log('  Перевірити копію: pnpm backup verify ' + dir);
-  console.log('  .env у копію не входить — збережіть його окремо (PATIENT_ID_SECRET!).');
+  console.log('  .env у копію не входить, збережіть його окремо (PATIENT_ID_SECRET!).');
 }
 
 function checkDir(dir) {

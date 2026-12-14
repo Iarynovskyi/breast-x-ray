@@ -2,7 +2,6 @@ import { readFileSync } from 'node:fs';
 
 import { request } from './http.mjs';
 
-/** KEY=value з .env-файлу (коментарі й порожні рядки пропускаються). */
 export function parseEnv(file) {
   return Object.fromEntries(
     readFileSync(file, 'utf8')
@@ -13,10 +12,6 @@ export function parseEnv(file) {
   );
 }
 
-/**
- * Вхід у MediScan через web: { cookie, get(path), logout() }. target — з webTarget() (scripts/lib/http.mjs):
- * по HTTPS довіряє лише сертифікату цього сервера і кореню mkcert.
- */
 export async function login(target, user, password) {
   const r = await request(target, '/api/auth/login', { method: 'POST', body: { login: user, password } });
   if (!r.ok) throw new Error(`вхід ${user}: HTTP ${r.status}`);

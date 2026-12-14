@@ -1,5 +1,5 @@
 {
-  "created_at": "2026-11-11T13:26:40",
+  "created_at": "2026-11-26T11:00:40",
   "service_version": "0.1.0",
   "input_guard_version": 2,
   "settings": {
@@ -9,36 +9,42 @@
     "backend": "onnx"
   },
   "bundle": {
-    "classifier_run": "run_059_convnext_small_photoaug_ft055",
-    "created_at": "2026-11-11T12:50:00"
+    "classifier_run": "run_062_convnext_small_photoaug_chexbert",
+    "created_at": "2026-11-26T12:11:24"
   },
   "items": [
     {
       "id": "synthetic_gray",
-      "why": "однотонне сіре 512x512 (128); вхід еталона етапу A",
+      "why": "однотонне сіре 512x512 (128)",
       "codes": [
-        "uniform"
+        "uniform",
+        "not_xray",
+        "unusual_image"
       ]
     },
     {
       "id": "synthetic_rot_noise",
-      "why": "градієнт + гаусів шум (σ 25), повернуте на 90°, 384x512; вхід еталона етапу A",
+      "why": "градієнт + гаусів шум (σ 25), повернуте на 90°, 384x512",
       "codes": [
-        "no_structure"
+        "no_structure",
+        "not_xray"
       ]
     },
     {
       "id": "synthetic_black",
       "why": "чорне 512x512",
       "codes": [
-        "uniform"
+        "uniform",
+        "not_xray"
       ]
     },
     {
       "id": "synthetic_white",
       "why": "біле 512x512",
       "codes": [
-        "uniform"
+        "uniform",
+        "not_xray",
+        "unusual_image"
       ]
     },
     {
@@ -46,6 +52,7 @@
       "why": "рівномірний шум 0..255 без градієнта, 512x512",
       "codes": [
         "no_structure",
+        "not_xray",
         "unusual_image"
       ]
     },
@@ -54,6 +61,7 @@
       "why": "кольорове фото не-рентгену (пейзаж з будинком), 640x480",
       "codes": [
         "not_xray_color",
+        "not_xray",
         "unusual_image"
       ]
     },
@@ -62,9 +70,9 @@
       "why": "дуже маленьке зображення 40x48 з розмитими плямами",
       "codes": [
         "too_small",
-        "not_frontal"
+        "not_xray"
       ]
     }
   ],
-  "note": "синтетика без даних пацієнтів; synthetic_gray і synthetic_rot_noise — ті самі входи, що в еталонах етапу A (v1), відповіді змінено guard v2"
+  "note": "синтетика без даних пацієнтів"
 }

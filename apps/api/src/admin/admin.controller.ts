@@ -8,6 +8,7 @@ import { CurrentSession } from '../auth/http';
 import { Roles } from '../auth/roles';
 import type { Session } from '../auth/session.store';
 import { studyLabel } from '../common/format';
+import { inputCheck, radiologistMetrics } from '../common/model-card';
 import { APP_CONFIG, type AppConfig } from '../config/config';
 import { InferenceClient, type InferenceHealth } from '../inference/inference.client';
 import { OrthancClient } from '../orthanc/orthanc.client';
@@ -15,6 +16,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import { RedisService } from '../redis/redis.service';
 import { parsePacsDestination } from '../results/pacs-export.service';
 import { ResultsQueue } from '../results/results.queue';
+import { DISPLAY_METHODS } from '../common/levels';
 import { SettingsService, THRESHOLD_METHODS, TRIAGE_TARGETS } from '../settings/settings.service';
 
 export class SettingsDto {
@@ -27,6 +29,14 @@ export class SettingsDto {
   @IsOptional()
   @IsIn(TRIAGE_TARGETS)
   triageTarget?: string;
+
+  @ApiPropertyOptional({
+    enum: DISPLAY_METHODS,
+    description: 'поріг показу: risk (як для сортування) або spec90',
+  })
+  @IsOptional()
+  @IsIn(DISPLAY_METHODS)
+  displayMethod?: string;
 }
 
 async function check<T>(fn: () => Promise<T>): Promise<({ ok: true } & T) | { ok: false; error: string }> {
@@ -44,7 +54,6 @@ type Card = {
   license_note?: string;
 };
 
-/** Адміністрування: модель і пороги, підключення (лише адміністратор). Користувачі й журнал — UsersController. */
 @ApiTags('admin')
 @Roles('admin')
 @Controller('admin')
@@ -103,6 +112,8 @@ export class AdminController {
         nihImages: nih.n_images ?? null,
         perClassTest: m.test_per_class_auroc ?? null,
       },
+      radiologist: radiologistMetrics(card, h.triage_points_test, h.triage_points_test_by_labels),
+      inputCheck: inputCheck(card, h.xray_gate),
       guardVersion: h.input_guard_version ?? null,
       runtimeInSync: (h as { runtime_in_sync?: boolean }).runtime_in_sync ?? null,
       defaults: this.defaults(h),
@@ -122,7 +133,7 @@ export class AdminController {
     const s = await this.settings.get();
     const d = this.defaults(h);
     const usage = await this.prisma.analysis.groupBy({
-      by: ['thresholdMethod', 'triageTarget'],
+      by: ['thresholdMethod', 'triageTarget', 'displayMethod'],
       where: { currentOf: { isNot: null } },
       _count: { _all: true },
     });
@@ -137,6 +148,7 @@ export class AdminController {
         .map((u) => ({
           thresholdMethod: u.thresholdMethod,
           triageTarget: u.triageTarget,
+          displayMethod: u.displayMethod ?? 'risk',
           studies: typeof u._count === 'object' ? (u._count._all ?? 0) : 0,
         }))
         .sort((a, b) => b.studies - a.studies),
@@ -205,6 +217,7 @@ export class AdminController {
       publicUrl: this.config.PUBLIC_URL,
       pacs: {
         resultsToPacs: this.config.RESULTS_TO_PACS,
+        resultsLang: this.config.RESULTS_LANG,
         destination: dest ? `${dest.aet}@${dest.host}:${dest.port}` : null,
         lastExport: lastExport
           ? {
@@ -215,7 +228,7 @@ export class AdminController {
               error: lastExport.error,
             }
           : null,
-        note: 'Змінюються в .env (RESULTS_TO_PACS, PACS_DESTINATION) і діють після перезапуску api: docker compose up -d api',
+        envKeys: ['RESULTS_TO_PACS', 'RESULTS_LANG', 'PACS_DESTINATION'],
       },
     };
   }

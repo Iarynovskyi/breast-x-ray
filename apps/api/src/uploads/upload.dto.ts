@@ -6,10 +6,9 @@ import type { InputWarning } from '../common/types';
 
 const empty = ({ value }: { value: unknown }) => (value === '' ? undefined : value);
 
-/** Поля форми multipart (рядки). Файли — у полі files (1–20). */
 export class UploadFormDto {
   @ApiPropertyOptional({
-    description: 'Номер пацієнта в системі (П-0042) для повторного знімка; порожньо — новий',
+    description: 'Номер пацієнта в системі (П-0042) для повторного знімка; порожньо: новий',
   })
   @IsOptional()
   @Transform(empty)
@@ -19,7 +18,7 @@ export class UploadFormDto {
 
   @ApiPropertyOptional({
     enum: ['auto', 'PA', 'AP'],
-    description: 'Проєкція для JPEG / PNG (DICOM — з файлу)',
+    description: 'Проєкція для JPEG / PNG (у DICOM береться з файлу)',
   })
   @IsOptional()
   @Transform(empty)
@@ -34,7 +33,7 @@ export class UploadFormDto {
 
   @ApiPropertyOptional({
     enum: ['file', 'selected'],
-    description: 'Після 409 PATIENT_CONFLICT: file — пацієнт з DICOM, selected — вибраний у формі',
+    description: 'Після 409 PATIENT_CONFLICT: file (пацієнт з DICOM) або selected (вибраний у формі)',
   })
   @IsOptional()
   @Transform(empty)
@@ -61,7 +60,7 @@ export class PatientsQueryDto {
   @ApiProperty({ description: 'Початок номера: «П-01», «0187», «187»' })
   @IsString()
   @MaxLength(20)
-  @Matches(/^[\sПпPp№-]*\d*$/, { message: 'Номер пацієнта: П- і цифри' })
+  @Matches(/^[\sПпPp№-]*\d*$/, { message: 'UPLOAD_BAD_PATIENT_CODE: patient number is P- and digits' })
   search!: string;
 }
 
@@ -77,10 +76,6 @@ export class UploadWarningDto {
   @ApiProperty() message!: string;
 }
 
-/**
- * Завантажений файл зі станом аналізу. Для лаборанта — лише стан і попередження про якість (без ризику, станів і
- * висновку); лікар бачить ще й ризик сортування.
- */
 export class UploadDto {
   @ApiProperty() id!: string;
   @ApiProperty() createdAt!: Date;
@@ -93,28 +88,30 @@ export class UploadDto {
   @ApiPropertyOptional() numberLabel!: string | null;
   @ApiProperty({ enum: ['uploaded', 'analyzing', 'done', 'unreliable', 'failed', 'reviewed', 'error'] })
   stage!: string;
-  @ApiProperty({ description: '«Завантажено», «Аналіз…», «Готово», «Ненадійний: …», «Помилка …»' })
-  stageLabel!: string;
   @ApiPropertyOptional({
     description:
-      'причина окремо від стану (ненадійний знімок, помилка завантаження) — для показу під номером',
+      'причина ненадійності для рядка списку: code (попередження моделі), params (числа), message (текст моделі)',
   })
-  stageReason!: string | null;
+  stageReason!: { code: string; severity: string; params: Record<string, string>; message: string } | null;
   @ApiProperty({ type: [UploadWarningDto], description: 'попередження про якість знімка' })
   warnings!: InputWarning[];
   @ApiPropertyOptional({ description: 'лише для лікаря' }) risk!: string | null;
-  @ApiPropertyOptional({ description: 'лише для лікаря' }) riskLabel!: string | null;
   @ApiPropertyOptional() viewPosition!: string | null;
-  @ApiProperty({ description: 'підпис проєкції: вибрана / з DICOM або «фронтальна (авто)» / «не визначена»' })
-  viewLabel!: string;
-  @ApiPropertyOptional() error!: string | null;
+  @ApiProperty({
+    description:
+      'код підпису проєкції (common/view.ts): PA / AP / LL… з DICOM або вибору, frontal_auto, unknown',
+  })
+  viewCode!: string;
+  @ApiPropertyOptional({ description: 'помилка: code (UPLOAD_* / ANALYSIS_*) і detail (англійською)' })
+  error!: { code: string; detail: string } | null;
 }
 
 export class UploadItemResultDto {
   @ApiProperty({ description: 'номер файлу в запиті (0…)' }) index!: number;
   @ApiProperty() ok!: boolean;
   @ApiPropertyOptional({ type: UploadDto }) upload!: UploadDto | null;
-  @ApiPropertyOptional() error!: string | null;
+  @ApiPropertyOptional({ description: 'чому файл не прийнято: code (UPLOAD_*) і detail' })
+  error!: { code: string; detail: string } | null;
 }
 
 export class UploadResultDto {

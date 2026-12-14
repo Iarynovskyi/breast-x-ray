@@ -2,8 +2,8 @@ import { parseDicomDateTime, parseDicomOffset, studyLabel, tzOffsetMinutes } fro
 
 const KYIV = { timeZone: 'Europe/Kyiv' };
 
-describe('parseDicomDateTime — час DICOM як місцевий час лікарні', () => {
-  it('Київ узимку (UTC+2): 21:13 за апаратом = 19:13 UTC (баг: показувалось 23:13)', () => {
+describe('parseDicomDateTime: час DICOM як місцевий час лікарні', () => {
+  it('Київ узимку (UTC+2): 21:13 за апаратом = 19:13 UTC', () => {
     expect(parseDicomDateTime('20261111', '211300', KYIV)?.toISOString()).toBe('2026-11-11T19:13:00.000Z');
   });
 
@@ -37,14 +37,14 @@ describe('parseDicomDateTime — час DICOM як місцевий час лі�
     );
   });
 
-  it('скорочений або порожній час — 00:00; без дати — null', () => {
+  it('скорочений або порожній час: 00:00; без дати: null', () => {
     expect(parseDicomDateTime('20261111', '0930', KYIV)?.toISOString()).toBe('2026-11-11T07:30:00.000Z');
     expect(parseDicomDateTime('20261111', '', KYIV)?.toISOString()).toBe('2026-11-10T22:00:00.000Z');
     expect(parseDicomDateTime('', '120000', KYIV)).toBeNull();
     expect(parseDicomDateTime(undefined, undefined, KYIV)).toBeNull();
   });
 
-  it('неіснуючі дата й час — null, без переносу на інший день', () => {
+  it('неіснуючі дата й час: null, без переносу на інший день', () => {
     expect(parseDicomDateTime('20261332', '120000', KYIV)).toBeNull();
     expect(parseDicomDateTime('20260230', '120000', KYIV)).toBeNull();
     expect(parseDicomDateTime('20261111', '256000', KYIV)).toBeNull();

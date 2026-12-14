@@ -10,7 +10,6 @@ test.describe('без входу', () => {
     expect((await request.get('/api/studies')).status()).toBe(401);
     expect((await request.get('/api/events')).status()).toBe(401);
     expect(await (await request.get('/api/health')).json()).toEqual({ status: 'ok' });
-    // OHIF і DICOMweb — переадресація на вхід (auth_request до api)
     const ohif = await request.get(`${OHIF_BASE}/ohif/`, { maxRedirects: 0 });
     expect(ohif.status()).toBe(302);
     expect(ohif.headers().location).toMatch(/\/login$/);
@@ -20,13 +19,12 @@ test.describe('без входу', () => {
   test('однакова помилка для невідомого логіна і неправильного пароля', async ({ page }) => {
     const creds = credentials();
     for (const [loginName, password] of [
-      // щоразу інший невідомий логін: невдалі спроби рахуються на логін (5 за добу -> блокування на 15 хв)
       [`nobody-e2e-${Date.now().toString(36)}`, 'whatever-password'],
       [creds.doctor.login, 'wrong-password-123'],
     ]) {
       await page.goto('/login');
       await page.getByLabel('Логін').fill(loginName);
-      await page.getByLabel('Пароль').fill(password);
+      await page.locator('input[type="password"]').fill(password);
       await page.getByRole('button', { name: 'Увійти' }).click();
       await expect(page.getByRole('alert')).toHaveText('Неправильний логін або пароль');
     }
@@ -36,10 +34,11 @@ test.describe('без входу', () => {
 test('лаборант бачить статуси, але не результати моделі й висновки', async ({ page }) => {
   const creds = credentials();
   await login(page, creds.technician);
-  // домашня сторінка лаборанта — завантаження (ручне тестування, п. 2); робочий список — лише статуси
   await expect(page).toHaveURL(/\/upload$/);
   await page.goto('/');
-  await expect(page.getByText('лаборант')).toBeVisible();
+  await page.getByTestId('user-menu-button').click();
+  await expect(page.getByTestId('user-roles')).toHaveText('лаборант');
+  await page.keyboard.press('Escape');
   await expect(page.locator('tbody tr').first()).toBeVisible();
   await expect(page.locator('[data-status="done"]').first()).toContainText('Проаналізовано');
   await expect(page.getByRole('columnheader', { name: 'Ризик' })).toHaveCount(0);
@@ -67,7 +66,8 @@ test('лікар відкриває OHIF через свою сесію; вих�
   expect(
     (await page.request.get(`${OHIF_BASE}/dicom-web/studies?limit=1`, { maxRedirects: 0 })).status(),
   ).toBe(200);
-  await page.getByRole('button', { name: 'Вийти' }).click();
+  await page.getByTestId('user-menu-button').click();
+  await page.getByTestId('user-menu').getByRole('button', { name: 'Вийти' }).click();
   await expect(page).toHaveURL(/\/login$/);
   expect((await page.request.get('/api/studies')).status()).toBe(401);
   expect(

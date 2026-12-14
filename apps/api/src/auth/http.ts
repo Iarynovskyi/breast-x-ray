@@ -8,7 +8,6 @@ export const SESSION_COOKIE = 'ms_session';
 
 export type AuthedRequest = Request & { auth?: Session };
 
-/** Сесія поточного запиту (guard уже перевірив, що вона є). */
 export const CurrentSession = createParamDecorator(
   (_: unknown, ctx: ExecutionContext): Session => ctx.switchToHttp().getRequest<AuthedRequest>().auth!,
 );
@@ -22,9 +21,7 @@ export function parseCookies(header: string | undefined): Record<string, string>
     if (!k || k in out) continue;
     try {
       out[k] = decodeURIComponent(part.slice(i + 1).trim());
-    } catch {
-      /* зіпсоване значення — пропускаємо */
-    }
+    } catch {}
   }
   return out;
 }
@@ -33,16 +30,11 @@ export function sessionToken(req: Request): string | undefined {
   return parseCookies(req.headers.cookie)[SESSION_COOKIE];
 }
 
-/** Secure — коли запит прийшов по HTTPS (nginx передає X-Forwarded-Proto) або COOKIE_SECURE=true. */
 export function cookieSecure(req: Request, config: AppConfig): boolean {
   if (config.COOKIE_SECURE !== 'auto') return config.COOKIE_SECURE === 'true';
   return req.secure;
 }
 
-/**
- * Cookie сесії: httpOnly (JavaScript його не бачить), SameSite=Strict (не надсилається з чужих сайтів), без Max-Age —
- * зникає при закритті браузера (спільні робочі станції). Строк дії контролює сервер.
- */
 export function setSessionCookie(res: Response, token: string, secure: boolean): void {
   res.cookie(SESSION_COOKIE, token, { httpOnly: true, sameSite: 'strict', secure, path: '/' });
 }
@@ -51,10 +43,6 @@ export function clearSessionCookie(res: Response, secure: boolean): void {
   res.clearCookie(SESSION_COOKIE, { httpOnly: true, sameSite: 'strict', secure, path: '/' });
 }
 
-/**
- * Перевірка Origin для змінюючих запитів (додатково до токена CSRF і SameSite): якщо браузер надіслав Origin, він має
- * збігатися з адресою, на яку прийшов запит, або з PUBLIC_URL. Без Origin (curl, CLI) — дозволено.
- */
 export function originAllowed(req: Request, config: AppConfig): boolean {
   const origin = req.headers.origin;
   if (!origin) return true;

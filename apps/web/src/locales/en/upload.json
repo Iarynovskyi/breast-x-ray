@@ -1,0 +1,93 @@
+{
+  "stage": {
+    "uploaded": "Uploaded",
+    "analyzing": "Analysing…",
+    "done": "Done",
+    "doneRisk": "Done · {{risk}}",
+    "reviewed": "Reviewed by physician",
+    "unreliable": "Unreliable",
+    "retake": "Retake",
+    "failed": "Analysis error",
+    "error": "Error"
+  },
+  "size": {
+    "mb": "{{v}} MB",
+    "kb": "{{v}} KB"
+  },
+  "phonePhoto": "phone photo",
+  "cancelledConflict": "Cancelled: the file has a different patient",
+  "conflict": {
+    "title": "Different patient in the DICOM file",
+    "text_one": "The DICOM file belongs to a patient other than {{selected}}. Choose where to add the image.",
+    "text_few": "{{count}} DICOM files belong to a patient other than {{selected}}. Choose where to add the images.",
+    "text_many": "{{count}} DICOM files belong to a patient other than {{selected}}. Choose where to add the images.",
+    "text_other": "{{count}} DICOM files belong to a patient other than {{selected}}. Choose where to add the images.",
+    "file": "File {{n}}",
+    "filePatient": "the file has patient {{code}}",
+    "newPatient": "the file has a patient not yet in the system",
+    "alreadyStored": " (the image is already in the system, it stays in this patient’s study)",
+    "useFile": "Use the patient from the file",
+    "useSelected": "Add to {{code}}"
+  },
+  "patientStudies_one": "{{count}} study",
+  "patientStudies_few": "{{count}} studies",
+  "patientStudies_many": "{{count}} studies",
+  "patientStudies_other": "{{count}} studies",
+  "qrAria": "QR code: {{url}}",
+  "file": "File",
+  "open": "Open",
+  "viewImage": "View image",
+  "local": {
+    "sending": "Sending…",
+    "cancelled": "Cancelled",
+    "rejected": "Not accepted"
+  },
+  "title": "Image upload",
+  "intro": "For devices without a network connection, film images and images from other hospitals. Images from devices connected to the system arrive automatically.",
+  "drop": "Drop files here",
+  "dropHint": "DICOM, JPEG or PNG · up to {{max}} MB · several at once",
+  "choose": "Choose files",
+  "filesAria": "Image files",
+  "patient": {
+    "label": "Patient number in the system (for a repeat image)",
+    "placeholder": "P-…, or leave empty for a new patient"
+  },
+  "view": {
+    "label": "View",
+    "auto": "Detect automatically",
+    "hint": "For JPEG / PNG; DICOM takes it from the file",
+    "loading": "Loading the image",
+    "notFound": "Image not found",
+    "loadFailed": "Could not load",
+    "onlyOwn": "You can view only images you uploaded yourself.",
+    "toUpload": "To upload",
+    "back": "Upload",
+    "title": "Image · patient {{patient}}",
+    "titleStudy": "Image · patient {{patient}} · study {{number}}",
+    "meta": "{{meta}} · uploaded {{date}}",
+    "viewLabel": "view {{view}}",
+    "quality": "Image quality",
+    "retakeHint": "If possible, retake the image and upload it again.",
+    "openStudy": "Open the study card",
+    "notStored": "The image is not stored.",
+    "alt": "Uploaded image, patient {{patient}}",
+    "doctorOnly": "Only physicians see the analysis results (risk, conditions, conclusion)."
+  },
+  "recent": "Recent uploads",
+  "recentEmpty": "Your uploads and their analysis status will appear here.",
+  "techNote": "Only physicians see the analysis results in the worklist. Here you see the status and image quality warnings.",
+  "phone": {
+    "title": "Take a photo with a phone",
+    "scan": "Scan the code with a phone on the hospital network. Photos go straight to this queue.",
+    "unreachable": "A phone will not open this address",
+    "localhost": "The address points to this computer (localhost). ",
+    "noHttps": "Without HTTPS the phone browser will not let you sign in or open the camera. ",
+    "enableHttps": "Enable HTTPS and set PUBLIC_URL to the server address on the hospital network (infra/tls/README.md).",
+    "howTitle": "How to photograph a screen",
+    "how1": "1. Hold the phone parallel to the screen.",
+    "how2": "2. The whole image in the frame, without the monitor edges.",
+    "how3": "3. No glare or moiré: switch off the light above the screen.",
+    "howNote": "If the photo is poor, the system warns and does not show a result."
+  },
+  "checkXray": "Check that this is an X-ray"
+}

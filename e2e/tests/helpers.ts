@@ -4,16 +4,14 @@ import type { Account } from '../stack';
 
 export const OHIF_BASE = process.env.E2E_OHIF_URL ?? 'http://localhost:8043';
 
-/** Вхід через сторінку входу (як лікар за робочою станцією). */
 export async function login(page: Page, who: Account): Promise<void> {
   await page.goto('/login');
   await page.getByLabel('Логін').fill(who.login);
-  await page.getByLabel('Пароль').fill(who.password);
+  await page.locator('input[type="password"]').fill(who.password);
   await page.getByRole('button', { name: 'Увійти' }).click();
   await expect(page.getByTestId('current-user')).toHaveText(who.login);
 }
 
-/** Перший рядок робочого списку зі статусом «Новий» (проаналізовано, не переглянуто, не «В роботі»). */
 export function firstNewRow(page: Page): Locator {
   return page
     .locator('tbody tr')
@@ -35,7 +33,6 @@ export async function waitSaved(page: Page): Promise<void> {
   await expect(page.getByTestId('save-state')).toHaveText(/Чернетку збережено о \d{2}:\d{2}/);
 }
 
-/** Немає незбережених змін: автозбереження завершилось (або нічого не змінювали). */
 export async function waitIdle(page: Page): Promise<void> {
   await expect(page.getByTestId('save-state')).not.toHaveText(/Зберігаю|Є незбережені|Збереження/i);
   await page.waitForTimeout(100);

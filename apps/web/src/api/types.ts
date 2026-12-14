@@ -1,5 +1,3 @@
-/** Типи відповідей apps/api (див. Swagger /api/docs). */
-
 export type Risk = 'high' | 'mid' | 'low';
 export type Level = 'unlikely' | 'possible' | 'likely';
 export type StudyStatus = 'received' | 'analyzing' | 'done' | 'unreliable' | 'failed' | 'reviewed';
@@ -7,26 +5,30 @@ export type StudyStatus = 'received' | 'analyzing' | 'done' | 'unreliable' | 'fa
 export interface Prediction {
   id: number;
   name_en: string;
-  name_uk: string;
   probability: number;
   threshold: number;
   is_detected: boolean;
-  /** рівень за правилом API (≥ 50 % — «ймовірно», від порогу до 50 % — «можливо») */
   level: Level | null;
-  /** рівень сервісу моделі (довідково, не показується) */
+  risk_level?: Level | null;
+  display_threshold?: number | null;
+  prevalence?: number | null;
+  relative?: number | null;
+  affects_risk?: boolean;
   model_level?: Level | null;
-  /** AUROC стану на тестовій вибірці (картка моделі) */
-  test_auroc?: number | null;
-  /** test AUROC < 0.75 — позначка «низька точність моделі» */
+  auroc?: number | null;
+  auroc_source?: AccuracySource | null;
   low_accuracy?: boolean;
-  /** «Без патологій» обмежено «можливо»: чому (з api, common/levels.ts), напр. «… можливу патологію: перелом (21 %).» */
-  level_note?: string | null;
+  level_note?: { pathologies: { name_en: string; probability: number; level: Level }[] } | null;
+  covered_by?: string[];
 }
+
+export type AccuracySource = 'chexpert_radiologists' | 'nih' | 'mimic_test';
 
 export interface InputWarning {
   code: string;
   severity: string;
   message: string;
+  params?: Record<string, string>;
 }
 
 export interface Triage {
@@ -37,10 +39,10 @@ export interface Triage {
 }
 
 export interface Finding {
-  name_uk: string;
   name_en: string;
   level: Level;
   probability: number;
+  critical?: boolean;
 }
 
 export interface StudyListItem {
@@ -51,25 +53,21 @@ export interface StudyListItem {
   receivedAt: string;
   studyDate: string | null;
   source: 'dicom' | 'manual';
-  sourceLabel: string;
   status: StudyStatus;
-  statusLabel: string;
   risk: Risk | null;
-  riskLabel: string | null;
   triage: Triage | null;
   findings: Finding[];
+  findingsMore?: number;
   warningsCount: number;
   warnings: InputWarning[];
   reviewed: boolean;
   reviewedAt: string | null;
   reviewedBy: string | null;
-  /** «В роботі»: хто з лікарів відкрив картку і до коли (м’яке блокування). */
   lock: { login: string; until: string } | null;
   unreliable: boolean;
   hasPrevious: boolean;
   viewPosition: string | null;
-  /** Підпис проєкції з api: «PA», «AP», «фронтальна (авто)», «проєкція не визначена». */
-  viewLabel: string;
+  viewCode: string;
 }
 
 export interface StudyList {
@@ -77,20 +75,17 @@ export interface StudyList {
   total: number;
   page: number;
   pageSize: number;
-  /** лічильники вкладок і фільтрів з урахуванням пошуку */
   counts?: { main: number; unreliable: number; byRisk: { high: number; mid: number; low: number } | null };
 }
 
 export interface StudiesSummary {
   main: number;
   unreliable: number;
-  /** null — для ролей без «лікаря» (результати моделі приховано). */
   byRisk: { high: number; mid: number; low: number } | null;
   pending: number;
   failed: number;
   last24h: number;
   reviewed24h: number;
-  /** Медіана хвилин від надходження до підтвердження (першочергові за 24 год); null — немає даних. */
   medianToReviewHighMin: number | null;
   medianToReviewHighCount: number;
 }
@@ -100,14 +95,12 @@ export type DynamicsLabel = 'new' | 'increased' | 'decreased' | 'unchanged' | 'n
 export interface DynamicsRow {
   id: number;
   name_en: string;
-  name_uk: string;
   previous: number;
   current: number;
   delta: number;
   previousLevel: Level;
   currentLevel: Level;
   label: DynamicsLabel;
-  labelUk: string;
 }
 
 export interface Dynamics {
@@ -122,7 +115,6 @@ export interface FlaggedSentence {
   index: number;
   sentence: string;
   classes: string[];
-  classesUk: string[];
   reason: string;
 }
 
@@ -146,26 +138,24 @@ export interface ReviewState {
   verdicts: Verdict[];
   conclusion: string | null;
   conclusionTemplate: string | null;
+  templateLang?: 'en' | 'uk';
   confirmed: { login: string; at: string } | null;
   updated: { login: string; at: string } | null;
   lock: { login: string; until: string; mine: boolean } | null;
   editable: boolean;
-  readOnlyReason: string | null;
+  readOnlyReason: 'not_doctor' | 'confirmed' | 'analysis_running' | 'locked' | null;
   canUnconfirm: boolean;
   unconfirmUntil: string | null;
-  /** Стан для теплової карти в PACS (вибір лікаря); null — найімовірніший. */
   pacsHeatmapClass?: number | null;
 }
 
 export interface StudyDetail extends StudyListItem {
   review: ReviewState | null;
-  error: string | null;
+  error: { code: string; detail: string } | null;
   analysis: {
     modelVersion: string;
     thresholdMethod: string;
-    lowAccuracyHint?: string;
-    /** правило «Без патологій» не вище «можливо» одним реченням (легенда рівнів) */
-    noFindingRule?: string;
+    displayMethod?: string;
     processingMs: number;
     createdAt: string;
     predictions: Prediction[];
@@ -177,14 +167,10 @@ export interface StudyDetail extends StudyListItem {
     viewPosition: string | null;
     dicom: Record<string, unknown>;
   } | null;
-  summaryUk: string | null;
-  /** Службове речення про автоматичний шаблон — окрема примітка, не частина висновку. */
+  summary: string | null;
   summaryNote?: string | null;
-  /** чому такий ризик (api, analysis/risk.ts) */
-  riskReason?: string | null;
-  /** демо: мітки NIH проти рівнів моделі (лише з DEMO_SHOW_TRUTH=true) */
+  riskReason?: RiskReason | null;
   demoTruth?: DemoTruth | null;
-  /** Після підтвердження надійшли нові знімки (фаза 3). */
   newImagesAfterReview?: { count: number; at: string } | null;
   analysisHistory?: {
     createdAt: string;
@@ -196,7 +182,6 @@ export interface StudyDetail extends StudyListItem {
   pacsExports?: {
     version: number;
     kind: 'ai' | 'confirmed' | 'revoked';
-    kindLabel: string;
     createdAt: string;
     stored: boolean;
     forwardedAt: string | null;
@@ -207,7 +192,6 @@ export interface StudyDetail extends StudyListItem {
     sentences: string[];
     flaggedSentences: FlaggedSentence[];
     removedSentences: RemovedSentence[];
-    note: string;
   } | null;
   previous: {
     id: string;
@@ -219,6 +203,24 @@ export interface StudyDetail extends StudyListItem {
     risk: Risk | null;
   } | null;
   dynamics: Dynamics | null;
+}
+
+export interface RiskStateRef {
+  name_en: string;
+  probability: number;
+  hidden: boolean;
+}
+
+export interface RiskReason {
+  risk: Risk;
+  deferrableScore: boolean;
+  highProbability: number;
+  criticalLikely: RiskStateRef[];
+  strong: RiskStateRef[];
+  criticalPossible: RiskStateRef[];
+  likelyNonCritical: RiskStateRef[];
+  generalStrong?: RiskStateRef[];
+  hiddenPossible?: RiskStateRef[];
 }
 
 export interface HealthCheck {
@@ -247,12 +249,11 @@ export interface StudiesQuery {
 export type Role = 'doctor' | 'technician' | 'admin';
 
 export interface Me {
-  user: { id: string; login: string; roles: Role[]; rolesUk: string[]; mustChangePassword: boolean };
+  user: { id: string; login: string; roles: Role[]; mustChangePassword: boolean; locale: 'en' | 'uk' };
   csrfToken: string;
   session: { idleExpiresAt: string; absoluteExpiresAt: string; idleTimeoutSec: number; warnSec: number };
 }
 
-// ------------------------------------------------------------------ фаза 3: ручне завантаження
 export type UploadStage = 'uploaded' | 'analyzing' | 'done' | 'unreliable' | 'failed' | 'reviewed' | 'error';
 
 export interface Upload {
@@ -266,23 +267,31 @@ export interface Upload {
   studyId: string | null;
   numberLabel: string | null;
   stage: UploadStage;
-  stageLabel: string;
-  /** Причина окремо від стану: ненадійний знімок, помилка завантаження. */
-  stageReason: string | null;
+  stageReason: WarningReason | null;
   warnings: InputWarning[];
-  /** Лише для лікаря. */
   risk: Risk | null;
-  riskLabel: string | null;
   viewPosition: string | null;
-  viewLabel: string;
-  error: string | null;
+  viewCode: string;
+  error: CodedError | null;
+}
+
+export interface CodedError {
+  code: string;
+  detail: string;
+}
+
+export interface WarningReason {
+  code: string;
+  severity: string;
+  params: Record<string, string>;
+  message: string;
 }
 
 export interface UploadItemResult {
   index: number;
   ok: boolean;
   upload: Upload | null;
-  error: string | null;
+  error: CodedError | null;
 }
 
 export interface PatientConflict {
@@ -306,7 +315,6 @@ export interface PatientOption {
   lastStudyAt: string | null;
 }
 
-// ------------------------------------------------------------------ фаза 4: статистика й адміністрування
 export interface Stats {
   period: { from: string; to: string; days: number; timeZone: string };
   studies: { total: number; dicom: number; manual: number };
@@ -321,7 +329,7 @@ export interface Stats {
   };
   agreement: { agree: number; total: number; share: number | null };
   byDay: { date: string; high: number; mid: number; low: number; other: number }[];
-  byClass: { className: string; nameUk: string; agree: number; total: number; share: number; low: boolean }[];
+  byClass: { className: string; agree: number; total: number; share: number; low: boolean }[];
   settings: { thresholdMethod: string; triageTarget: number | null; studies: number }[];
 }
 
@@ -329,12 +337,65 @@ export interface AdminUser {
   id: string;
   login: string;
   roles: Role[];
-  rolesUk: string[];
+  locale?: string;
   isActive: boolean;
   mustChangePassword: boolean;
   lastLoginAt: string | null;
   lockedUntil: string | null;
   createdAt: string;
+}
+
+export interface PreviousRun {
+  run: string;
+  auroc: number;
+  delta: number;
+  deltaCi95: [number, number] | null;
+}
+
+export interface RadiologistSet {
+  macroAuroc: number;
+  ci95: [number, number] | null;
+  images: number | null;
+  studies: number | null;
+  patients: number | null;
+  classes: string[];
+  previous: PreviousRun | null;
+  perClass: Record<
+    string,
+    { auroc: number; ci95: [number, number] | null; positives: number | null; outsideMacro?: boolean }
+  >;
+}
+
+export interface TriagePoint {
+  sensitivity: number;
+  deferredShare: number | null;
+  missedAbnormal: number | null;
+}
+
+export interface RadiologistMetrics {
+  chexpert: RadiologistSet | null;
+  mimic: RadiologistSet | null;
+  nih: { macroAuroc10: number; images: number | null; previous: PreviousRun | null } | null;
+  triageTest: {
+    sens98: TriagePoint | null;
+    sens95: TriagePoint | null;
+    original?: { sens98: TriagePoint | null; sens95: TriagePoint | null } | null;
+  } | null;
+}
+
+export interface Rate {
+  rate: number;
+  ci95: [number, number] | null;
+  k: number | null;
+  n: number | null;
+}
+
+export interface InputCheck {
+  arch: string | null;
+  threshold: number;
+  softThreshold: number | null;
+  xray: { hardClean: Rate | null; hardPhoto: Rate | null; softClean: Rate | null; softPhoto: Rate | null };
+  notXray: Record<string, Rate>;
 }
 
 export interface ModelCard {
@@ -358,6 +419,8 @@ export interface ModelCard {
     nihMacroAuroc10: number | null;
     nihImages: number | null;
   };
+  radiologist?: RadiologistMetrics | null;
+  inputCheck?: InputCheck | null;
   guardVersion?: number | null;
   runtimeInSync?: boolean | null;
   defaults?: { thresholdMethod: string; triageTarget: string };
@@ -369,11 +432,12 @@ export interface ModelCard {
 export interface AnalysisSettingsState {
   thresholdMethod: string | null;
   triageTarget: string | null;
+  displayMethod: 'risk' | 'spec90';
   updatedAt: string | null;
   updatedBy: string | null;
   effective: { thresholdMethod: string; triageTarget: string };
   defaults: { thresholdMethod: string; triageTarget: string };
-  usage: { thresholdMethod: string; triageTarget: number | null; studies: number }[];
+  usage: { thresholdMethod: string; triageTarget: number | null; displayMethod?: string; studies: number }[];
 }
 
 type Check<T> = ({ ok: true } & T) | { ok: false; error: string };
@@ -387,6 +451,7 @@ export interface Connections {
   publicUrl: string;
   pacs: {
     resultsToPacs: 'off' | 'ai' | 'confirmed';
+    resultsLang?: 'en' | 'uk';
     destination: string | null;
     lastExport: {
       at: string;
@@ -395,7 +460,7 @@ export interface Connections {
       forwardedAt: string | null;
       error: string | null;
     } | null;
-    note: string;
+    envKeys?: string[];
   };
 }
 
@@ -422,7 +487,7 @@ export interface AuditFilters {
   login?: string;
   action?: string;
   study?: string;
-  from?: string; // YYYY-MM-DD
+  from?: string;
   to?: string;
 }
 
@@ -434,8 +499,8 @@ export interface DemoTruth {
   unmapped: string[];
   rows: {
     name_en: string;
-    name_uk: string;
     truth: boolean;
+    approximate?: boolean;
     level: Level;
     probability: number;
     outcome: TruthOutcome;

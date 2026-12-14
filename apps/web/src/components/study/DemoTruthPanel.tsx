@@ -1,24 +1,17 @@
-import type { DemoTruth, TruthOutcome } from '../../api/types';
-import { LEVEL_UK } from '../../lib/format';
+import { useTranslation } from 'react-i18next';
+
+import type { DemoTruth } from '../../api/types';
+import { className, levelLabel } from '../../lib/format';
 import { tone } from '../badges';
 
-const OUTCOME_UK: Record<TruthOutcome, string> = {
-  hit: 'влучання',
-  miss: 'пропуск',
-  false_alarm: 'хибна тривога',
-  negative: '—',
-};
 const OUTCOME_TONE = { hit: 'low', miss: 'high', false_alarm: 'mid', negative: 'neutral' } as const;
 
-/**
- * «Мітки NIH (демо)»: лише з DEMO_SHOW_TRUTH=true і для знімків симулятора. Порівняння по 10 спільних станах;
- * «виявлено» = «можливо» або «ймовірно». Показуються стани з міткою NIH або з рівнем вище «малоймовірно».
- */
-export function DemoTruthPanel({ t }: { t: DemoTruth }) {
-  const rows = t.rows.filter((r) => r.outcome !== 'negative');
+export function DemoTruthPanel({ t: truth }: { t: DemoTruth }) {
+  const { t } = useTranslation('study');
+  const rows = truth.rows.filter((r) => r.outcome !== 'negative');
   return (
     <section
-      aria-label="Мітки NIH (демо)"
+      aria-label={t('demoTruth.title')}
       data-testid="demo-truth"
       style={{
         border: '1px dashed var(--ms-border)',
@@ -30,19 +23,19 @@ export function DemoTruthPanel({ t }: { t: DemoTruth }) {
       }}
     >
       <div style={{ display: 'flex', alignItems: 'baseline', gap: 8, flexWrap: 'wrap' }}>
-        <h2 style={{ margin: 0, fontSize: 15, fontWeight: 700 }}>Мітки NIH (демо)</h2>
-        <span style={{ color: 'var(--ms-muted)', fontSize: 12, overflowWrap: 'anywhere' }}>{t.file}</span>
+        <h2 style={{ margin: 0, fontSize: 15, fontWeight: 700 }}>{t('demoTruth.title')}</h2>
+        <span style={{ color: 'var(--ms-muted)', fontSize: 12, overflowWrap: 'anywhere' }}>{truth.file}</span>
       </div>
       <span style={{ fontSize: 13 }}>
-        NIH: <b>{t.labels.join(', ') || '—'}</b>
-        {t.unmapped.length > 0 && (
-          <span style={{ color: 'var(--ms-muted)' }}> (поза станами моделі: {t.unmapped.join(', ')})</span>
+        NIH: <b>{truth.labels.join(', ') || '-'}</b>
+        {truth.unmapped.length > 0 && (
+          <span style={{ color: 'var(--ms-muted)' }}>
+            {t('demoTruth.unmapped', { list: truth.unmapped.join(', ') })}
+          </span>
         )}
       </span>
       {rows.length === 0 ? (
-        <span style={{ color: 'var(--ms-muted)', fontSize: 13 }}>
-          Розбіжностей немає: спільних міток немає, модель нічого не виявила.
-        </span>
+        <span style={{ color: 'var(--ms-muted)', fontSize: 13 }}>{t('demoTruth.none')}</span>
       ) : (
         <ul
           style={{
@@ -57,19 +50,21 @@ export function DemoTruthPanel({ t }: { t: DemoTruth }) {
           {rows.map((r) => (
             <li key={r.name_en} style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13 }}>
               <span style={{ flex: 1 }}>
-                {r.name_uk}: модель — {LEVEL_UK[r.level]}, NIH — {r.truth ? 'є' : 'немає'}
+                {t('demoTruth.row', {
+                  name: className(r.name_en),
+                  level: levelLabel(r.level),
+                  truth: r.truth ? t('demoTruth.yes') : t('demoTruth.no'),
+                })}
+                {r.approximate ? t('demoTruth.approximate') : ''}
               </span>
               <span className="ms-tag" style={tone(OUTCOME_TONE[r.outcome])}>
-                {OUTCOME_UK[r.outcome]}
+                {t(`demoTruth.outcome.${r.outcome}`)}
               </span>
             </li>
           ))}
         </ul>
       )}
-      <span style={{ color: 'var(--ms-muted)', fontSize: 12 }}>
-        Лише для демонстрації: мітки NIH видобуто з текстів звітів автоматично і вони теж помиляються. У
-        лікарні ця панель вимкнена (DEMO_SHOW_TRUTH).
-      </span>
+      <span style={{ color: 'var(--ms-muted)', fontSize: 12 }}>{t('demoTruth.note')}</span>
     </section>
   );
 }

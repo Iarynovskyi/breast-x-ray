@@ -1,14 +1,14 @@
+import { useTranslation } from 'react-i18next';
 import { Loader } from '@mantine/core';
 import { useEffect, useRef, useState } from 'react';
 
 import { buildLut, colorize } from '../../lib/palette';
 
-/** Стан перегляду: спільний для поточного й попереднього знімка в режимі порівняння. */
 export interface ViewState {
-  zoom: number; // 1 = вписати в область
+  zoom: number;
   panX: number;
   panY: number;
-  brightness: number; // 1 = без змін
+  brightness: number;
   contrast: number;
   invert: boolean;
 }
@@ -26,7 +26,6 @@ export const ZOOM_MAX = 8;
 
 export const clampZoom = (z: number) => Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, z));
 
-/** Новий pan, щоб точка під курсором (mx, my) лишилась на місці після зміни масштабу. */
 export function zoomAt(
   v: ViewState,
   nextZoom: number,
@@ -53,7 +52,6 @@ interface Props {
   src: string;
   alt: string;
   maskSrc?: string | null;
-  /** 0..1; 0 — маску не показувати */
   maskOpacity?: number;
   view: ViewState;
   onView: (v: ViewState) => void;
@@ -62,13 +60,14 @@ interface Props {
 }
 
 export function Viewer({ src, alt, maskSrc, maskOpacity = 0, view, onView, caption, captionStrong }: Props) {
+  const { t } = useTranslation('study');
   const box = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
   const [size, setSize] = useState({ w: 0, h: 0 });
   const [nat, setNat] = useState<{ w: number; h: number } | null>(null);
   const [error, setError] = useState(false);
-  // адреса маски, яка вже розфарбована на canvas (готовність прив'язана до src, без setState в ефекті)
   const [readyMask, setReadyMask] = useState<string | null>(null);
+  const [maskError, setMaskError] = useState<string | null>(null);
   const [dragging, setDragging] = useState(false);
   const drag = useRef<{ x: number; y: number; panX: number; panY: number } | null>(null);
   const viewRef = useRef(view);
@@ -76,7 +75,6 @@ export function Viewer({ src, alt, maskSrc, maskOpacity = 0, view, onView, capti
     viewRef.current = view;
   }, [view]);
 
-  // розмір області перегляду
   useEffect(() => {
     const el = box.current;
     if (!el) return;
@@ -85,7 +83,6 @@ export function Viewer({ src, alt, maskSrc, maskOpacity = 0, view, onView, capti
     return () => ro.disconnect();
   }, []);
 
-  // маска: сіра PNG -> кольорова з прозорістю (palette.ts)
   useEffect(() => {
     if (!maskSrc) return;
     let cancelled = false;
@@ -102,6 +99,10 @@ export function Viewer({ src, alt, maskSrc, maskOpacity = 0, view, onView, capti
       colorize(data.data, LUT);
       ctx.putImageData(data, 0, 0);
       setReadyMask(maskSrc);
+      setMaskError(null);
+    };
+    img.onerror = () => {
+      if (!cancelled) setMaskError(maskSrc);
     };
     img.src = maskSrc;
     return () => {
@@ -109,7 +110,6 @@ export function Viewer({ src, alt, maskSrc, maskOpacity = 0, view, onView, capti
     };
   }, [maskSrc]);
 
-  // колесо миші: масштаб навколо курсора (неможливо зробити через passive onWheel React)
   useEffect(() => {
     const el = box.current;
     if (!el || !nat) return;
@@ -157,7 +157,7 @@ export function Viewer({ src, alt, maskSrc, maskOpacity = 0, view, onView, capti
         ref={box}
         className="ms-viewer"
         role="img"
-        aria-label={`${alt}. Клавіші: + / − — масштаб, стрілки — зсув, 0 — скинути, I — інвертувати`}
+        aria-label={t('viewer.aria', { alt })}
         aria-keyshortcuts="+ - 0 I ArrowUp ArrowDown ArrowLeft ArrowRight"
         tabIndex={0}
         onKeyDown={(e) => {
@@ -254,8 +254,25 @@ export function Viewer({ src, alt, maskSrc, maskOpacity = 0, view, onView, capti
               color: 'var(--ms-muted)',
             }}
           >
-            Не вдалося завантажити знімок
+            {t('viewer.loadError')}
           </div>
+        )}
+        {maskSrc && maskError === maskSrc && (
+          <span
+            data-testid="mask-error"
+            style={{
+              position: 'absolute',
+              left: 10,
+              bottom: 8,
+              fontSize: 12,
+              color: '#FFB4A8',
+              background: 'rgba(11, 15, 20, 0.8)',
+              padding: '2px 8px',
+              borderRadius: 6,
+            }}
+          >
+            {t('viewer.maskError')}
+          </span>
         )}
         {nat && (
           <span style={{ position: 'absolute', right: 10, bottom: 8, fontSize: 12, color: '#8C96A5' }}>

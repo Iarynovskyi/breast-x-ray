@@ -22,14 +22,17 @@ describe('паролі', () => {
     expect(await verifyPassword(h, 'correct horse battery')).toBe(true);
     expect(await verifyPassword(h, 'wrong horse battery')).toBe(false);
     expect(await verifyPassword('not-a-hash', 'x')).toBe(false);
-    expect(await verifyPassword(null, 'x')).toBe(false); // невідомий користувач — порівняння з фіктивним хешем
+    expect(await verifyPassword(null, 'x')).toBe(false);
   });
 
   it('правила: ≥ 10 символів, не логін, не один повторений символ', () => {
-    expect(passwordProblem('short')).toBe('Пароль має містити щонайменше 10 символів');
-    expect(passwordProblem('radiolog12', 'Radiolog12')).toBe('Пароль не може збігатися з логіном');
-    expect(passwordProblem('aaaaaaaaaaaa')).toMatch(/повтореного символу/);
-    expect(passwordProblem('x'.repeat(129))).toMatch(/задовгий/);
+    expect(passwordProblem('short')).toMatchObject({ code: 'PASSWORD_TOO_SHORT', params: { min: 10 } });
+    expect(passwordProblem('radiolog12', 'Radiolog12')?.code).toBe('PASSWORD_EQUALS_LOGIN');
+    expect(passwordProblem('aaaaaaaaaaaa')?.code).toBe('PASSWORD_ONE_CHAR');
+    expect(passwordProblem('x'.repeat(129))).toMatchObject({
+      code: 'PASSWORD_TOO_LONG',
+      params: { max: 128 },
+    });
     expect(passwordProblem('Довгий пароль 2026')).toBeNull();
   });
 
@@ -55,7 +58,7 @@ describe('http-допоміжні', () => {
     expect(parseCookies('x=%E0%A4%A')).toEqual({});
   });
 
-  it('Origin: власна адреса або PUBLIC_URL; без Origin — дозволено', () => {
+  it('Origin: власна адреса або PUBLIC_URL; без Origin: дозволено', () => {
     const cfg = { PUBLIC_URL: 'https://10.0.0.5:8443' } as AppConfig;
     const req = (origin: string | undefined, host = 'localhost:8080') =>
       ({ headers: { origin, host } }) as unknown as Request;
@@ -76,8 +79,8 @@ describe('http-допоміжні', () => {
   });
 
   it('повідомлення про блокування округлює вгору до хвилин', () => {
-    expect(lockedMessage(15 * 60_000)).toContain('на 15 хв');
-    expect(lockedMessage(61_000)).toContain('на 2 хв');
-    expect(lockedMessage(5_000)).toContain('на 1 хв');
+    expect(lockedMessage(15 * 60_000)).toMatchObject({ code: 'AUTH_LOGIN_LOCKED', params: { minutes: 15 } });
+    expect(lockedMessage(61_000).params).toEqual({ minutes: 2 });
+    expect(lockedMessage(5_000).params).toEqual({ minutes: 1 });
   });
 });

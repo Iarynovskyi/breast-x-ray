@@ -1,19 +1,3 @@
-"""Паритет DICOM-шляху з JPEG-шляхом на еталонах етапу A (GOLDEN_DIR; без нього — пропуск).
-
-Еталонний JPEG загортається в DICOM у пам'яті (на диск нічого не пишеться: еталони MIMIC під DUA):
-  dcm8_m2   — 8 біт, MONOCHROME2                       -> побітово як JPEG;
-  dcm8_m1   — 8 біт, MONOCHROME1 (255 − x)             -> побітово як JPEG;
-  dcm8_j2k  — 8 біт, JPEG 2000 без втрат               -> побітово як JPEG;
-  dcm16_m2  — 16 біт, x·257, DICOM_HISTEQ=never        -> як JPEG у допусках паритету;
-  dcm16_m1  — 16 біт, (255 − x)·257, MONOCHROME1, never -> те саме;
-  dcm16_auto — 16 біт, x·257, DICOM_HISTEQ=auto (за замовчуванням): вирівнювання гістограми як у MIMIC-CXR-JPG.
-              Тут очікуваний вхід — equalizeHist(JPEG), а не сам JPEG; Δ від JPEG друкується в таблиці для звіту.
-
-16 біт проходять min-max нормалізацію (як MIMIC): «як JPEG» вони лише для JPEG з повним діапазоном 0..255. Для
-інших (synthetic_gray — суцільний сірий) очікуваний вхід — розтягнутий min-max JPEG; таблиця це позначає.
-Допуски — ті самі, що в test_parity.py (не послаблювати без узгодження).
-"""
-
 from __future__ import annotations
 
 import copy
@@ -82,7 +66,6 @@ def max_dprob(a: dict, b: dict) -> float:
 
 
 def build(variant: str, g: np.ndarray) -> tuple[bytes, np.ndarray]:
-    """-> (DICOM, сіре 8-бітне зображення, яке має отримати модель)."""
     g16 = g.astype(np.uint16) * 257
     if variant == "dcm8_m2":
         return make_dicom(g), g
@@ -106,7 +89,7 @@ def test_dicom_parity(item, variant, service, svc_never, client, client_never):
     data = jpg.read_bytes()
     rgb = cv2.cvtColor(cv2.imdecode(np.frombuffer(data, np.uint8), cv2.IMREAD_COLOR), cv2.COLOR_BGR2RGB)
     if not ((rgb[..., 0] == rgb[..., 1]).all() and (rgb[..., 1] == rgb[..., 2]).all()):
-        pytest.skip("еталон кольоровий — у монохромний DICOM без втрат не загортається")
+        pytest.skip("еталон кольоровий: у монохромний DICOM без втрат не загортається")
     g = gray_of(data)
     dcm, expected_gray = build(variant, g)
     same_as_jpeg = bool((expected_gray == g).all())
@@ -114,16 +97,14 @@ def test_dicom_parity(item, variant, service, svc_never, client, client_never):
     never = variant in ("dcm16_m2", "dcm16_m1")
     http, dsvc = (client_never, svc_never) if never else (client, service)
 
-    # ---- відповідь /v1/analyze-dicom проти JPEG-шляху на очікуваному вході
     r = http.post("/v1/analyze-dicom", files={"file": ("x.dcm", dcm, "application/dicom")})
     assert r.status_code == 200, r.text
     got = r.json()
     assert got["image"] == {"width": g.shape[1], "height": g.shape[0]}
-    ref = service.analyze_rgb(expected_rgb, debug=True)  # JPEG-шлях на очікуваному 8-бітному вході
+    ref = service.analyze_rgb(expected_rgb, debug=True)
     dbg = ref.pop("_debug")
-    ref = json.loads(json.dumps(ref))  # як після серіалізації (float, None)
+    ref = json.loads(json.dumps(ref))
 
-    # тензор / logits / probs — напряму через сервіс з тим самим DICOM-декодуванням
     dicom_rgb = dsvc.decode_dicom(dcm).rgb
     b = service.bundle
     x = preprocess(dicom_rgb, b.spec)
@@ -141,12 +122,10 @@ def test_dicom_parity(item, variant, service, svc_never, client, client_never):
     warns = got["input_warnings"] == ref["input_warnings"] and got["unreliable"] == ref["unreliable"]
     triage = got["triage"]["decision"] == ref["triage"]["decision"]
 
-    # ---- render: 8-бітне зображення до resize і pad
     rr = http.post("/v1/render", files={"file": ("x.dcm", dcm, "application/dicom")})
     render = cv2.imdecode(np.frombuffer(rr.content, np.uint8), cv2.IMREAD_UNCHANGED)
     render_ok = render.shape == g.shape and bool((render == expected_gray).all())
 
-    # ---- маска CAM: DICOM проти маски з еталонного cam_<id>.npy (обрізаної й масштабованої так само)
     cls = int(item["cam_classes"][0])
     m = http.post(
         "/v1/heatmap-dicom", files={"file": ("x.dcm", dcm, "application/dicom")}, data={"disease_id": str(cls)}
@@ -173,7 +152,6 @@ def test_dicom_parity(item, variant, service, svc_never, client, client_never):
         and mask.shape == g.shape
         and mask_corr >= MIN_CORR
     )
-    # для звіту: наскільки dcm16_auto (вирівнювання гістограми) відходить від самого JPEG
     vs_jpeg = None
     if not same_as_jpeg:
         jp = service.analyze(data)

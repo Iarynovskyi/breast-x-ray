@@ -16,7 +16,6 @@ import { cssVariablesResolver, theme } from './theme';
 
 const queryClient = new QueryClient({
   defaultOptions: {
-    // живі оновлення приходять через SSE; повторне завантаження при фокусі — запасний варіант
     queries: { staleTime: 10_000, retry: 1, refetchOnWindowFocus: true },
   },
 });

@@ -9,7 +9,6 @@ import { AuthProvider, ME_KEY } from '../auth/AuthProvider';
 import { theme } from '../theme';
 import { me as meFixture } from './fixtures';
 
-/** me — користувач, що вже увійшов (за замовчуванням лікар); null — не в системі. */
 export function renderUi(
   ui: ReactElement,
   { route = '/', me, client }: { route?: string; me?: Me | null; client?: QueryClient } = {},
@@ -17,7 +16,7 @@ export function renderUi(
   const qc = client ?? new QueryClient({ defaultOptions: { queries: { retry: false } } });
   qc.setQueryData(ME_KEY, me === undefined ? meFixture() : me);
   return render(
-    <MantineProvider theme={theme} defaultColorScheme="dark">
+    <MantineProvider theme={theme} defaultColorScheme="dark" env="test">
       <QueryClientProvider client={qc}>
         <AuthProvider>
           <MemoryRouter initialEntries={[route]}>{ui}</MemoryRouter>
@@ -30,10 +29,6 @@ export function renderUi(
 type Reply = { status: number; body?: unknown };
 type Handler = unknown | ((body: unknown) => Reply | Promise<Reply>);
 
-/**
- * Мок fetch. Ключ — «шлях» (будь-який метод) або «МЕТОД шлях»; значення — JSON-відповідь 200 або функція
- * (тіло запиту) -> {status, body}. /api/auth/me за замовчуванням — лікар (me: null — не в системі).
- */
 export function mockFetch(routes: Record<string, Handler>, opts: { me?: Me | null } = {}) {
   const all: Record<string, Handler> = {
     '/api/auth/me':
@@ -74,7 +69,6 @@ export function mockFetch(routes: Record<string, Handler>, opts: { me?: Me | nul
   return fn;
 }
 
-/** Виклики fetch з методом і шляхом. */
 export function calls(fn: ReturnType<typeof mockFetch>, method: string, path: string) {
   return fn.mock.calls.filter(([u, init]) => {
     const url = new URL(String(u), 'http://localhost');

@@ -5,7 +5,6 @@ import type { Job } from 'bullmq';
 import { PacsExportService } from './pacs-export.service';
 import { RESULTS_QUEUE, type ResultsJob } from './results.queue';
 
-/** Воркер надсилання результатів у Orthanc / PACS: по одному (теплова карта рахується на CPU). */
 @Processor(RESULTS_QUEUE, { concurrency: 1 })
 export class ResultsProcessor extends WorkerHost {
   private readonly log = new Logger(ResultsProcessor.name);
@@ -23,7 +22,7 @@ export class ResultsProcessor extends WorkerHost {
     if (!job) return;
     const final = job.attemptsMade >= (job.opts.attempts ?? 1);
     this.log[final ? 'error' : 'warn'](
-      `Результати для PACS (${job.data.kind}): спроба ${job.attemptsMade} невдала — ${err.message}`,
+      `Результати для PACS (${job.data.kind}): спроба ${job.attemptsMade} невдала: ${err.message}`,
     );
   }
 }

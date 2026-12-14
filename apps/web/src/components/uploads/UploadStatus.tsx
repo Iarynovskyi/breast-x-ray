@@ -1,9 +1,13 @@
+import { useTranslation } from 'react-i18next';
+
+import { codedErrorText } from '../../api/client';
 import type { Upload, UploadStage } from '../../api/types';
+import i18n, { intlLocale } from '../../i18n';
+import { patientLabel, riskLabel, warningText } from '../../lib/format';
 import { tone } from '../badges';
 
 type Tone = Parameters<typeof tone>[0];
 
-/** Колір стану: аналіз — нейтральний, ненадійний — фіолетовий, помилка — червоний; «Готово» — за ризиком (лікар). */
 export function stageTone(u: Pick<Upload, 'stage' | 'risk'>): Tone {
   const byStage: Record<UploadStage, Tone> = {
     uploaded: 'neutral',
@@ -18,28 +22,24 @@ export function stageTone(u: Pick<Upload, 'stage' | 'risk'>): Tone {
   return byStage[u.stage];
 }
 
-/**
- * Короткий текст бейджа стану в списку. Причина (ненадійний знімок, помилка) — окремим рядком під номером
- * ({@link UploadReason}), бо довга причина в бейджі не переноситься й розширює сторінку на телефоні.
- * На телефоні ненадійний — «Перезняти»: лаборанту важлива дія.
- */
-export function stageShort(u: Pick<Upload, 'stage' | 'stageLabel'>, mobile = false): string {
+export function stageShort(u: Pick<Upload, 'stage' | 'risk'>, mobile = false): string {
+  const t = (k: string, o: Record<string, unknown> = {}) => i18n.t(`upload:stage.${k}`, o) as string;
   switch (u.stage) {
     case 'unreliable':
-      return mobile ? 'Перезняти' : 'Ненадійний';
-    case 'error':
-      return 'Помилка';
+      return mobile ? t('retake') : t('unreliable');
     case 'done':
-      return u.stageLabel; // «Готово» або (лікарю) «Готово · першочергово»
+      return u.risk ? t('doneRisk', { risk: riskLabel(u.risk).toLocaleLowerCase() }) : t('done');
     default:
-      return u.stageLabel;
+      return t(u.stage);
   }
 }
 
-/**
- * «Завантажено → Аналіз… → Готово / Ненадійний: <причина>» (тексти — з API). `short` — лише стан без причини
- * (для рядків списку, причина — в {@link UploadReason}).
- */
+export function stageReasonText(u: Pick<Upload, 'stageReason' | 'error'>): string | null {
+  if (u.stageReason) return warningText(u.stageReason);
+  if (u.error) return codedErrorText(u.error);
+  return null;
+}
+
 export function UploadStatus({
   u,
   local,
@@ -51,23 +51,29 @@ export function UploadStatus({
   short?: boolean;
   mobile?: boolean;
 }) {
-  const t = u ? stageTone(u) : (local?.tone ?? 'neutral');
-  const label = u ? (short ? stageShort(u, mobile) : u.stageLabel) : (local?.label ?? '');
+  useTranslation();
+  const tn = u ? stageTone(u) : (local?.tone ?? 'neutral');
+  const reason = u ? stageReasonText(u) : null;
+  const label = u
+    ? short || !reason
+      ? stageShort(u, mobile)
+      : `${stageShort(u, mobile)}: ${reason}`
+    : (local?.label ?? '');
   return (
     <span
       className="ms-status"
       data-testid="upload-status"
       data-stage={u?.stage ?? 'local'}
-      style={{ ...tone(t), whiteSpace: 'nowrap', flexShrink: 0 }}
+      style={{ ...tone(tn), whiteSpace: 'nowrap', flexShrink: 0 }}
     >
       {label}
     </span>
   );
 }
 
-/** Причина ненадійності / помилки окремим рядком: з переносом слів, за будь-якої довжини не ширша за рядок. */
 export function UploadReason({ u }: { u: Upload }) {
-  const r = u.stageReason?.trim();
+  useTranslation();
+  const r = stageReasonText(u)?.trim();
   if (!r) return null;
   return (
     <span
@@ -81,13 +87,23 @@ export function UploadReason({ u }: { u: Upload }) {
         minWidth: 0,
       }}
     >
-      {r.charAt(0).toLocaleUpperCase('uk-UA') + r.slice(1)}
+      {r.charAt(0).toLocaleUpperCase() + r.slice(1)}
     </span>
   );
 }
 
-/** Попередження про якість: лаборанту — щоб знати, що перезняти. */
+export function CheckXrayNote({ u }: { u: Pick<Upload, 'stage' | 'warnings'> }) {
+  const { t } = useTranslation('upload');
+  if (u.stage === 'unreliable' || !u.warnings.some((w) => w.code === 'maybe_not_xray')) return null;
+  return (
+    <span data-testid="check-xray" style={{ color: 'var(--ms-mid-fg)', fontSize: 12, lineHeight: 1.4 }}>
+      {t('checkXray')}
+    </span>
+  );
+}
+
 export function UploadWarnings({ u }: { u: Upload }) {
+  useTranslation();
   if (!u.warnings.length) return null;
   return (
     <ul
@@ -95,21 +111,24 @@ export function UploadWarnings({ u }: { u: Upload }) {
       style={{ margin: 0, paddingLeft: 18, color: 'var(--ms-unrel-fg)', fontSize: 12, lineHeight: 1.5 }}
     >
       {u.warnings.map((w) => (
-        <li key={w.code}>{w.message}</li>
+        <li key={w.code}>{warningText(w)}</li>
       ))}
     </ul>
   );
 }
 
 export function sizeLabel(bytes: number): string {
-  if (bytes >= 1024 * 1024) return `${(bytes / 1024 / 1024).toFixed(1).replace('.', ',')} МБ`;
-  return `${Math.max(1, Math.round(bytes / 1024))} КБ`;
+  const nf = (v: number, d: number) =>
+    new Intl.NumberFormat(intlLocale(), { maximumFractionDigits: d, minimumFractionDigits: d }).format(v);
+  if (bytes >= 1024 * 1024) return i18n.t('upload:size.mb', { v: nf(bytes / 1024 / 1024, 1) });
+  return i18n.t('upload:size.kb', { v: nf(Math.max(1, Math.round(bytes / 1024)), 0) });
 }
 
-export const KIND_UK: Record<Upload['kind'], string> = { dicom: 'DICOM', jpeg: 'JPEG', png: 'PNG' };
+export const KIND_LABEL: Record<Upload['kind'], string> = { dicom: 'DICOM', jpeg: 'JPEG', png: 'PNG' };
 
-/** Опис рядка: «фото з телефона · 3,1 МБ · П-0201». */
 export function uploadMeta(u: Upload): string {
-  const what = u.device === 'mobile' ? 'фото з телефона' : KIND_UK[u.kind];
-  return [what, sizeLabel(u.sizeBytes), u.patientCode, u.numberLabel].filter(Boolean).join(' · ');
+  const what = u.device === 'mobile' ? i18n.t('upload:phonePhoto') : KIND_LABEL[u.kind];
+  return [what, sizeLabel(u.sizeBytes), patientLabel(u.patientCode), u.numberLabel]
+    .filter(Boolean)
+    .join(' · ');
 }

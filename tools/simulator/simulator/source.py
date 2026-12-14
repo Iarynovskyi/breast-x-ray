@@ -1,9 +1,3 @@
-"""Вибір знімків: тека з PNG / JPEG і (необов'язково) Data_Entry_2017.csv NIH ChestX-ray14.
-
-Без CSV кожен файл — окремий пацієнт, проєкція невідома (PA за замовчуванням).
-З CSV — ViewPosition, піксельний крок і пацієнт NIH; режим follow-ups бере пацієнтів з кількома знімками.
-"""
-
 from __future__ import annotations
 
 import csv
@@ -18,15 +12,14 @@ NIH_CSV = "Data_Entry_2017.csv"
 @dataclass(frozen=True)
 class Shot:
     path: Path
-    patient_key: str  # ключ пацієнта в джерелі (номер NIH або ім'я файлу); у DICOM не йде
-    followup: int  # порядковий номер знімка пацієнта (NIH Follow-up #), 0 — перший
-    view: str  # PA / AP / LL ...
-    spacing: tuple[float, float] | None  # мм на піксель (рядок, стовпчик)
-    labels: tuple[str, ...] = ()  # «Finding Labels» NIH (для перевірки демо); без CSV — порожньо
+    patient_key: str
+    followup: int
+    view: str
+    spacing: tuple[float, float] | None
+    labels: tuple[str, ...] = ()
 
 
 def find_images(source: Path) -> dict[str, Path]:
-    """Ім'я файлу -> шлях (рекурсивно; у NIH знімки лежать у images_XXX/images/)."""
     out: dict[str, Path] = {}
     for p in source.rglob("*"):
         if p.suffix.lower() in IMAGE_EXT and p.is_file():
@@ -44,7 +37,6 @@ def find_csv(source: Path, explicit: Path | None) -> Path | None:
 
 
 def read_nih_csv(path: Path) -> list[dict]:
-    """Позиційно: у заголовку NIH «OriginalImage[Width,Height]» розбито комою на дві колонки."""
     rows = []
     with path.open(newline="", encoding="utf-8") as f:
         reader = csv.reader(f)
@@ -65,6 +57,10 @@ def read_nih_csv(path: Path) -> list[dict]:
     return rows
 
 
+def norm_patient(p: str | int) -> str:
+    return str(int(str(p).strip())) if str(p).strip().isdigit() else str(p).strip()
+
+
 def select(
     source: Path,
     count: int,
@@ -72,9 +68,9 @@ def select(
     per_patient: int,
     seed: int,
     csv_path: Path | None = None,
+    include_patients: list[str] | None = None,
+    exclude_patients: list[str] | None = None,
 ) -> list[Shot]:
-    """Детермінований вибір (seed). followups=True: пацієнти з ≥ per_patient знімками, по per_patient знімків
-    кожного в порядку Follow-up #; пацієнти чергуються (A1, B1, A2, B2), як у реальному потоці."""
     images = find_images(source)
     if not images:
         raise SystemExit(f"У {source} немає PNG / JPEG")
@@ -109,6 +105,11 @@ def select(
         raise SystemExit(f"Немає пацієнтів з ≥ {per_patient} знімками в {source}")
     rng.shuffle(multi)
     n_patients = max(1, -(-count // per_patient))
-    chosen = [by_patient[p][:per_patient] for p in multi[:n_patients]]
+    include = [norm_patient(p) for p in include_patients or []]
+    include = [p for p in dict.fromkeys(include) if p in by_patient and len(by_patient[p]) >= per_patient]
+    exclude = {norm_patient(p) for p in exclude_patients or []}
+    rest = [p for p in multi if p not in exclude and p not in include]
+    order = rest[: max(0, n_patients - len(include))] + include[:n_patients]
+    chosen = [by_patient[p][:per_patient] for p in order]
     order = [shot(series[i]) for i in range(per_patient) for series in chosen if i < len(series)]
     return order[:count]

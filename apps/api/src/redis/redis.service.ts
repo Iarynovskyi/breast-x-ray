@@ -3,7 +3,6 @@ import { Redis } from 'ioredis';
 
 import { APP_CONFIG, type AppConfig } from '../config/config';
 
-/** redis://[:пароль@]хост:порт[/db] -> параметри ioredis. */
 export function redisOptions(url: string) {
   const u = new URL(url);
   return {
@@ -14,7 +13,6 @@ export function redisOptions(url: string) {
   };
 }
 
-/** Спільне з'єднання Redis для сесій і лічильників входу (черга BullMQ має власні з'єднання). */
 @Injectable()
 export class RedisService extends Redis implements OnModuleDestroy {
   constructor(@Inject(APP_CONFIG) config: AppConfig) {

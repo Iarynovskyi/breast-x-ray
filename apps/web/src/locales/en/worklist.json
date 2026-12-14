@@ -1,0 +1,73 @@
+{
+  "score": {
+    "label": "score {{score}}",
+    "hint": "Score = 1 - P(no finding): the higher it is, the more likely the image shows something. Within a risk group the list is sorted by score (descending), then by time of arrival."
+  },
+  "minutes": "{{m}} min",
+  "hoursMinutes": "{{h}} h {{m}} min",
+  "summary": {
+    "region": "Summary",
+    "last24h": "Received in 24 h",
+    "pending": "Processing now",
+    "reviewed24h": "Reviewed by physicians in 24 h",
+    "unreliable": "Unreliable images",
+    "highUnreviewed": "Priority, not reviewed",
+    "median": "Median to review (priority)",
+    "medianHint_one": "from arrival to confirmation · 24 h · {{count}} study",
+    "medianHint_few": "from arrival to confirmation · 24 h · {{count}} studies",
+    "medianHint_many": "from arrival to confirmation · 24 h · {{count}} studies",
+    "medianHint_other": "from arrival to confirmation · 24 h · {{count}} studies",
+    "medianNone": "no priority confirmations in 24 h yet"
+  },
+  "findings": {
+    "analyzing": "Analysis in progress…",
+    "failed": "Analysis failed, review without the model needed",
+    "unreliable": "{{reasons}}: no result shown",
+    "unreliableNoReason": "No result shown",
+    "noClear": "No obvious findings, but a normal study is not confirmed",
+    "none": "No significant findings",
+    "more_one": "+{{count}} more",
+    "more_few": "+{{count}} more",
+    "more_many": "+{{count}} more",
+    "more_other": "+{{count}} more"
+  },
+  "notScored": "not scored",
+  "hasPrevious": "has previous",
+  "firstImage": "first image",
+  "open": "Open",
+  "chips": {
+    "all": "All"
+  },
+  "title": "Worklist",
+  "subtitle": "New images appear automatically",
+  "connecting": " · connecting to updates…",
+  "updating": " · updating…",
+  "search": {
+    "aria": "Search by study number or patient code",
+    "placeholder": "Study no. or patient code (P-0187)",
+    "title": "№0043, 43, P-0187, П-0187, p187, with or without zeros; partial matches"
+  },
+  "uploadManual": "+ Upload manually",
+  "tabs": {
+    "main": "Main queue",
+    "unreliable": "Unreliable images"
+  },
+  "hideReviewed": "Hide reviewed",
+  "unreliableNote": "The system did not assess these images: poor quality or not a chest X-ray. A repeat image or manual review is needed.",
+  "loadError": "Could not load the list",
+  "col": {
+    "risk": "Risk",
+    "patient": "Patient · study",
+    "received": "Received",
+    "source": "Source",
+    "findings": "Main model findings",
+    "status": "Status",
+    "actions": "Actions",
+    "view": "View"
+  },
+  "loading": "Loading the list",
+  "emptySearch": "Nothing found",
+  "empty": "No studies yet. Images from the device will appear here automatically.",
+  "footerDoctor": "Score = 1 - P(no finding); “can wait”: below the threshold chosen for the target sensitivity.",
+  "footerTech": "Only physicians see model results and conclusions."
+}

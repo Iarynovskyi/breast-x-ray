@@ -1,13 +1,3 @@
-"""Guard v2: вироджені входи (однотонні, шум, не-рентген, замалі) — проти очікуваних відповідей tests/golden_v2/.
-
-Входи генеруються (tests/synthetic.py), еталон — збережена відповідь /v1/analyze. Допуски ті самі, що в паритеті:
-probs / ood_score ≤ 1e-4, усе інше — точно. Крім того, незалежно від збережених файлів: кожен синтетичний вхід
-має бути unreliable, без звіту і з triage = review.
-
-Для synthetic_gray і synthetic_rot_noise з GOLDEN_DIR додатково звіряється, що вхід той самий, що в еталоні v1,
-і що змінилися лише поля захисту: predictions (ймовірності, рішення, рівні) — як у v1.
-"""
-
 from __future__ import annotations
 
 import json
@@ -31,7 +21,6 @@ def load_v2(case_id: str) -> dict:
 
 
 def compare(res: dict, ref: dict) -> list[str]:
-    """Розбіжності відповіді з очікуваною (порожньо — збіг)."""
     fails = []
     got = {p["id"]: p for p in res["predictions"]}
     exp = {p["id"]: p for p in ref["predictions"]}
@@ -67,7 +56,6 @@ def test_synthetic_v2(case_id, client):
     r = client.post("/v1/analyze", files={"file": (f"{case_id}.png", synthetic.png_bytes(case_id))})
     assert r.status_code == 200, r.text
     res = r.json()
-    # правила кроку 1b — незалежно від збережених відповідей
     assert res["unreliable"] is True
     assert res["global_report"] == "" and res["removed_sentences"] == []
     assert res["triage"]["decision"] == "review"
@@ -95,13 +83,11 @@ def test_v2_changes_only_guard_fields(case_id):
 
 
 def test_degenerate_rules_unit():
-    """Правила guard v2 на простих масивах (без моделі)."""
     flat = np.full((300, 200, 3), 77, np.uint8)
     assert [w["code"] for w in guard.degenerate_warnings(flat)] == ["uniform"]
     yy, xx = np.mgrid[0:300, 0:200]
-    ramp = np.repeat(((xx + yy) * 255 / 500).astype(np.uint8)[..., None], 3, axis=2)  # плавний градієнт
+    ramp = np.repeat(((xx + yy) * 255 / 500).astype(np.uint8)[..., None], 3, axis=2)
     assert [w["code"] for w in guard.degenerate_warnings(ramp)] == ["no_structure"]
-    # «анатомія»: великі розмиті структури з контрастом — правило не спрацьовує
     rng = np.random.default_rng(0)
     blobs = cv2.GaussianBlur(rng.normal(0, 1, (300, 200)), (0, 0), 12)
     blobs = cv2.normalize(blobs, None, 0, 255, cv2.NORM_MINMAX).astype(np.uint8)

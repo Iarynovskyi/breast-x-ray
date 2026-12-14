@@ -1,5 +1,3 @@
-// Конфіг Prisma CLI (migrate / generate). Самодостатній: у Docker-образі TS-джерел src/ немає.
-// Адреса БД — DATABASE_URL; локально (pnpm dev) — зібрана з POSTGRES_PASSWORD / POSTGRES_PORT кореневого .env.
 import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { parseEnv } from 'node:util';

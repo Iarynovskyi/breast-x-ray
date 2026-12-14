@@ -1,3 +1,4 @@
+import { useTranslation } from 'react-i18next';
 import { Loader } from '@mantine/core';
 import type { ReactNode } from 'react';
 import { Link, Navigate, useLocation } from 'react-router';
@@ -7,11 +8,6 @@ import { Disclaimer } from '../components/Disclaimer';
 import { afterLogout } from './access';
 import { useAuth } from './AuthProvider';
 
-/**
- * Захищений маршрут: без входу — на /login (після тайм-ауту — з поверненням назад, після «Вийти» — без), поки пароль
- * не змінено — на /change-password,
- * без потрібної ролі — пояснення замість сторінки.
- */
 export function RequireAuth({
   children,
   roles,
@@ -31,8 +27,6 @@ export function RequireAuth({
     );
   }
   if (!me) {
-    // «Вийти» — на чисту сторінку входу: наступний користувач не має потрапити на сторінку попереднього
-    // (з телефонної сторінки /m — назад на неї: це той самий телефон лаборанта)
     if (reason === 'logout') return <Navigate to={afterLogout(loc.pathname)} replace />;
     const next = `${loc.pathname}${loc.search}`;
     return <Navigate to={next === '/' ? '/login' : `/login?next=${encodeURIComponent(next)}`} replace />;
@@ -43,13 +37,12 @@ export function RequireAuth({
 }
 
 export function Forbidden() {
+  const { t } = useTranslation('auth');
   return (
     <div style={{ padding: 28, display: 'flex', flexDirection: 'column', gap: 12 }}>
-      <h1 style={{ margin: 0, fontSize: 20 }}>Недостатньо прав</h1>
-      <span style={{ color: 'var(--ms-muted)' }}>
-        Результати моделі й висновки доступні лише лікарям. Якщо це помилка, зверніться до адміністратора.
-      </span>
-      <Link to="/">До робочого списку</Link>
+      <h1 style={{ margin: 0, fontSize: 20 }}>{t('forbidden.title')}</h1>
+      <span style={{ color: 'var(--ms-muted)' }}>{t('forbidden.text')}</span>
+      <Link to="/">{t('common:notFound.toWorklist')}</Link>
       <Disclaimer />
     </div>
   );

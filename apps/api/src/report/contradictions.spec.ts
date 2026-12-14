@@ -83,14 +83,12 @@ describe('contradictingSentences', () => {
         index: 2,
         sentence: 'There is no pleural effusion or pneumothorax.',
         classes: ['Pneumothorax'],
-        classesUk: ['Пневмоторакс'],
         reason: 'contradicts_likely',
       },
       {
         index: 3,
         sentence: 'The lungs are clear.',
         classes: ['Atelectasis'],
-        classesUk: ['Ателектаз'],
         reason: 'contradicts_likely',
       },
     ]);
@@ -105,7 +103,7 @@ describe('contradictingSentences', () => {
     expect(flagged.map((f) => f.index)).toEqual([0]);
   });
 
-  it('порожній текст — порожній список', () => {
+  it('порожній текст: порожній список', () => {
     expect(contradictingSentences('', [p('Atelectasis', 'likely')])).toEqual([]);
   });
 });

@@ -1,5 +1,3 @@
-"""DICOM C-STORE (pynetdicom), як від апарата: окрема асоціація на кожне дослідження."""
-
 from __future__ import annotations
 
 import logging

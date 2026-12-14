@@ -11,7 +11,7 @@ import { StudyPage } from './StudyPage';
 import { UploadPage } from './UploadPage';
 import { UploadViewPage } from './UploadViewPage';
 
-const tech = () => me({ login: 'lab1', roles: ['technician'], rolesUk: ['лаборант'] });
+const tech = () => me({ login: 'lab1', roles: ['technician'] });
 
 const CONFIG: UploadConfig = {
   mobileUrl: 'https://192.168.1.20:8080/m',
@@ -33,13 +33,11 @@ function upload(over: Partial<Upload> = {}): Upload {
     studyId: 's-1',
     numberLabel: '№0398',
     stage: 'done',
-    stageLabel: 'Готово',
     stageReason: null,
     warnings: [],
     risk: null,
-    riskLabel: null,
     viewPosition: 'PA',
-    viewLabel: 'PA',
+    viewCode: 'PA',
     error: null,
     ...over,
   };
@@ -59,8 +57,12 @@ describe('сторінка «Завантаження»', () => {
           upload({
             id: 'up-2',
             stage: 'unreliable',
-            stageLabel: 'Ненадійний: низький контраст',
-            stageReason: 'низький контраст',
+            stageReason: {
+              code: 'low_contrast',
+              severity: 'severe',
+              params: { std: '0.04' },
+              message: 'Low contrast.',
+            },
             warnings: [{ code: 'low_contrast', severity: 'severe', message: 'Низький контраст.' }],
           }),
           upload(),
@@ -77,13 +79,12 @@ describe('сторінка «Завантаження»', () => {
     expect(screen.getByText('Як сфотографувати екран')).toBeInTheDocument();
     const rows = await screen.findAllByTestId('upload-row');
     expect(rows).toHaveLength(2);
-    // бейдж — короткий стан, причина — окремим рядком під назвою
     expect(within(rows[0]).getByTestId('upload-status')).toHaveTextContent(/^Ненадійний$/);
-    expect(within(rows[0]).getByTestId('upload-reason')).toHaveTextContent('Низький контраст');
-    // попередження показано один раз — у рядку причини (без дубля списком)
+    expect(within(rows[0]).getByTestId('upload-reason')).toHaveTextContent(
+      'Дуже низький контраст (std 0.04)',
+    );
     expect(within(rows[0]).queryByTestId('upload-warnings')).not.toBeInTheDocument();
     expect(within(rows[0]).getAllByText(/низький контраст/i)).toHaveLength(1);
-    // лаборант: лише власний знімок, без переходу в картку
     expect(within(rows[1]).getByRole('link', { name: 'Переглянути знімок' })).toHaveAttribute(
       'href',
       '/uploads/up-1',
@@ -92,7 +93,7 @@ describe('сторінка «Завантаження»', () => {
     expect(screen.getByText(/Результати аналізу бачить лише лікар/)).toBeInTheDocument();
   });
 
-  it('localhost у PUBLIC_URL — попередження, що телефон не відкриє адресу', async () => {
+  it('localhost у PUBLIC_URL: попередження, що телефон не відкриє адресу', async () => {
     mockFetch({
       '/api/uploads/config': {
         ...CONFIG,
@@ -114,7 +115,7 @@ describe('сторінка «Завантаження»', () => {
       '/api/uploads': () => ({ status: 200, body: list }),
       '/api/patients': [{ code: 'П-0201', studies: 2, lastStudyAt: null }],
       'POST /api/uploads': () => {
-        list = [upload({ id: 'up-9', stage: 'done', stageLabel: 'Готово · першочергово', risk: 'high' })];
+        list = [upload({ id: 'up-9', stage: 'done', risk: 'high' })];
         return { status: 200, body: { items: [{ index: 0, ok: true, upload: list[0], error: null }] } };
       },
     });
@@ -174,7 +175,7 @@ describe('сторінка «Завантаження»', () => {
     await screen.findByText(/192\.168\.1\.20|localhost/);
     await user.upload(screen.getByTestId('file-input'), new File(['DICM'], 'chest.dcm'));
     const modal = await screen.findByTestId('conflict-modal');
-    expect(modal).toHaveTextContent('у файлі — пацієнт П-0042');
+    expect(modal).toHaveTextContent('у файлі пацієнт П-0042');
     await user.click(within(modal).getByRole('button', { name: 'Додати до П-0007' }));
     await waitFor(() => expect(formOf(fn)).toHaveLength(2));
     expect(formOf(fn)[1].get('patientChoice')).toBe('selected');
@@ -182,12 +183,11 @@ describe('сторінка «Завантаження»', () => {
 });
 
 describe('перегляд свого знімка', () => {
-  it('лаборант: знімок, стан і якість — без результатів моделі', async () => {
+  it('лаборант: знімок, стан і якість, без результатів моделі', async () => {
     mockFetch(
       {
         '/api/uploads/up-1': upload({
           stage: 'unreliable',
-          stageLabel: 'Ненадійний: схоже, це не рентгенограма',
           warnings: [{ code: 'not_xray', severity: 'severe', message: 'Схоже, це не рентгенограма.' }],
         }),
       },
@@ -200,7 +200,9 @@ describe('перегляд свого знімка', () => {
       { route: '/uploads/up-1', me: tech() },
     );
     expect(await screen.findByText(/Знімок · пацієнт П-0201 · дослідження №0398/)).toBeInTheDocument();
-    expect(screen.getByTestId('quality-alert')).toHaveTextContent('Схоже, це не рентгенограма.');
+    expect(screen.getByTestId('quality-alert')).toHaveTextContent(
+      'Схоже, це не рентгенограма (фото, документ або інше зображення), перезніміть.',
+    );
     expect(screen.getByRole('img', { name: /Завантажений знімок/ }).querySelector('img')).toHaveAttribute(
       'src',
       '/api/uploads/up-1/image',
@@ -209,7 +211,7 @@ describe('перегляд свого знімка', () => {
     expect(screen.queryByRole('link', { name: /картку дослідження/ })).not.toBeInTheDocument();
   });
 
-  it('чужий знімок — 404 і пояснення', async () => {
+  it('чужий знімок: 404 і пояснення', async () => {
     mockFetch({}, { me: tech() });
     renderUi(
       <Routes>
@@ -225,7 +227,7 @@ describe('перегляд свого знімка', () => {
 describe('мобільна сторінка /m', () => {
   beforeEach(() => localStorage.clear());
 
-  it('номер пацієнта, камера й галерея, «Надіслано з цього телефона» — лише id з цього телефона', async () => {
+  it('номер пацієнта, камера й галерея, «Надіслано з цього телефона», лише id з цього телефона', async () => {
     rememberIds(['up-m1']);
     mockFetch(
       {
@@ -235,8 +237,7 @@ describe('мобільна сторінка /m', () => {
             id: 'up-m1',
             device: 'mobile',
             stage: 'unreliable',
-            stageLabel: 'Ненадійний: розмито',
-            stageReason: 'розмито',
+            stageReason: { code: 'blurry', severity: 'severe', params: { lap: '12.3' }, message: 'Blurry.' },
           }),
           upload({ id: 'up-other', device: 'mobile' }),
         ],
@@ -244,7 +245,7 @@ describe('мобільна сторінка /m', () => {
       { me: tech() },
     );
     renderUi(<MobilePage />, { me: tech() });
-    expect(screen.getByPlaceholderText('П-… (порожньо — новий пацієнт)')).toBeInTheDocument();
+    expect(screen.getByPlaceholderText('П-… (порожньо: новий пацієнт)')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Зробити фото/ })).toBeInTheDocument();
     expect(screen.getByTestId('camera-input')).toHaveAttribute('capture', 'environment');
     expect(screen.getByTestId('camera-input')).toHaveAttribute('accept', 'image/*');
@@ -253,16 +254,15 @@ describe('мобільна сторінка /m', () => {
     expect(rows).toHaveLength(1);
     expect(within(rows[0]).getByTestId('mobile-upload-number')).toHaveTextContent('П-0201 · №0398');
     expect(within(rows[0]).getByTestId('mobile-upload-number')).toHaveStyle({ whiteSpace: 'nowrap' });
-    // короткий бейдж справа, причина — окремим рядком з переносом
     expect(within(rows[0]).getByTestId('upload-status')).toHaveTextContent(/^Перезняти$/);
     const reason = within(rows[0]).getByTestId('upload-reason');
-    expect(reason).toHaveTextContent('Розмито');
+    expect(reason).toHaveTextContent('Знімок сильно розмитий');
     expect(reason).toHaveStyle({ whiteSpace: 'normal', overflowWrap: 'anywhere' });
   });
 });
 
 describe('обробка фото', () => {
-  it('поворот міняє сторони; рамка з двох точок у межах 0..1; дрібний дотик — не рамка', () => {
+  it('поворот міняє сторони; рамка з двох точок у межах 0..1; дрібний дотик, не рамка', () => {
     expect(rotatedSize(4000, 3000, 90)).toEqual({ w: 3000, h: 4000 });
     expect(rotatedSize(4000, 3000, 180)).toEqual({ w: 4000, h: 3000 });
     expect(rectFrom({ x: 0.8, y: 0.9 }, { x: 0.2, y: -0.1 })).toEqual({
@@ -282,7 +282,7 @@ describe('обробка фото', () => {
   });
 });
 
-describe('картка: фаза 3', () => {
+describe('картка: нові знімки й історія', () => {
   it('позначка «Після підтвердження надійшли нові знімки», повторний аналіз і PACS, примітка до шаблону', async () => {
     const d = detail({
       status: 'reviewed',
@@ -309,7 +309,6 @@ describe('картка: фаза 3', () => {
         {
           version: 1,
           kind: 'confirmed',
-          kindLabel: 'Підтверджено лікарем',
           createdAt: '2026-11-12T08:00:00Z',
           stored: true,
           forwardedAt: null,
@@ -333,7 +332,7 @@ describe('картка: фаза 3', () => {
     expect(banner).toHaveTextContent('Статус не змінено');
     const note = screen.getByTestId('history-note');
     expect(note).toHaveTextContent('Повторний аналіз: надійшла краща проєкція (бічна → PA)');
-    expect(note).toHaveTextContent('У PACS: версія 1 — підтверджено лікарем');
+    expect(note).toHaveTextContent('У PACS: версія 1, підтверджено лікарем');
     expect(screen.getByTestId('summary-note')).toHaveTextContent('Шаблон висновку сформовано автоматично');
   });
 });

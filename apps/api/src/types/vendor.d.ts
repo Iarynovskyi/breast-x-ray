@@ -1,5 +1,3 @@
-// Мінімальні типи для бібліотек без власних декларацій (лише те, що використовує MediScan).
-
 declare module 'pdfmake' {
   interface FontFamily {
     normal: Uint8Array | string;

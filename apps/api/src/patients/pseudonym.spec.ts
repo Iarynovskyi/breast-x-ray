@@ -11,11 +11,11 @@ describe('patientIdHash', () => {
     expect(patientIdHash(SECRET, '  SIM-00001 ', '1')).toBe(patientIdHash(SECRET, 'SIM-00001', '2'));
   });
 
-  it('різні пацієнти — різні хеші', () => {
+  it('різні пацієнти: різні хеші', () => {
     expect(patientIdHash(SECRET, 'SIM-00001', '1')).not.toBe(patientIdHash(SECRET, 'SIM-00002', '1'));
   });
 
-  it('інший секрет — інший хеш', () => {
+  it('інший секрет: інший хеш', () => {
     expect(patientIdHash(SECRET, 'SIM-00001', '1')).not.toBe(patientIdHash(`${SECRET}x`, 'SIM-00001', '1'));
   });
 
@@ -25,7 +25,7 @@ describe('patientIdHash', () => {
     expect(h).not.toContain('123456');
   });
 
-  it('порожній PatientID — окремий псевдонім на кожне дослідження', () => {
+  it('порожній PatientID: окремий псевдонім на кожне дослідження', () => {
     expect(patientIdHash(SECRET, '', '1.2.3')).not.toBe(patientIdHash(SECRET, '', '1.2.4'));
     expect(patientIdHash(SECRET, null, '1.2.3')).toBe(patientIdHash(SECRET, '  ', '1.2.3'));
   });

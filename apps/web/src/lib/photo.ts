@@ -1,7 +1,4 @@
-/** Обробка фото на телефоні перед відправкою: поворот на 90° і обрізання прямокутником (полотно браузера). */
-
 export interface CropRect {
-  /** частки ширини / висоти повернутого зображення, 0..1 */
   x: number;
   y: number;
   w: number;
@@ -10,12 +7,10 @@ export interface CropRect {
 
 export const FULL: CropRect = { x: 0, y: 0, w: 1, h: 1 };
 
-/** Розмір після повороту. */
 export function rotatedSize(w: number, h: number, rotation: number): { w: number; h: number } {
   return rotation % 180 === 0 ? { w, h } : { w: h, h: w };
 }
 
-/** Прямокутник з двох точок (у частках), обрізаний до [0, 1]; null — замалий (випадковий дотик). */
 export function rectFrom(
   a: { x: number; y: number },
   b: { x: number; y: number },
@@ -29,10 +24,6 @@ export function rectFrom(
   return w < min || h < min ? null : { x, y, w, h };
 }
 
-/**
- * Зображення -> полотно з поворотом (0 / 90 / 180 / 270) і обрізанням; maxSide — найдовша сторона результату
- * (фото 12 Мп зменшується, щоб файл був у межах ліміту).
- */
 export function render(
   img: CanvasImageSource & { width: number; height: number },
   rotation: number,
@@ -55,7 +46,6 @@ export function render(
   ctx.imageSmoothingQuality = 'high';
   ctx.scale(scale, scale);
   ctx.translate(-sx, -sy);
-  // поворот повного зображення в системі координат повернутого
   ctx.translate(full.w / 2, full.h / 2);
   ctx.rotate((r * Math.PI) / 180);
   ctx.drawImage(img, -img.width / 2, -img.height / 2);
@@ -64,11 +54,10 @@ export function render(
 
 export function toJpeg(canvas: HTMLCanvasElement, quality = 0.92): Promise<Blob> {
   return new Promise((ok, fail) =>
-    canvas.toBlob((b) => (b ? ok(b) : fail(new Error('Не вдалося підготувати фото'))), 'image/jpeg', quality),
+    canvas.toBlob((b) => (b ? ok(b) : fail(new Error('Could not prepare the photo'))), 'image/jpeg', quality),
   );
 }
 
-/** id завантажень з цього телефона (у пам'яті браузера; лише id, без даних пацієнта). */
 const KEY = 'ms-mobile-uploads';
 export function storedIds(): string[] {
   try {
@@ -82,7 +71,5 @@ export function rememberIds(ids: string[]): void {
   try {
     const all = [...new Set([...ids, ...storedIds()])].slice(0, 30);
     localStorage.setItem(KEY, JSON.stringify(all));
-  } catch {
-    /* приватний режим — список просто не запам'ятається */
-  }
+  } catch {}
 }

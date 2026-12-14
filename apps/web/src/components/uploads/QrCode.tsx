@@ -1,8 +1,9 @@
 import QRCode from 'qrcode';
 import { useEffect, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 
-/** QR-код генерується в браузері (npm qrcode), без зовнішніх сервісів. */
 export function QrCode({ text, size = 180 }: { text: string; size?: number }) {
+  const { t } = useTranslation('upload');
   const [svg, setSvg] = useState<string | null>(null);
   useEffect(() => {
     let alive = true;
@@ -22,7 +23,7 @@ export function QrCode({ text, size = 180 }: { text: string; size?: number }) {
   return (
     <div
       role="img"
-      aria-label={`QR-код: ${text}`}
+      aria-label={t('qrAria', { url: text })}
       data-testid="qr-code"
       style={{
         width: size,
@@ -33,7 +34,6 @@ export function QrCode({ text, size = 180 }: { text: string; size?: number }) {
         boxSizing: 'border-box',
         alignSelf: 'center',
       }}
-      // SVG згенеровано локально з нашого ж рядка адреси
       dangerouslySetInnerHTML={svg ? { __html: svg } : undefined}
     />
   );

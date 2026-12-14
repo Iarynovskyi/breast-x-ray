@@ -7,12 +7,6 @@ import { OrthancClient } from './orthanc.client';
 
 const CURSOR_ID = 1;
 
-/**
- * Опитування журналу змін Orthanc (/changes) кожні ORTHANC_POLL_MS.
- * Курсор (останній оброблений Seq) зберігається в БД після кожної сторінки змін: після рестарту опитування
- * продовжується з того самого місця. Обробка кожної зміни ідемпотентна, тож повтор сторінки після збою
- * нічого не задвоює.
- */
 @Injectable()
 export class OrthancPoller implements OnApplicationBootstrap, OnApplicationShutdown {
   private readonly log = new Logger(OrthancPoller.name);
@@ -45,7 +39,6 @@ export class OrthancPoller implements OnApplicationBootstrap, OnApplicationShutd
     this.timer = setTimeout(() => {
       this.running = this.pollOnce()
         .catch((e: Error) => {
-          // однакову помилку (Orthanc ще стартує) не повторюємо в лозі на кожному тіку
           if (e.message !== this.lastError) this.log.warn(`Опитування Orthanc: ${e.message}`);
           this.lastError = e.message;
         })
@@ -66,14 +59,13 @@ export class OrthancPoller implements OnApplicationBootstrap, OnApplicationShutd
     });
   }
 
-  /** Один прохід: усі нові зміни до кінця журналу. Повертає кількість оброблених змін. */
   async pollOnce(): Promise<void> {
     let since = await this.cursor();
     if (since > 0) {
       const last = await this.orthanc.lastSeq();
       if (last < since) {
         this.log.warn(
-          `Журнал змін Orthanc коротший за курсор (${last} < ${since}) — базу Orthanc скинуто, читаю з початку`,
+          `Журнал змін Orthanc коротший за курсор (${last} < ${since}): базу Orthanc скинуто, читаю з початку`,
         );
         since = 0;
         await this.saveCursor(0);

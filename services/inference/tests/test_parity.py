@@ -1,21 +1,3 @@
-"""Паритет сервісу з еталонними відповідями дослідницького API (етап A, `mediscan export-golden`).
-
-GOLDEN_DIR — тека з manifest.json і підтеками входів (input.*, response.json, preprocessed.npy, logits.npy,
-probs.npy, cam_<id>.npy, heatmap_<id>.jpg). Не задано — тест пропускається.
-
-Допуски (з таску; не послаблювати без узгодження):
-  тензор після препроцесингу max|Δ| ≤ 1e-4; probs max|Δ| ≤ 1e-4; is_detected і level — точно;
-  текст звіту і removed_sentences — точно; heatmap — кореляція ≥ 0.99; input_warnings — точно.
-Додатково (суворіше за таск, з manifest.tolerances_suggested): logits ≤ 1e-4, ood_score ≤ 1e-4, unreliable — точно,
-порядок predictions — точно.
-
-Синтетичні еталони (synthetic_*): guard v2 (крок 1b) робить їх unreliable, тож звіт, input_warnings,
-unreliable і ood_score для них звіряються з tests/golden_v2/; решта — з v1. Реальні знімки val — повністю з v1.
-
-Heatmap перевіряється двічі: маска CAM проти cam_<id>.npy (числа) і PNG з /v1/heatmap проти heatmap_<id>.jpg
-(готове зображення; JPEG еталона стиснений із втратами, тож тут лише кореляція).
-"""
-
 from __future__ import annotations
 
 import json
@@ -50,7 +32,7 @@ def _items():
 def corr(a: np.ndarray, b: np.ndarray) -> float:
     a = np.asarray(a, np.float64).ravel()
     b = np.asarray(b, np.float64).ravel()
-    if a.std() == 0 or b.std() == 0:  # стала карта: кореляція не визначена, рахуємо збіг
+    if a.std() == 0 or b.std() == 0:
         return 1.0 if np.allclose(a, b, atol=1e-6) else 0.0
     return float(np.corrcoef(a, b)[0, 1])
 
@@ -68,15 +50,12 @@ def test_parity(item, service, client):
     data = path.read_bytes()
     ref = json.loads((gdir / "response.json").read_text(encoding="utf-8"))
     row = {"id": item["id"]}
-    # Guard v2 (крок 1b) свідомо змінив відповідь на синтетичних входах: поля захисту й звіт беруться з
-    # очікуваної відповіді v2, усе інше (тензор, logits, probs, рішення, CAM) — як і раніше, з v1.
     v2 = V2 / f"{item['id']}.json"
     if v2.exists():
         ref_v2 = json.loads(v2.read_text(encoding="utf-8"))
         ref.update({k: ref_v2[k] for k in V2_FIELDS})
         row["id"] += " (v2)"
 
-    # ---- тензор, logits, ймовірності (кроки сервісу без HTTP)
     b = service.bundle
     x = preprocess(service.decode(data), b.spec)
     row["x"] = float(np.max(np.abs(x - np.load(gdir / "preprocessed.npy"))))
@@ -85,7 +64,6 @@ def test_parity(item, service, client):
     probs = calibrate(out["logits"], b.calib, b.names)[0]
     row["probs"] = float(np.max(np.abs(probs - np.load(gdir / "probs.npy"))))
 
-    # ---- відповідь /v1/analyze
     r = client.post("/v1/analyze", files={"file": (path.name, data)})
     assert r.status_code == 200, r.text
     res = r.json()
@@ -108,7 +86,6 @@ def test_parity(item, service, client):
     else:
         row["ood"] = abs(res["ood_score"] - ref["ood_score"])
 
-    # triage: є, узгоджений з ймовірностями, рішення відповідає правилу
     t = res["triage"]
     nf = b.names.index("No Finding")
     assert t is not None and t["target_sensitivity"] == 0.95
@@ -116,7 +93,6 @@ def test_parity(item, service, client):
     expected_decision = "deferrable" if (t["score"] < t["threshold"] and not res["unreliable"]) else "review"
     assert t["decision"] == expected_decision
 
-    # ---- heatmap: маска CAM і PNG з /v1/heatmap
     cam_corrs, cam_diffs, png_corrs = [], [], []
     for cid in item["cam_classes"]:
         _, cam = service.cam(data, cid)
@@ -132,7 +108,6 @@ def test_parity(item, service, client):
         png_corrs.append(corr(png, jpg))
     row["cam_corr"], row["cam_maxdiff"], row["png_corr"] = min(cam_corrs), max(cam_diffs), min(png_corrs)
 
-    # ---- вердикт
     checks = [
         (row["x"] <= TOL_X, f"препроцесинг max|Δ| {row['x']:.2e} > {TOL_X}"),
         (row["logits"] <= TOL_LOGITS, f"logits max|Δ| {row['logits']:.2e} > {TOL_LOGITS}"),

@@ -7,7 +7,7 @@ export function me(over: Partial<Me['user']> = {}): Me {
       id: 'u1',
       login: 'radiolog1',
       roles: ['doctor'],
-      rolesUk: ['лікар'],
+      locale: 'uk',
       mustChangePassword: false,
       ...over,
     },
@@ -21,28 +21,36 @@ export function me(over: Partial<Me['user']> = {}): Me {
   };
 }
 
-const NAMES: [string, string][] = [
-  ['Atelectasis', 'Ателектаз'],
-  ['Cardiomegaly', 'Кардіомегалія'],
-  ['Consolidation', 'Консолідація'],
-  ['Edema', 'Набряк легень'],
-  ['Enlarged Cardiomediastinum', 'Розширення середостіння'],
-  ['Fracture', 'Перелом'],
-  ['Lung Lesion', 'Ураження легень'],
-  ['Lung Opacity', 'Затемнення в легенях'],
-  ['No Finding', 'Без патологій'],
-  ['Pleural Effusion', 'Плевральний випіт'],
-  ['Pleural Other', 'Інші плевральні патології'],
-  ['Pneumonia', 'Пневмонія'],
-  ['Pneumothorax', 'Пневмоторакс'],
-  ['Support Devices', 'Медичні пристрої'],
+const NAMES = [
+  'Atelectasis',
+  'Cardiomegaly',
+  'Consolidation',
+  'Edema',
+  'Enlarged Cardiomediastinum',
+  'Fracture',
+  'Lung Lesion',
+  'Lung Opacity',
+  'No Finding',
+  'Pleural Effusion',
+  'Pleural Other',
+  'Pneumonia',
+  'Pneumothorax',
+  'Support Devices',
 ];
 
 export function predictions(over: Record<string, number> = {}): Prediction[] {
-  return NAMES.map(([en, uk], id) => {
+  return NAMES.map((en, id) => {
     const p = over[en] ?? 0.05;
     const level = p > 0.8 ? 'likely' : p > 0.5 ? 'possible' : 'unlikely';
-    return { id, name_en: en, name_uk: uk, probability: p, threshold: 0.5, is_detected: p > 0.5, level };
+    return {
+      id,
+      name_en: en,
+      probability: p,
+      threshold: 0.5,
+      is_detected: p > 0.5,
+      level,
+      risk_level: level,
+    };
   });
 }
 
@@ -55,13 +63,10 @@ export function item(over: Partial<StudyListItem> = {}): StudyListItem {
     receivedAt: new Date().toISOString(),
     studyDate: null,
     source: 'dicom',
-    sourceLabel: 'Апарат',
     status: 'done',
-    statusLabel: 'Новий',
     risk: 'high',
-    riskLabel: 'Першочергово',
     triage: { score: 0.96, threshold: 0.77, decision: 'review', targetSensitivity: 0.95 },
-    findings: [{ name_uk: 'Пневмоторакс', name_en: 'Pneumothorax', level: 'likely', probability: 0.86 }],
+    findings: [{ name_en: 'Pneumothorax', level: 'likely', probability: 0.86, critical: true }],
     warningsCount: 0,
     warnings: [],
     reviewed: false,
@@ -71,7 +76,7 @@ export function item(over: Partial<StudyListItem> = {}): StudyListItem {
     unreliable: false,
     hasPrevious: true,
     viewPosition: 'PA',
-    viewLabel: 'PA',
+    viewCode: 'PA',
     ...over,
   };
 }
@@ -93,7 +98,8 @@ export function review(over: Partial<ReviewState> = {}): ReviewState {
     studyId: '11111111-1111-4111-8111-111111111111',
     verdicts: [],
     conclusion: null,
-    conclusionTemplate: 'Ймовірні ознаки: пневмоторакс.\nВисновок сформовано автоматично.',
+    conclusionTemplate: 'Ймовірні ознаки: пневмоторакс.',
+    templateLang: 'uk',
     confirmed: null,
     updated: null,
     lock: { login: 'radiolog1', until: new Date(Date.now() + 600_000).toISOString(), mine: true },
@@ -130,7 +136,8 @@ export function detail(over: Partial<StudyDetail> = {}): StudyDetail {
       viewPosition: 'PA',
       dicom: {},
     },
-    summaryUk: 'Ймовірні ознаки: пневмоторакс.\nВисновок сформовано автоматично.',
+    summary: 'Ймовірні ознаки: пневмоторакс.',
+    summaryNote: 'Висновок сформовано автоматично.',
     reportEn: {
       text: 'Small left apical pneumothorax.\nNo pneumothorax.',
       sentences: ['Small left apical pneumothorax.', 'No pneumothorax.'],
@@ -139,12 +146,10 @@ export function detail(over: Partial<StudyDetail> = {}): StudyDetail {
           index: 1,
           sentence: 'No pneumothorax.',
           classes: ['Pneumothorax'],
-          classesUk: ['Пневмоторакс'],
           reason: 'contradicts_likely',
         },
       ],
       removedSentences: [],
-      note: 'Згенеровано моделлю, потребує перевірки',
     },
     previous: {
       id: '22222222-2222-4222-8222-222222222222',
@@ -157,33 +162,29 @@ export function detail(over: Partial<StudyDetail> = {}): StudyDetail {
     },
     dynamics: {
       previousUnreliable: false,
-      warning: 'Різні проєкції (AP/PA): порівняння розміру серця і середостіння некоректне',
+      warning: 'different_views',
       previousView: 'AP',
       currentView: 'PA',
       rows: [
         {
           id: 0,
           name_en: 'Atelectasis',
-          name_uk: 'Ателектаз',
           previous: 0.47,
           current: 0.66,
           delta: 0.19,
           previousLevel: 'unlikely',
           currentLevel: 'possible',
           label: 'increased',
-          labelUk: 'посилилось',
         },
         {
           id: 1,
           name_en: 'Cardiomegaly',
-          name_uk: 'Кардіомегалія',
           previous: 0.12,
           current: 0.08,
           delta: -0.04,
           previousLevel: 'unlikely',
           currentLevel: 'unlikely',
           label: 'not_comparable',
-          labelUk: 'не порівнюється',
         },
       ],
     },

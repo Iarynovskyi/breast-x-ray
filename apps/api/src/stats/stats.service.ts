@@ -1,23 +1,23 @@
 import { BadRequestException, Inject, Injectable } from '@nestjs/common';
 
-import { RISK_LABEL_UK } from '../analysis/risk';
 import { type AuditActor, AuditService } from '../audit/audit.service';
 import { studyLabel, tzOffsetMinutes, zonedWallTimeToUtc } from '../common/format';
 import type { Prediction } from '../common/types';
-import { levelOf } from '../common/levels';
+import { levelForDisplay as levelOf } from '../common/levels';
 import { APP_CONFIG, type AppConfig } from '../config/config';
 import { median } from '../studies/studies.service';
 import { PrismaService } from '../prisma/prisma.service';
+import { apiError } from '../common/api-error';
+import { className, DEFAULT_LANG, type Lang, t } from '../i18n/messages';
 
 const NO_FINDING = 'No Finding';
 const NOT_PATHOLOGY = new Set([NO_FINDING, 'Support Devices']);
-/** Згода нижче цього порогу підсвічується. */
 export const LOW_AGREEMENT = 0.85;
 const DAY = 86_400_000;
 
 export interface Period {
-  from: string; // YYYY-MM-DD (пояс лікарні), включно
-  to: string; // включно
+  from: string;
+  to: string;
 }
 
 export interface StatsDto {
@@ -28,21 +28,18 @@ export interface StatsDto {
     analyzed: number;
     deferrable: number;
     share: number | null;
-    /** Відкладені, які лікар оцінив (є хоч одна оцінка або підтвердження). */
     reviewed: number;
-    /** З них лікар визнав патологічними: «не згоден» з «Без патологій» або «згоден» з патологією «ймовірно» / «можливо». */
     pathological: number;
     pathologicalStudies: string[];
   };
   agreement: { agree: number; total: number; share: number | null };
   byDay: { date: string; high: number; mid: number; low: number; other: number }[];
-  byClass: { className: string; nameUk: string; agree: number; total: number; share: number; low: boolean }[];
+  byClass: { className: string; agree: number; total: number; share: number; low: boolean }[];
   settings: { thresholdMethod: string; triageTarget: number | null; studies: number }[];
 }
 
 const pad = (n: number) => String(n).padStart(2, '0');
 
-/** Студії, оцінки й аналізи за період — статистика лікаря / адміністратора. Даних пацієнта тут немає. */
 @Injectable()
 export class StatsService {
   constructor(
@@ -51,23 +48,23 @@ export class StatsService {
     private readonly audit: AuditService,
   ) {}
 
-  /** Дата YYYY-MM-DD у поясі лікарні для моменту. */
   localDate(d: Date): string {
     const w = new Date(d.getTime() + tzOffsetMinutes(this.config.HOSPITAL_TZ, d.getTime()) * 60_000);
     return `${w.getUTCFullYear()}-${pad(w.getUTCMonth() + 1)}-${pad(w.getUTCDate())}`;
   }
 
-  /** Межі періоду в UTC: [початок дня from, початок дня після to) у поясі лікарні. */
   range(p: Period): { start: Date; end: Date; days: string[] } {
     const parse = (s: string) => {
       const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(s);
-      if (!m) throw new BadRequestException('Дати періоду: YYYY-MM-DD');
+      if (!m) throw new BadRequestException(apiError('STATS_BAD_DATE', 'Period dates: YYYY-MM-DD'));
       return Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
     };
     const a = parse(p.from);
     const b = parse(p.to);
-    if (b < a) throw new BadRequestException('Початок періоду пізніше за кінець');
-    if (b - a > 366 * DAY) throw new BadRequestException('Період — не довше за рік');
+    if (b < a) throw new BadRequestException(apiError('STATS_BAD_RANGE', 'The period starts after it ends'));
+    if (b - a > 366 * DAY) {
+      throw new BadRequestException(apiError('STATS_RANGE_TOO_LONG', 'The period must not exceed a year'));
+    }
     const days: string[] = [];
     for (let t = a; t <= b; t += DAY) {
       const d = new Date(t);
@@ -101,7 +98,7 @@ export class StatsService {
     const pathological: string[] = [];
     let agree = 0;
     let total = 0;
-    const cls = new Map<string, { className: string; nameUk: string; agree: number; total: number }>();
+    const cls = new Map<string, { className: string; agree: number; total: number }>();
     const settings = new Map<
       string,
       { thresholdMethod: string; triageTarget: number | null; studies: number }
@@ -137,7 +134,6 @@ export class StatsService {
         if (a.triageDecision === 'deferrable') {
           deferrable++;
           if (verdicts.length || s.review?.confirmedAt) deferrableReviewed++;
-          // головна метрика безпеки сортування: відкладений знімок, де лікар побачив патологію
           const found = verdicts.some((v) => {
             if (v.className === NO_FINDING) return v.verdict === 'disagree';
             if (NOT_PATHOLOGY.has(v.className) || v.verdict !== 'agree') return false;
@@ -153,7 +149,6 @@ export class StatsService {
         if (v.verdict === 'agree') agree++;
         const c = cls.get(v.className) ?? {
           className: v.className,
-          nameUk: byName.get(v.className)?.name_uk ?? v.className,
           agree: 0,
           total: 0,
         };
@@ -193,16 +188,16 @@ export class StatsService {
     };
   }
 
-  /**
-   * CSV для оцінки моделі на реальних випадках: рядок на оцінений стан. Без PatientID, імен і внутрішнього номера
-   * пацієнта; замість тексту коментаря — лише ознака, що він є. Експорт — у журнал.
-   */
-  async verdictsCsv(p: Period, by: AuditActor, ip: string | null): Promise<{ csv: string; rows: number }> {
+  async verdictsCsv(
+    p: Period,
+    by: AuditActor,
+    ip: string | null,
+    lang: Lang = DEFAULT_LANG,
+  ): Promise<{ csv: string; rows: number }> {
     const { studies } = await this.load(p);
     const head = [
       'study_number',
       'class',
-      'class_uk',
       'model_level',
       'probability',
       'threshold',
@@ -216,6 +211,7 @@ export class StatsService {
       'risk',
       'received_at',
       'confirmed',
+      'text',
     ];
     const lines = [head.join(',')];
     let rows = 0;
@@ -228,7 +224,6 @@ export class StatsService {
           [
             String(s.number),
             v.className,
-            pr?.name_uk ?? '',
             pr ? levelOf(pr) : '',
             pr ? pr.probability.toFixed(4) : '',
             pr ? pr.threshold.toFixed(4) : '',
@@ -239,9 +234,10 @@ export class StatsService {
             s.analysis?.modelVersion ?? '',
             s.analysis?.thresholdMethod ?? '',
             s.analysis?.triageTarget?.toString() ?? '',
-            s.risk ? RISK_LABEL_UK[s.risk] : '',
+            s.risk ?? '',
             this.localDate(s.receivedAt),
             s.review?.confirmedAt ? '1' : '0',
+            `${className(lang, v.className)}: ${pr ? t(lang, `level.${levelOf(pr)}`) : '-'} → ${t(lang, `verdict.${v.verdict}` as 'verdict.agree')}`,
           ]
             .map(csvCell)
             .join(','),
@@ -252,17 +248,16 @@ export class StatsService {
     await this.audit.record({
       action: 'stats_exported',
       user: by,
-      details: { from: p.from, to: p.to, rows, kind: 'verdicts_csv' },
+      details: { from: p.from, to: p.to, rows, kind: 'verdicts_csv', lang },
       ip,
     });
-    // BOM — щоб Excel відкрив кирилицю як UTF-8
     return { csv: `\uFEFF${lines.join('\r\n')}\r\n`, rows };
   }
 }
 
-/** Комірка CSV (RFC 4180): лапки, якщо є кома, лапки або перенос рядка; формули не виконуються в Excel. */
 export function csvCell(v: string): string {
   let s = v;
+  // Захист від виконання формул в Excel
   if (/^[=+\-@\t\r]/.test(s)) s = `'${s}`;
   return /[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
 }

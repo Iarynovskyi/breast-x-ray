@@ -26,7 +26,7 @@ describe('попередній знімок для динаміки (dynamics/pr
     expect(links.get('s3')).toBe('s1');
   });
 
-  it('пропускаються без аналізу, в аналізі, з помилкою; підтверджений (reviewed) — придатний', () => {
+  it('пропускаються без аналізу, в аналізі, з помилкою; підтверджений (reviewed): придатний', () => {
     const chain = [
       study('ok', { status: 'reviewed' }),
       study('queued', { status: 'received', analysisId: null }),
@@ -40,12 +40,12 @@ describe('попередній знімок для динаміки (dynamics/pr
       expect(links.get(id)).toBe('ok');
   });
 
-  it('лише ненадійні раніше — попереднього немає (hasPrevious = false)', () => {
+  it('лише ненадійні раніше: попереднього немає (hasPrevious = false)', () => {
     const links = previousLinks([study('u1', { status: 'unreliable', unreliable: true }), study('cur')]);
     expect(links.get('cur')).toBeNull();
   });
 
-  it('хронологія — за датою з DICOM, а не за порядком надходження', () => {
+  it('хронологія: за датою з DICOM, а не за порядком надходження', () => {
     const late = study('late', { studyDate: new Date('2026-11-18T10:00:00Z') });
     const early = study('early', { studyDate: new Date('2026-11-01T10:00:00Z') });
     const links = previousLinks([late, early]);

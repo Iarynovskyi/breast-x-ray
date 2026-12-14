@@ -1,13 +1,14 @@
 import { useState } from 'react';
+import { useTranslation } from 'react-i18next';
 
 import type { StudyDetail } from '../../api/types';
-import { pct, timeLabel } from '../../lib/format';
+import { className, pct, timeLabel } from '../../lib/format';
 import { DynamicsBadge } from '../badges';
 
 const VISIBLE = 5;
 
-/** «Динаміка»: зміна ймовірностей станів порівняно з попереднім знімком того самого пацієнта. */
 export function DynamicsCard({ s }: { s: StudyDetail }) {
+  const { t } = useTranslation('study');
   const [all, setAll] = useState(false);
   const box: React.CSSProperties = {
     background: 'var(--ms-surface)',
@@ -20,11 +21,9 @@ export function DynamicsCard({ s }: { s: StudyDetail }) {
   };
   if (!s.previous) {
     return (
-      <section aria-label="Динаміка" style={box}>
-        <span style={{ fontWeight: 700 }}>Динаміка</span>
-        <span style={{ fontSize: 13, color: 'var(--ms-muted)' }}>
-          Попередніх знімків цього пацієнта немає.
-        </span>
+      <section aria-label={t('dynamics.region')} style={box}>
+        <span style={{ fontWeight: 700 }}>{t('dynamics.region')}</span>
+        <span style={{ fontSize: 13, color: 'var(--ms-muted)' }}>{t('dynamics.noPrevious')}</span>
       </section>
     );
   }
@@ -32,23 +31,22 @@ export function DynamicsCard({ s }: { s: StudyDetail }) {
   const prevWhen = timeLabel(s.previous.studyDate ?? s.previous.receivedAt);
   if (!d) {
     return (
-      <section aria-label="Динаміка" style={box}>
+      <section aria-label={t('dynamics.region')} style={box}>
         <span style={{ fontWeight: 700 }}>
-          Динаміка порівняно з {prevWhen} ({s.previous.numberLabel})
+          {t('dynamics.title', { when: prevWhen, number: s.previous.numberLabel })}
         </span>
         <span style={{ fontSize: 13, color: 'var(--ms-muted)' }}>
-          {s.analysis ? 'Попередній знімок ще не проаналізовано.' : 'З’явиться після аналізу.'}
+          {s.analysis ? t('dynamics.previousNotAnalyzed') : t('dynamics.afterAnalysis')}
         </span>
       </section>
     );
   }
-  // спершу змінені (нові, посилені, зменшені), потім «не порівнюється», потім без змін
   const changed = d.rows.filter((r) => r.label !== 'unchanged');
   const rows = all ? d.rows : (changed.length ? changed : d.rows).slice(0, VISIBLE);
   return (
-    <section aria-label="Динаміка" style={box}>
+    <section aria-label={t('dynamics.region')} style={box}>
       <span style={{ fontWeight: 700 }}>
-        Динаміка порівняно з {prevWhen} ({s.previous.numberLabel})
+        {t('dynamics.title', { when: prevWhen, number: s.previous.numberLabel })}
       </span>
       {d.warning && (
         <div
@@ -62,25 +60,25 @@ export function DynamicsCard({ s }: { s: StudyDetail }) {
             fontSize: 13,
           }}
         >
-          {d.warning}
-          {d.previousView && d.currentView && ` (було ${d.previousView}, зараз ${d.currentView}).`}
+          {t(`dynamics.warning.${d.warning}`, { defaultValue: d.warning })}
+          {d.previousView &&
+            d.currentView &&
+            t('dynamics.views', { before: d.previousView, now: d.currentView })}
         </div>
       )}
       {d.previousUnreliable && (
-        <span style={{ fontSize: 12, color: 'var(--ms-unrel-fg)' }}>
-          Попередній знімок ненадійний — порівняння лише довідкове.
-        </span>
+        <span style={{ fontSize: 12, color: 'var(--ms-unrel-fg)' }}>{t('dynamics.previousUnreliable')}</span>
       )}
       {changed.length === 0 && !all && (
-        <span style={{ fontSize: 13, color: 'var(--ms-muted)' }}>Суттєвих змін ймовірностей немає.</span>
+        <span style={{ fontSize: 13, color: 'var(--ms-muted)' }}>{t('dynamics.noChanges')}</span>
       )}
       {rows.map((r) => (
         <div key={r.id} style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13 }}>
-          <span style={{ flex: 1 }}>{r.name_uk}</span>
+          <span style={{ flex: 1 }}>{className(r.name_en)}</span>
           <span style={{ color: 'var(--ms-muted)' }}>
             {pct(r.previous)} → {pct(r.current)}
           </span>
-          <DynamicsBadge label={r.label} text={r.labelUk} />
+          <DynamicsBadge label={r.label} />
         </div>
       ))}
       <button
@@ -97,11 +95,9 @@ export function DynamicsCard({ s }: { s: StudyDetail }) {
           padding: 0,
         }}
       >
-        {all ? 'Лише зміни' : `Усі ${d.rows.length} станів`}
+        {all ? t('dynamics.onlyChanges') : t('dynamics.all', { count: d.rows.length })}
       </button>
-      <span style={{ color: 'var(--ms-faint)', fontSize: 12 }}>
-        Порівнюються ймовірності моделі, а не самі знімки. Пороги змін (±15 п. п.) — евристика.
-      </span>
+      <span style={{ color: 'var(--ms-faint)', fontSize: 12 }}>{t('dynamics.note')}</span>
     </section>
   );
 }

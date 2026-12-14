@@ -1,3 +1,4 @@
+import { useTranslation } from 'react-i18next';
 import { Skeleton } from '@mantine/core';
 import { lazy, type ReactNode, Suspense } from 'react';
 import { BrowserRouter, Route, Routes } from 'react-router';
@@ -15,22 +16,21 @@ import { UploadPage } from './pages/UploadPage';
 import { UploadViewPage } from './pages/UploadViewPage';
 import { WorklistPage } from './pages/WorklistPage';
 
-// окремі частини бандла: картка (переглядач), статистика (графіки), адміністрування, телефон, «Про систему»
 const StudyPage = lazy(() => import('./pages/StudyPage').then((m) => ({ default: m.StudyPage })));
 const StatsPage = lazy(() => import('./pages/StatsPage').then((m) => ({ default: m.StatsPage })));
 const AdminPage = lazy(() => import('./pages/AdminPage').then((m) => ({ default: m.AdminPage })));
 const MobilePage = lazy(() => import('./pages/MobilePage').then((m) => ({ default: m.MobilePage })));
 const AboutPage = lazy(() => import('./pages/AboutPage').then((m) => ({ default: m.AboutPage })));
 
-/** Поки вантажиться частина бандла — скелетон замість «стрибка». */
 function Lazy({ children }: { children: ReactNode }) {
+  const { t } = useTranslation();
   return (
     <Suspense
       fallback={
         <div
           style={{ padding: 28, display: 'flex', flexDirection: 'column', gap: 14 }}
           aria-busy="true"
-          aria-label="Завантаження сторінки"
+          aria-label={t('loadingPage')}
         >
           <Skeleton height={28} width={260} />
           <Skeleton height={120} />
@@ -44,16 +44,16 @@ function Lazy({ children }: { children: ReactNode }) {
 }
 
 function NotFound() {
+  const { t } = useTranslation();
   return (
     <div style={{ padding: 28, display: 'flex', flexDirection: 'column', gap: 12 }}>
-      <h1 style={{ margin: 0, fontSize: 20 }}>Сторінку не знайдено</h1>
-      <a href="/">До робочого списку</a>
+      <h1 style={{ margin: 0, fontSize: 20 }}>{t('notFound.title')}</h1>
+      <a href="/">{t('notFound.toWorklist')}</a>
       <Disclaimer />
     </div>
   );
 }
 
-/** Частина застосунку після входу: живі оновлення (SSE) і стеження за тайм-аутом сесії. */
 function SignedIn() {
   const live = useLiveEvents();
   return (

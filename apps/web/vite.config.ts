@@ -2,7 +2,6 @@
 import react from '@vitejs/plugin-react';
 import { defineConfig } from 'vite';
 
-// Режим розробки: /api проксіюється на локальний api (pnpm dev:api, порт 3000), зокрема SSE /api/events.
 export default defineConfig({
   plugins: [react()],
   server: {

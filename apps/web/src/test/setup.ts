@@ -1,6 +1,5 @@
 import '@testing-library/jest-dom/vitest';
 
-// jsdom не має цих API, а Mantine / переглядач їх використовують
 class ResizeObserverStub {
   observe() {}
   unobserve() {}
@@ -20,4 +19,12 @@ Object.defineProperty(window, 'matchMedia', {
     removeEventListener: () => {},
     dispatchEvent: () => false,
   }),
+});
+
+import i18n from '../i18n';
+
+beforeEach(async () => {
+  localStorage.setItem('ms-lang', 'uk');
+  sessionStorage.clear();
+  await i18n.changeLanguage('uk');
 });

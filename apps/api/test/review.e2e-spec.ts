@@ -1,7 +1,3 @@
-/**
- * e2e: рецензія лікаря («В роботі», перехоплення, 409, скасування з причиною), робочий список (статуси, «сховати
- * переглянуті», медіана), PDF. PostgreSQL і Redis — справжні; Orthanc і модель — моки.
- */
 import type { INestApplication } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import { Redis } from 'ioredis';
@@ -14,7 +10,9 @@ import { OrthancPoller } from '../src/orthanc/orthanc.poller';
 import { PrismaService } from '../src/prisma/prisma.service';
 import { type Client, ensureUser, loginAs } from './auth-helpers';
 import { resetTables } from './db';
-import { SUMMARY_NOTE_UK } from '../src/summary/summary';
+import { summaryNote } from '../src/summary/summary';
+
+const SUMMARY_NOTE = summaryNote('en');
 import { testEnv } from './env';
 import { FakeInference, FakeOrthanc } from './mocks';
 
@@ -59,7 +57,6 @@ async function addAndAnalyze(patientId: string, scenario: string): Promise<strin
   return st!.id;
 }
 
-/** Текст PDF (шрифт вбудовано з ToUnicode — текст можна витягти так само, як це зробить пошук у переглядачі). */
 async function pdfText(buf: Buffer): Promise<string> {
   const { extractText, getDocumentProxy } = await import('unpdf');
   const pdf = await getDocumentProxy(new Uint8Array(buf));
@@ -147,11 +144,11 @@ describe('«В роботі»', () => {
     const st = (await api(doc1).post(`/api/studies/${high}/lock`, { mode: 'open' }).expect(200)).body;
     expect(st.lock).toMatchObject({ login: 'doc1', mine: true });
     expect(st.editable).toBe(true);
-    expect(st.conclusionTemplate).toContain('Ймовірні ознаки');
+    expect(st.conclusionTemplate).toContain('Likely signs');
+    expect(st.templateLang).toBe('en');
     const row = (await api(doc2).get('/api/studies').expect(200)).body.items.find(
       (s: { id: string }) => s.id === high,
     );
-    expect(row.statusLabel).toBe('В роботі · doc1');
     expect(row.lock.login).toBe('doc1');
     expect((await audit('study_opened', high)).map((r) => r.login)).toEqual(['doc1']);
     expect(events.some((e) => e.type === 'study.updated' && e.studyId === high)).toBe(true);
@@ -161,12 +158,12 @@ describe('«В роботі»', () => {
     const st = (await api(doc2).post(`/api/studies/${high}/lock`, { mode: 'open' }).expect(200)).body;
     expect(st.lock).toMatchObject({ login: 'doc1', mine: false });
     expect(st.editable).toBe(false);
-    expect(st.readOnlyReason).toBe('Дослідження в роботі в лікаря doc1');
+    expect(st.readOnlyReason).toBe('locked');
     const card = (await api(doc2).get(`/api/studies/${high}`).expect(200)).body;
     expect(card.review.lock.login).toBe('doc1');
 
     const blocked = await api(doc2).put(`/api/studies/${high}/review`, { conclusion: 'x' }).expect(409);
-    expect(blocked.body.message).toMatch(/в роботі в лікаря doc1/);
+    expect(blocked.body).toMatchObject({ code: 'REVIEW_LOCKED', params: { login: 'doc1' } });
 
     const taken = (await api(doc2).post(`/api/studies/${high}/lock`, { mode: 'takeover' }).expect(200)).body;
     expect(taken.lock).toMatchObject({ login: 'doc2', mine: true });
@@ -174,7 +171,6 @@ describe('«В роботі»', () => {
     expect(t.login).toBe('doc2');
     expect(t.details).toMatchObject({ from: 'doc1' });
 
-    // doc1 ще має відкриту картку: продовження не відбирає дослідження назад
     const renew = (await api(doc1).post(`/api/studies/${high}/lock`, { mode: 'renew' }).expect(200)).body;
     expect(renew.lock.login).toBe('doc2');
     expect(renew.editable).toBe(false);
@@ -190,9 +186,9 @@ describe('«В роботі»', () => {
       (s: { id: string }) => s.id === high,
     );
     expect(row.lock).toBeNull();
-    expect(row.statusLabel).toBe('Новий');
+    expect(row.status).toBe('done');
     await api(doc2).post(`/api/studies/${high}/lock`, { mode: 'open' }).expect(200);
-    await api(doc1).del(`/api/studies/${high}/lock`).expect(204); // чуже — не звільняє
+    await api(doc1).del(`/api/studies/${high}/lock`).expect(204);
     expect((await api(doc1).get(`/api/studies/${high}/review`)).body.lock.login).toBe('doc2');
     await api(doc2).del(`/api/studies/${high}/lock`).expect(204);
     expect((await api(doc1).get(`/api/studies/${high}/review`)).body.lock).toBeNull();
@@ -200,7 +196,7 @@ describe('«В роботі»', () => {
 });
 
 describe('чернетка', () => {
-  it('оцінки й висновок зберігаються; коментар — лише до «не згоден»; валідація', async () => {
+  it('оцінки й висновок зберігаються; коментар, лише до «не згоден»; валідація', async () => {
     const st = (
       await api(doc2)
         .put(`/api/studies/${high}/review`, {
@@ -219,7 +215,7 @@ describe('чернетка', () => {
     ]);
     expect(st.conclusion).toBe('Плевральний випіт ліворуч. Пневмоторакс не підтверджую.');
     expect(st.updated.login).toBe('doc2');
-    expect(st.lock.login).toBe('doc2'); // збереження бере «В роботі»
+    expect(st.lock.login).toBe('doc2');
 
     await api(doc2)
       .put(`/api/studies/${high}/review`, { verdicts: [{ classId: 20, verdict: 'agree' }] })
@@ -238,12 +234,10 @@ describe('чернетка', () => {
     await api(doc2)
       .put(`/api/studies/${high}/review`, { conclusion: 'x'.repeat(4001) })
       .expect(400);
-    // часткове збереження: лише висновок — оцінки лишаються
     const st2 = (
       await api(doc2).put(`/api/studies/${high}/review`, { conclusion: 'Висновок v2' }).expect(200)
     ).body;
     expect(st2.verdicts).toHaveLength(2);
-    // журнал — агреговано: кілька автозбережень -> один review_saved
     const saved = await audit('review_saved', high);
     expect(saved).toHaveLength(1);
     expect(saved[0].details).toMatchObject({ agree: 1, disagree: 1 });
@@ -257,7 +251,7 @@ describe('чернетка', () => {
 });
 
 describe('підтвердження', () => {
-  it('«Підтвердити» -> «Переглянуто»; повторне іншим лікарем — 409 з поясненням; редагування закрите', async () => {
+  it('«Підтвердити» -> «Переглянуто»; повторне іншим лікарем: 409 з поясненням; редагування закрите', async () => {
     const before = (await api(doc1).get('/api/studies/summary').expect(200)).body;
     const st = (
       await api(doc2)
@@ -270,21 +264,22 @@ describe('підтвердження', () => {
     expect(st.canUnconfirm).toBe(true);
 
     const again = await api(doc1).post(`/api/studies/${high}/review/confirm`, {}).expect(409);
-    expect(again.body.message).toMatch(/^Висновок уже підтвердив doc2 о \d{2}:\d{2}\./);
+    expect(again.body.message).toMatch(/^The conclusion was already confirmed by doc2 at \d{2}:\d{2}\./);
+    expect(again.body).toMatchObject({ code: 'REVIEW_ALREADY_CONFIRMED', params: { login: 'doc2' } });
     await api(doc2).put(`/api/studies/${high}/review`, { conclusion: 'інше' }).expect(409);
 
     const list = (await api(doc1).get('/api/studies').expect(200)).body.items as {
       id: string;
-      statusLabel: string;
+      status: string;
       reviewed: boolean;
       reviewedBy: string;
     }[];
     const row = list.find((s) => s.id === high)!;
-    expect(row).toMatchObject({ statusLabel: 'Переглянуто', reviewed: true, reviewedBy: 'doc2' });
-    expect(list.at(-1)!.id).toBe(high); // переглянуті — в кінці
+    expect(row).toMatchObject({ status: 'reviewed', reviewed: true, reviewedBy: 'doc2' });
+    expect(list.at(-1)!.id).toBe(high);
 
     const after = (await api(doc1).get('/api/studies/summary').expect(200)).body;
-    expect(after.byRisk.high).toBe(before.byRisk.high - 1); // «Першочергово» — лише непереглянуті
+    expect(after.byRisk.high).toBe(before.byRisk.high - 1);
     expect(after.reviewed24h).toBe(1);
     expect(after.medianToReviewHighCount).toBe(1);
     expect(after.medianToReviewHighMin).toBeGreaterThanOrEqual(0);
@@ -304,11 +299,11 @@ describe('підтвердження', () => {
     const other = await api(doc1)
       .post(`/api/studies/${high}/review/unconfirm`, { reason: 'Помилка в оцінці' })
       .expect(403);
-    expect(other.body.message).toMatch(/лише лікар, який підтвердив \(doc2\)/);
+    expect(other.body).toMatchObject({ code: 'REVIEW_UNCONFIRM_NOT_OWNER', params: { login: 'doc2' } });
     const noReason = await api(doc2)
       .post(`/api/studies/${high}/review/unconfirm`, { reason: ' ' })
       .expect(400);
-    expect(String(noReason.body.message)).toMatch(/причину/);
+    expect(noReason.body.code).toBe('REVIEW_REASON_TOO_SHORT');
 
     const st = (
       await api(doc2)
@@ -317,14 +312,13 @@ describe('підтвердження', () => {
     ).body;
     expect(st.confirmed).toBeNull();
     expect(st.editable).toBe(true);
-    expect(st.conclusion).toBe('Плевральний випіт ліворуч.'); // висновок і оцінки лишаються
+    expect(st.conclusion).toBe('Плевральний випіт ліворуч.');
     const study = await prisma().study.findUniqueOrThrow({ where: { id: high } });
     expect(study.status).toBe('done');
     expect(study.reviewedAt).toBeNull();
     const rec = (await audit('review_unconfirmed', high)).at(-1)!;
     expect(rec.details).toMatchObject({ reason: 'Додаю коментар до пневмотораксу', confirmedBy: 'doc2' });
 
-    // понад 24 год: автор — 403, адмін-лікар — можна
     await api(doc2).post(`/api/studies/${high}/review/confirm`, {}).expect(200);
     await prisma().review.update({
       where: { studyId: high },
@@ -333,7 +327,7 @@ describe('підтвердження', () => {
     const late = await api(doc2)
       .post(`/api/studies/${high}/review/unconfirm`, { reason: 'Запізно, але треба' })
       .expect(403);
-    expect(late.body.message).toMatch(/Минуло понад 24 год/);
+    expect(late.body.code).toBe('REVIEW_UNCONFIRM_EXPIRED');
     await api(admDoc)
       .post(`/api/studies/${high}/review/unconfirm`, { reason: 'Скасування адміністратором' })
       .expect(200);
@@ -355,7 +349,7 @@ describe('підтвердження', () => {
     expect((await prisma().study.findUniqueOrThrow({ where: { id: unrel } })).status).toBe('unreliable');
   });
 
-  it('аналіз не вдався: перегляд без моделі — лише висновок; без висновку — 400', async () => {
+  it('аналіз не вдався: перегляд без моделі, лише висновок; без висновку: 400', async () => {
     await api(doc1)
       .put(`/api/studies/${failed}/review`, { verdicts: [{ classId: 0, verdict: 'agree' }] })
       .expect(400);
@@ -373,8 +367,7 @@ describe('підтвердження', () => {
 describe('PDF', () => {
   it('лише для підтвердженого і лише лікарю', async () => {
     const notYet = await api(doc1).get(`/api/studies/${high}/report.pdf`).expect(409);
-    expect(notYet.body.message).toBe('PDF доступний лише для дослідження з підтвердженим висновком');
-    // після скасування адміном «В роботі» в нього: doc1 бере дослідження на себе і підтверджує
+    expect(notYet.body.code).toBe('PDF_NOT_CONFIRMED');
     await api(doc1).post(`/api/studies/${high}/review/confirm`, {}).expect(409);
     await api(doc1).post(`/api/studies/${high}/lock`, { mode: 'takeover' }).expect(200);
     await api(doc1).post(`/api/studies/${high}/review/confirm`, {}).expect(200);
@@ -383,7 +376,7 @@ describe('PDF', () => {
 
   it('генерується з кирилицею і потрібними даними; без PDF_PATIENT_DETAILS немає імені та ID пацієнта', async () => {
     const res = await api(doc1)
-      .get(`/api/studies/${high}/report.pdf?heatmap=9`)
+      .get(`/api/studies/${high}/report.pdf?heatmap=9&lang=uk`)
       .buffer(true)
       .parse(binary)
       .expect(200);
@@ -407,18 +400,68 @@ describe('PDF', () => {
       'Це складка шкіри',
       'Плевральний випіт ліворуч.',
       'Підтвердив: doc1',
+      'бал 0,80',
       'run_test · 01234567',
       reportId,
-      'Теплова карта: плевральний випіт',
-      'Не є медичним виробом. Остаточне рішення приймає лікар.',
+      'Теплова карта: плевральний випіт, 85%',
+      'Не є медичним виробом. Рішення приймає лікар.',
+      'Опис, згенерований моделлю (чернетка)',
+      'Small left pleural effusion.',
+      'There is no pleural effusion or pneumothorax. (суперечить класифікації)',
+      'Згенеровано моделлю автоматично; не перевірено лікарем, не є частиною висновку.',
     ]) {
-      expect(text).toContain(needle);
+      expect(text.replace(/\s+/g, ' ')).toContain(needle);
     }
+    const flat = text.replace(/\s+/g, ' ');
+    expect(flat.indexOf('Висновок лікаря')).toBeLessThan(flat.indexOf('Підтвердив: doc1'));
+    expect(flat.indexOf('Підтвердив: doc1')).toBeLessThan(flat.indexOf('Опис, згенерований моделлю'));
+    expect(flat).toContain('сторінка 1 з 1');
     expect(text).not.toMatch(/PATIENT-R|ANON|SIM-/);
     expect(body.toString('latin1')).not.toMatch(/PATIENT-R|ANON/);
     const rec = (await audit('pdf_exported', high)).at(-1)!;
     expect(rec.details).toMatchObject({ reportId, heatmapClass: 'Pleural Effusion', patientDetails: false });
     await api(doc1).get(`/api/studies/${high}/report.pdf?heatmap=99`).expect(400);
+  });
+
+  it('англійською: підписи перекладено, текст лікаря як написано; мова за замовчуванням з профілю', async () => {
+    const before = await prisma().analysis.findFirstOrThrow({
+      where: { studyId: high, supersededAt: null },
+    });
+    await prisma().analysis.update({
+      where: { id: before.id },
+      data: { modelVersion: 'run_059_convnext_small_photoaug_ft055 · ad3945f0' },
+    });
+    const en = await api(doc1).get(`/api/studies/${high}/report.pdf`).buffer(true).parse(binary).expect(200);
+    await prisma().analysis.update({
+      where: { id: before.id },
+      data: { modelVersion: before.modelVersion },
+    });
+    const text = await pdfText(en.body as Buffer);
+    for (const needle of [
+      'Sorting risk',
+      'Priority',
+      'Pleural effusion',
+      'AP (anteroposterior)',
+      'Not a medical device. The physician makes the final decision.',
+      'Плевральний випіт ліворуч.',
+      'Це складка шкіри',
+      'Model-generated report (draft)',
+      'There is no pleural effusion or pneumothorax. (contradicts the classification)',
+      'Generated automatically by the model; not reviewed by a physician and not part of the conclusion.',
+      'Heatmap: pleural effusion, 85%',
+      'page 1 of 1',
+    ]) {
+      expect(text.replace(/\s+/g, ' ')).toContain(needle);
+    }
+    expect(text).not.toContain('суперечить класифікації');
+    expect(text).not.toContain('Ризик сортування');
+    expect(text).toMatch(/P-\d{4}/);
+    expect(text).not.toMatch(/П-\d{4}/);
+    const stored = await prisma().patient.findMany();
+    expect(stored.every((p) => p.code.startsWith('П-'))).toBe(true);
+    const rec = (await audit('pdf_exported', high)).at(-1)!;
+    expect(rec.details).toMatchObject({ lang: 'en', heatmapClass: 'Pleural Effusion', modelReport: true });
+    await api(doc1).get(`/api/studies/${high}/report.pdf?lang=de`).expect(400);
   });
 
   it('PDF_PATIENT_DETAILS=true: ім’я та ID з Orthanc у PDF, але не в БД і не в журналі', async () => {
@@ -447,22 +490,240 @@ describe('PDF', () => {
     app = await startApp({ PDF_PATIENT_DETAILS: 'false' });
   });
 
-  it('шаблонний висновок без службового речення: у картці — окрема примітка, у PDF — лише колонтитул', async () => {
+  it('шаблонний висновок без службового речення: у картці окрема примітка, у PDF лише колонтитул', async () => {
     const c = await loginAs(app, 'doc1');
     const id = await addAndAnalyze('PATIENT-R4', 'high');
     const d = (await api(c).get(`/api/studies/${id}`).expect(200)).body;
-    expect(d.summaryNote).toBe(SUMMARY_NOTE_UK);
-    expect(d.summaryUk).not.toContain('сформовано автоматично');
+    expect(d.summaryNote).toBe(SUMMARY_NOTE);
+    expect(d.summary).not.toContain('generated automatically');
     await api(c).post(`/api/studies/${id}/lock`, { mode: 'open' }).expect(200);
-    // підтвердження без змін: висновок лікаря = шаблон, лише змістовні речення
     const st = (await api(c).post(`/api/studies/${id}/review/confirm`, {}).expect(200)).body;
-    expect(st.conclusion).toBe(d.summaryUk);
-    expect(st.conclusion).not.toContain('сформовано автоматично');
+    expect(st.conclusion).toBe(d.summary);
+    expect(st.conclusion).not.toContain('generated automatically');
     const res = await api(c).get(`/api/studies/${id}/report.pdf`).buffer(true).parse(binary).expect(200);
     const text = (await pdfText(res.body as Buffer)).replace(/\s+/g, ' ');
-    // одна сторінка, тож речення трапляється рівно раз — у колонтитулі, після ID звіту
-    expect(text.split(SUMMARY_NOTE_UK)).toHaveLength(2);
-    expect(text.indexOf(SUMMARY_NOTE_UK)).toBeGreaterThan(text.indexOf('ID звіту'));
-    expect(text).toContain('сторінка 1 з 1');
+    expect(text.split(SUMMARY_NOTE)).toHaveLength(2);
+    expect(text.indexOf(SUMMARY_NOTE)).toBeGreaterThan(text.indexOf('Report ID'));
+    expect(text).toContain('page 1 of 1');
+  });
+
+  it('шаблон, який лікар не змінював,: мовою PDF; змінений текст, як є', async () => {
+    const c = await loginAs(app, 'doc1');
+    const id = await addAndAnalyze('PATIENT-R5', 'high');
+    await api(c).post(`/api/studies/${id}/lock`, { mode: 'open' }).expect(200);
+    const st = (await api(c).post(`/api/studies/${id}/review/confirm`, {}).expect(200)).body;
+    const pdf = async (lang: string) =>
+      (
+        await pdfText(
+          (
+            await api(c)
+              .get(`/api/studies/${id}/report.pdf?lang=${lang}`)
+              .buffer(true)
+              .parse(binary)
+              .expect(200)
+          ).body as Buffer,
+        )
+      ).replace(/\s+/g, ' ');
+    expect(st.conclusion).toMatch(/^Likely signs: pleural effusion/);
+    const uk = await pdf('uk');
+    expect(uk).toContain('Ймовірні ознаки: плевральний випіт.');
+    expect(uk).not.toContain('Likely signs');
+    expect(await pdf('en')).toContain('Likely signs: pleural effusion.');
+    await api(c)
+      .post(`/api/studies/${id}/review/unconfirm`, { reason: 'Перевірка мови шаблону' })
+      .expect(200);
+    await api(c).post(`/api/studies/${id}/lock`, { mode: 'open' }).expect(200);
+    await api(c)
+      .post(`/api/studies/${id}/review/confirm`, { conclusion: `${st.conclusion}\nКонтроль через тиждень.` })
+      .expect(200);
+    const edited = await pdf('uk');
+    expect(edited).toContain('Likely signs: pleural effusion.');
+    expect(edited).toContain('Контроль через тиждень.');
+    expect(edited).not.toContain('Ймовірні ознаки');
+  });
+
+  it('ненадійний знімок: блоку тексту моделі немає', async () => {
+    const c = await loginAs(app, 'doc1');
+    const id = await addAndAnalyze('PATIENT-R6', 'unreliable');
+    await api(c).post(`/api/studies/${id}/lock`, { mode: 'open' }).expect(200);
+    await api(c)
+      .post(`/api/studies/${id}/review/confirm`, { conclusion: 'Потрібен повторний знімок.' })
+      .expect(200);
+    for (const lang of ['uk', 'en']) {
+      const text = await pdfText(
+        (
+          await api(c)
+            .get(`/api/studies/${id}/report.pdf?lang=${lang}`)
+            .buffer(true)
+            .parse(binary)
+            .expect(200)
+        ).body as Buffer,
+      );
+      expect(text).not.toMatch(/Опис, згенерований моделлю|Model-generated report/);
+      expect(text).toContain('Потрібен повторний знімок.');
+    }
+    const rec = (await audit('pdf_exported', id)).at(-1)!;
+    expect(rec.details).toMatchObject({ modelReport: false });
+  });
+
+  it('сервіс моделі недоступний: PDF є, знімок з Orthanc, замість теплової карти пояснення', async () => {
+    const c = await loginAs(app, 'doc1');
+    const id = await addAndAnalyze('PATIENT-R7', 'high');
+    await api(c).post(`/api/studies/${id}/lock`, { mode: 'open' }).expect(200);
+    await api(c).post(`/api/studies/${id}/review/confirm`, {}).expect(200);
+    inference.down = true;
+    try {
+      const res = await api(c)
+        .get(`/api/studies/${id}/report.pdf?lang=en`)
+        .buffer(true)
+        .parse(binary)
+        .expect(200);
+      const text = (await pdfText(res.body as Buffer)).replace(/\s+/g, ' ');
+      expect(text).toContain('Image');
+      expect(text).toContain('Heatmap unavailable: the model service is not responding.');
+      expect(text).toContain('Model-generated report (draft)');
+    } finally {
+      inference.down = false;
+    }
+    const rec = (await audit('pdf_exported', id)).at(-1)!;
+    expect(rec.details).toMatchObject({ heatmapClass: null });
+  });
+
+  it('довгий висновок: перенос на другу сторінку цілим блоком разом із «Підтвердив»; дисклеймер на кожній', async () => {
+    const c = await loginAs(app, 'doc1');
+    const id = await addAndAnalyze('PATIENT-R8', 'high');
+    await api(c).post(`/api/studies/${id}/lock`, { mode: 'open' }).expect(200);
+    const long = Array.from(
+      { length: 22 },
+      (_, i) => `Рядок висновку ${i + 1}: опис змін і рекомендації.`,
+    ).join('\n');
+    await api(c).post(`/api/studies/${id}/review/confirm`, { conclusion: long }).expect(200);
+    const buf = (
+      await api(c).get(`/api/studies/${id}/report.pdf?lang=uk`).buffer(true).parse(binary).expect(200)
+    ).body as Buffer;
+    const { extractText, getDocumentProxy } = await import('unpdf');
+    const pdf = await getDocumentProxy(new Uint8Array(buf));
+    const { text: pages } = await extractText(pdf, { mergePages: false });
+    const flat = pages.map((p) => p.replace(/\s+/g, ' '));
+    expect(flat).toHaveLength(2);
+    expect(flat[0]).toContain('Стани: оцінка моделі і лікаря');
+    expect(flat[0]).not.toContain('Висновок лікаря');
+    expect(flat[1]).toContain('Висновок лікаря');
+    expect(flat[1]).toContain('Рядок висновку 1:');
+    expect(flat[1]).toContain('Рядок висновку 22:');
+    expect(flat[1]).toContain('Підтвердив: doc1');
+    for (const p of flat) expect(p).toContain('Не є медичним виробом. Рішення приймає лікар.');
+    expect(flat[1]).toContain('сторінка 2 з 2');
+  });
+
+  it('PDF-звіт системи: лише непідтверджене, лише лікар, без висновку лікаря, плашка й водяний знак, журнал', async () => {
+    const c = await loginAs(app, 'doc1');
+    const id = await addAndAnalyze('PATIENT-R9', 'high');
+    await api(tech).get(`/api/studies/${id}/system-report.pdf`).expect(403);
+    const get = async (q: string) => {
+      const res = await api(c)
+        .get(`/api/studies/${id}/system-report.pdf${q}`)
+        .buffer(true)
+        .parse(binary)
+        .expect(200);
+      return { res, text: (await pdfText(res.body as Buffer)).replace(/\s+/g, ' ') };
+    };
+    const { res, text: uk } = await get('?lang=uk');
+    expect(res.headers['content-disposition']).toMatch(
+      /^attachment; filename="mediscan-\d{4}-system-[0-9a-f]{8}\.pdf"$/,
+    );
+    for (const needle of [
+      'MediScan · результат системи (рентгенограма грудної клітки)',
+      'РЕЗУЛЬТАТ СИСТЕМИ, НЕ ПІДТВЕРДЖЕНО ЛІКАРЕМ',
+      'Висновку лікаря немає; це не діагноз і не медичний документ.',
+      'Категорія сортування (система)',
+      'Першочергово',
+      'Стани: оцінка системи',
+      'Плевральний випіт',
+      'Чернетка опису (модель, не перевірено лікарем)',
+      'Ймовірні ознаки: плевральний випіт.',
+      'Опис, згенерований моделлю (чернетка)',
+      'Small left pleural effusion.',
+      'Результат системи, не підтверджено лікарем',
+      'Не є медичним виробом. Рішення приймає лікар.',
+      'сторінка 1 з 1',
+    ]) {
+      expect(uk).toContain(needle);
+    }
+    for (const absent of [
+      'Висновок лікаря',
+      'Підтвердив',
+      'Лікар Коментар',
+      'Стани: оцінка моделі і лікаря',
+    ]) {
+      expect(uk).not.toContain(absent);
+    }
+    expect(uk).toMatch(/Теплова карта: плевральний випіт, \d+%/);
+    expect(uk.split('Результат системи, не підтверджено лікарем').length).toBeGreaterThanOrEqual(3);
+    const { text: en } = await get('?lang=en&heatmap=8');
+    for (const needle of [
+      'SYSTEM RESULT, NOT CONFIRMED BY A PHYSICIAN',
+      'System result, not confirmed by a physician',
+      'Sorting category (system)',
+      'Draft description (model, not reviewed by a physician)',
+      'Likely signs: pleural effusion.',
+      'Heatmap: no finding',
+      'page 1 of 1',
+    ]) {
+      expect(en).toContain(needle);
+    }
+    expect(en).not.toContain('Confirmed by');
+    const rec = (await audit('pdf_exported', id)).at(-1)!;
+    expect(rec.details).toMatchObject({ kind: 'system', lang: 'en', heatmapClass: 'No Finding' });
+    expect((await audit('pdf_exported', id))[0].details).toMatchObject({
+      kind: 'system',
+      heatmapClass: 'Pleural Effusion',
+    });
+    expect((await api(c).get(`/api/studies/${id}/report.pdf`).expect(409)).body.code).toBe(
+      'PDF_NOT_CONFIRMED',
+    );
+    await api(c).post(`/api/studies/${id}/lock`, { mode: 'open' }).expect(200);
+    await api(c).post(`/api/studies/${id}/review/confirm`, {}).expect(200);
+    const after = await api(c).get(`/api/studies/${id}/system-report.pdf`).expect(409);
+    expect(after.body.code).toBe('PDF_ALREADY_CONFIRMED');
+    const noAnalysis = await api(c).get(`/api/studies/${failed}/system-report.pdf`).expect(409);
+    expect(noAnalysis.body.code).toBe('PDF_NO_ANALYSIS');
+  });
+
+  it('лише «Без патологій»: замість теплової карти пояснення (звіт системи й звичайний PDF)', async () => {
+    const c = await loginAs(app, 'doc1');
+    const id = await addAndAnalyze('PATIENT-R10', 'normal');
+    const pdf = async (path: string, lang: string) =>
+      (
+        await pdfText(
+          (await api(c).get(`/api/studies/${id}/${path}?lang=${lang}`).buffer(true).parse(binary).expect(200))
+            .body as Buffer,
+        )
+      ).replace(/\s+/g, ' ');
+    const uk = await pdf('system-report.pdf', 'uk');
+    expect(uk).toContain('Знахідок з рівнем «можливо» або «ймовірно» немає, теплова карта не додана.');
+    expect(uk).not.toContain('Теплова карта:');
+    expect(uk).toMatch(/Без патологій ймовірно 80%/);
+    expect((await audit('pdf_exported', id)).at(-1)!.details).toMatchObject({
+      kind: 'system',
+      heatmapClass: null,
+    });
+    await api(c).post(`/api/studies/${id}/lock`, { mode: 'open' }).expect(200);
+    await api(c).post(`/api/studies/${id}/review/confirm`, {}).expect(200);
+    const en = await pdf('report.pdf', 'en');
+    expect(en).toContain('No findings at the “possible” or “likely” level, no heatmap added.');
+    expect(en).not.toContain('Heatmap:');
+    const withChoice = (
+      await pdfText(
+        (
+          await api(c)
+            .get(`/api/studies/${id}/report.pdf?lang=en&heatmap=9`)
+            .buffer(true)
+            .parse(binary)
+            .expect(200)
+        ).body as Buffer,
+      )
+    ).replace(/\s+/g, ' ');
+    expect(withChoice).toContain('Heatmap: pleural effusion, 10%');
   });
 });

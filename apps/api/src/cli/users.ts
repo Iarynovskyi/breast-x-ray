@@ -1,15 +1,3 @@
-/**
- * Керування користувачами з командного рядка (перший адміністратор, скидання пароля, блокування).
- *
- *   pnpm --filter @mediscan/api user:create --login admin --role admin
- *   pnpm --filter @mediscan/api user:reset-password --login radiolog1
- *   pnpm --filter @mediscan/api user:disable --login radiolog1
- *   docker compose exec api node dist/cli/users.js create --login admin --role admin   # у контейнері
- *
- * Пароль: інтерактивно (двічі, без відлуння), з --password-stdin (перший рядок stdin) або генерується (--generate,
- * або коли немає терміналу) і друкується ОДИН раз. Згенерований / скинутий пароль треба змінити при першому вході.
- * Паролів за замовчуванням немає.
- */
 import { createInterface } from 'node:readline';
 import { parseArgs } from 'node:util';
 
@@ -18,13 +6,14 @@ import { Redis } from 'ioredis';
 
 import { generatePassword, hashPassword, LOGIN_RE, normalizeLogin, passwordProblem } from '../auth/password';
 import { ROLE_LABEL_UK, type Role, ROLES } from '../auth/roles';
+import { isLang } from '../i18n/messages';
 import { revokeUserSessions } from '../auth/session.store';
 import { databaseUrl, loadEnvFiles } from '../config/env-files';
 import { type AuditAction, PrismaClient } from '../generated/prisma/client';
 import { redisOptions } from '../redis/redis.service';
 
 const USAGE = `Використання: users <команда> [параметри]
-  create          --login <логін> --role <doctor|technician|admin> [--role …] [--generate | --password-stdin] [--must-change] [--update]
+  create          --login <логін> --role <doctor|technician|admin> [--role …] [--generate | --password-stdin] [--must-change] [--update] [--locale en|uk]
   reset-password  --login <логін> [--password-stdin]
   disable         --login <логін>
   enable          --login <логін>
@@ -42,7 +31,6 @@ function readStdinLine(): Promise<string> {
   });
 }
 
-/** Запит пароля без відлуння символів. */
 function promptHidden(question: string): Promise<string> {
   return new Promise((resolve) => {
     const rl = createInterface({ input: process.stdin, output: process.stdout, terminal: true });
@@ -70,7 +58,7 @@ async function obtainPassword(
     const a = await promptHidden('Пароль (≥ 10 символів): ');
     const problem = passwordProblem(a, login);
     if (problem) {
-      console.error(problem);
+      console.error(problem.message);
       continue;
     }
     const b = await promptHidden('Повторіть пароль: ');
@@ -100,6 +88,7 @@ async function main(argv: string[]): Promise<void> {
       'password-stdin': { type: 'boolean', default: false },
       'must-change': { type: 'boolean', default: false },
       update: { type: 'boolean', default: false },
+      locale: { type: 'string' },
       help: { type: 'boolean', short: 'h', default: false },
     },
     strict: true,
@@ -158,7 +147,7 @@ async function main(argv: string[]): Promise<void> {
 
     const login = normalizeLogin(values.login ?? '');
     if (!LOGIN_RE.test(login)) {
-      throw new CliError('Вкажіть --login: 3–32 символи, латинські малі літери, цифри, «.», «-», «_»');
+      throw new CliError('Вкажіть --login: 3-32 символи, латинські малі літери, цифри, «.», «-», «_»');
     }
 
     if (command === 'create') {
@@ -171,16 +160,17 @@ async function main(argv: string[]): Promise<void> {
       }
       const existing = await prisma.user.findUnique({ where: { login } });
       if (existing && !values.update) {
-        throw new CliError(`Користувач «${login}» уже існує (--update — оновити ролі й пароль)`);
+        throw new CliError(`Користувач «${login}» уже існує (--update, щоб оновити ролі й пароль)`);
       }
       const { password, generated } = await obtainPassword(login, {
         generate: values.generate,
         stdin: values['password-stdin'],
       });
       const problem = passwordProblem(password, login);
-      if (problem) throw new CliError(problem);
+      if (problem) throw new CliError(problem.message);
+      const locale = values.locale;
+      if (locale !== undefined && !isLang(locale)) throw new CliError('--locale: en | uk');
       if (existing) {
-        // --update: для сценаріїв розгортання й тестів — ролі, пароль, увімкнено, розблоковано
         await prisma.user.update({
           where: { id: existing.id },
           data: {
@@ -191,6 +181,7 @@ async function main(argv: string[]): Promise<void> {
             failedLogins: 0,
             lockedUntil: null,
             passwordChangedAt: new Date(),
+            ...(locale ? { locale } : {}),
           },
         });
         const closed = await revoke(existing.id);
@@ -205,6 +196,7 @@ async function main(argv: string[]): Promise<void> {
           roles: roles as Role[],
           passwordHash: await hashPassword(password),
           mustChangePassword: generated || values['must-change'],
+          ...(locale ? { locale } : {}),
         },
       });
       await audit('user_created', user, { roles });
@@ -222,7 +214,7 @@ async function main(argv: string[]): Promise<void> {
         stdin: values['password-stdin'],
       });
       const problem = passwordProblem(password, login);
-      if (problem) throw new CliError(problem);
+      if (problem) throw new CliError(problem.message);
       await prisma.user.update({
         where: { id: user.id },
         data: {

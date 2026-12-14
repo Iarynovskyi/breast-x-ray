@@ -6,19 +6,9 @@ import { devices, expect, type Page, test } from '@playwright/test';
 import { credentials, ROOT } from '../stack';
 import { login } from './helpers';
 
-/**
- * Мобільна сторінка /m і список «Щойно завантажені» на /upload: довга причина ненадійності не розширює сторінку.
- * Список завантажень підмінено (page.route) — так перевіряється найдовша причина з input_guard моделі і штучний
- * рядок без пробілів, яких на стеку не відтворити по-справжньому. Вхід, сторінка й решта API — справжні.
- *
- *   E2E_SHOTS=before|after — зберегти скріншот /m на 390 px у screenshots/phone_m_390_<before|after>.png
- */
-
-/** Найдовше повідомлення input_guard (not_frontal), як його віддає api: з малої літери, без крапки. */
 const LONGEST_REASON =
   'схоже, це не фронтальна (PA/AP) рентгенограма грудної клітки (бічна проєкція або інше зображення)';
 const UNUSUAL = 'зображення суттєво відрізняється від рентгенограм, на яких навчалася модель';
-/** Рядок без пробілів: перенос можливий лише з overflow-wrap: anywhere. */
 const NO_SPACES = 'дуже-довга-причина-без-пробілів-'.repeat(8);
 
 function upload(id: string, over: Record<string, unknown>) {
@@ -33,12 +23,11 @@ function upload(id: string, over: Record<string, unknown>) {
     studyId: `00000000-0000-4000-8000-0000000000${id.slice(-2)}`,
     numberLabel: '№0021',
     stage: 'done',
-    stageLabel: 'Готово',
     stageReason: null,
     warnings: [],
     risk: null,
-    riskLabel: null,
     viewPosition: 'PA',
+    viewCode: 'PA',
     error: null,
     ...over,
   };
@@ -48,25 +37,22 @@ const UPLOADS = [
   upload('up-e2e-01', {
     numberLabel: '№0021',
     stage: 'unreliable',
-    stageLabel: `Ненадійний: ${LONGEST_REASON}`,
-    stageReason: LONGEST_REASON,
+    stageReason: { code: 'not_frontal', severity: 'severe', params: {}, message: LONGEST_REASON },
     warnings: [{ code: 'not_frontal', severity: 'severe', message: `${LONGEST_REASON}.` }],
   }),
   upload('up-e2e-02', {
     numberLabel: '№0022',
     stage: 'unreliable',
-    stageLabel: `Ненадійний: ${UNUSUAL}`,
-    stageReason: UNUSUAL,
+    stageReason: { code: 'unusual_image', severity: 'severe', params: {}, message: UNUSUAL },
     warnings: [{ code: 'unusual_image', severity: 'severe', message: `${UNUSUAL}.` }],
   }),
   upload('up-e2e-03', {
     numberLabel: '№0023',
     stage: 'error',
-    stageLabel: `Помилка: ${NO_SPACES}`,
-    stageReason: NO_SPACES,
-    error: NO_SPACES,
+    stageReason: null,
+    error: { code: 'UPLOAD_FILE_REJECTED', detail: NO_SPACES },
   }),
-  upload('up-e2e-04', { numberLabel: '№0024', stage: 'analyzing', stageLabel: 'Аналіз…' }),
+  upload('up-e2e-04', { numberLabel: '№0024', stage: 'analyzing' }),
   upload('up-e2e-05', { numberLabel: '№0025' }),
 ];
 
@@ -84,7 +70,6 @@ async function noHorizontalScroll(page: Page): Promise<void> {
   expect(scroll, `scrollWidth ${scroll} > clientWidth ${client}`).toBeLessThanOrEqual(client);
 }
 
-/** Елемент повністю в межах ширини вікна. */
 async function inViewportWidth(page: Page, testId: string, nth = 0): Promise<void> {
   const box = (await page.getByTestId(testId).nth(nth).boundingBox())!;
   expect(box.x).toBeGreaterThanOrEqual(0);
@@ -102,7 +87,6 @@ for (const width of [360, 390, 430]) {
       locale: 'uk-UA',
       timezoneId: 'Europe/Kyiv',
     });
-    // «надіслано з цього телефона» — id у localStorage
     await ctx.addInitScript(
       (ids) => {
         localStorage.setItem('ms-mobile-uploads', JSON.stringify(ids));
@@ -113,7 +97,7 @@ for (const width of [360, 390, 430]) {
     await mockUploads(page);
     await page.goto('/m');
     await page.getByLabel('Логін').fill(creds.technician.login);
-    await page.getByLabel('Пароль').fill(creds.technician.password);
+    await page.locator('input[type="password"]').fill(creds.technician.password);
     await page.getByRole('button', { name: 'Увійти' }).click();
     await expect(page).toHaveURL(/\/m$/);
     const rows = page.getByTestId('mobile-upload');
@@ -122,9 +106,11 @@ for (const width of [360, 390, 430]) {
     if (process.env.E2E_SHOTS && width === 390) {
       const dir = join(ROOT, 'screenshots');
       mkdirSync(dir, { recursive: true });
-      // ширина екрана телефона (те, що бачить лаборант), уся висота сторінки
       const height = await page.evaluate(() =>
-        Math.ceil(document.querySelector('.ms-narrow-ok')!.getBoundingClientRect().bottom + window.scrollY),
+        Math.ceil(
+          document.querySelector('[data-testid="mobile-page"]')!.getBoundingClientRect().bottom +
+            window.scrollY,
+        ),
       );
       await page.screenshot({
         path: join(dir, `phone_m_390_${process.env.E2E_SHOTS}.png`),
@@ -136,18 +122,15 @@ for (const width of [360, 390, 430]) {
 
     await noHorizontalScroll(page);
     const first = rows.first();
-    // номер «П-0001 · №0021» в один рядок
     const num = first.getByTestId('mobile-upload-number');
     await expect(num).toHaveText('П-0001 · №0021');
     const lineHeight = await num.evaluate((el) => parseFloat(getComputedStyle(el).lineHeight) || 20);
     expect((await num.boundingBox())!.height).toBeLessThan(lineHeight * 1.5);
-    // короткий бейдж і причина під номером — видимі й у межах екрана
     await expect(first.getByTestId('upload-status')).toHaveText('Перезняти');
     await expect(first.getByTestId('upload-reason')).toBeVisible();
     await expect(first.getByTestId('upload-reason')).toContainText('фронтальна (PA/AP) рентгенограма');
     await inViewportWidth(page, 'upload-status');
     await inViewportWidth(page, 'upload-reason');
-    // рядок без пробілів теж переноситься
     const err = rows.nth(2);
     await expect(err.getByTestId('upload-status')).toHaveText('Помилка');
     await expect(err.getByTestId('upload-reason')).toBeVisible();
@@ -156,7 +139,7 @@ for (const width of [360, 390, 430]) {
   });
 }
 
-test('/upload: «Щойно завантажені» — короткий бейдж, причина окремим рядком', async ({ browser }) => {
+test('/upload: «Щойно завантажені»: короткий бейдж, причина окремим рядком', async ({ browser }) => {
   const creds = credentials();
   const ctx = await browser.newContext({ locale: 'uk-UA', timezoneId: 'Europe/Kyiv' });
   const page = await ctx.newPage();
@@ -168,7 +151,6 @@ test('/upload: «Щойно завантажені» — короткий бей
   await expect(rows.first().getByTestId('upload-status')).toHaveText('Ненадійний');
   await expect(rows.first().getByTestId('upload-reason')).toContainText('фронтальна (PA/AP)');
   await noHorizontalScroll(page);
-  // бейдж не ширший за свій вміст — причина не в ньому
   expect((await rows.first().getByTestId('upload-status').boundingBox())!.width).toBeLessThan(200);
   await ctx.close();
 });

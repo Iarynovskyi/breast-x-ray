@@ -1,94 +1,100 @@
 import type { Level, Prediction } from './types';
 
-/**
- * Правило рівнів станів — ЄДИНЕ місце в системі (виправлення після ручної перевірки, 13.11.2026).
- *
- *  - «ймовірно» (likely)      — калібрована ймовірність ≥ 0.5 (і не нижче поточного порогу стану);
- *  - «можливо» (possible)     — ймовірність ≥ поточного порогу стану (`threshold`: метод, обраний адміністратором,
- *                               F1 / Youden / spec90 — той самий поріг, що дає «виявлено»), але < 0.5;
- *  - «малоймовірно» (unlikely) — нижче порогу.
- *
- * «Без патологій» при виявленій патології не буває вище «можливо» (сервіс моделі в такому разі ставить
- * is_detected = false, хоча ймовірність може бути вище порогу).
- *
- * Сервіс моделі теж повертає свій `level` (з порогів F1 + spec90 пакета) — його не чіпаємо (паритет з дослідницьким
- * репозиторієм), лише зберігаємо як `model_level` для порівняння. Скрізь у системі (список, ризик, картка, PDF, SR,
- * статистика, CSV) рівень береться з цієї функції; збережене поле `level` не використовується.
- */
 export const LIKELY_MIN_PROBABILITY = 0.5;
 
-/**
- * Стани, що не є патологією: «Без патологій» і «Медичні пристрої» (трубки, катетери, дренажі — у реанімації
- * вони є майже на кожному знімку). Сервіс моделі так само не рахує їх патологією, коли знімає «виявлено» з
- * «Без патологій»; у ризику (analysis/risk.ts) їхній рівень «ймовірно» не робить знімок першочерговим.
- */
 export const NON_PATHOLOGY: ReadonlySet<string> = new Set(['No Finding', 'Support Devices']);
 
-/** Те саме правило «Без патологій», що в levelOf, — одним реченням (легенда рівнів, «Про систему», PDF). */
-export const NO_FINDING_CAP_RULE_UK =
-  '«Без патологій» не буває вище «можливо», якщо модель знайшла хоча б одну патологію (вище її порогу).';
+export const DISPLAY_METHODS = ['risk', 'spec90'] as const;
+export type DisplayMethod = (typeof DISPLAY_METHODS)[number];
+export const DEFAULT_DISPLAY_METHOD: DisplayMethod = 'spec90';
 
-export const LEVEL_RULE_UK =
-  `«Ймовірно» — калібрована ймовірність не менше ${Math.round(LIKELY_MIN_PROBABILITY * 100)} %; ` +
-  `«можливо» — вище порогу стану, але менше ${Math.round(LIKELY_MIN_PROBABILITY * 100)} %; ` +
-  `інакше — «малоймовірно». ${NO_FINDING_CAP_RULE_UK}`;
+export type LevelInput = Pick<Prediction, 'name_en' | 'probability' | 'threshold' | 'is_detected'> & {
+  display_threshold?: number | null;
+};
 
-export function levelOf(p: Pick<Prediction, 'name_en' | 'probability' | 'threshold' | 'is_detected'>): Level {
+export function levelForRisk(p: LevelInput): Level {
   if (!(p.probability >= p.threshold)) return 'unlikely';
-  // «Без патологій» вище порогу, але не «виявлено» — є патологія -> не вище «можливо»
   if (p.name_en === 'No Finding' && !p.is_detected) return 'possible';
   return p.probability >= LIKELY_MIN_PROBABILITY ? 'likely' : 'possible';
 }
 
-/** «Без патологій» обмежено «можливо» правилом вище (без обмеження ймовірність дала б «ймовірно»). */
-export function noFindingCapped(
-  p: Pick<Prediction, 'name_en' | 'probability' | 'threshold' | 'is_detected'>,
-): boolean {
+export function displayThreshold(p: LevelInput): number {
+  const d = p.display_threshold;
+  return typeof d === 'number' && Number.isFinite(d) ? Math.max(d, p.threshold) : p.threshold;
+}
+
+export function levelForDisplay(p: LevelInput): Level {
+  const risk = levelForRisk(p);
+  if (risk !== 'possible') return risk;
+  return p.probability >= displayThreshold(p) ? 'possible' : 'unlikely';
+}
+
+export function hiddenInDisplay(p: LevelInput): boolean {
+  return levelForRisk(p) !== 'unlikely' && levelForDisplay(p) === 'unlikely';
+}
+
+export function withDisplayThresholds<T extends Pick<Prediction, 'name_en' | 'threshold'>>(
+  preds: readonly T[],
+  method: DisplayMethod,
+  sets: Record<string, Record<string, number>> | null | undefined,
+  critical: ReadonlySet<string>,
+): (T & { display_threshold: number })[] {
+  const set = method === 'risk' ? null : (sets?.[method] ?? null);
+  return preds.map((p) => {
+    const extra = set?.[p.name_en];
+    const display =
+      critical.has(p.name_en) || typeof extra !== 'number' ? p.threshold : Math.max(p.threshold, extra);
+    return { ...p, display_threshold: display };
+  });
+}
+
+export function levelRuleParams(displayMethod: DisplayMethod) {
+  return {
+    likelyMin: LIKELY_MIN_PROBABILITY,
+    displayMethod,
+    noFindingCapped: true,
+    nonPathology: [...NON_PATHOLOGY],
+  };
+}
+
+export function noFindingCapped(p: LevelInput): boolean {
   return (
     p.name_en === 'No Finding' &&
-    levelOf(p) === 'possible' &&
+    levelForRisk(p) === 'possible' &&
     p.probability >= LIKELY_MIN_PROBABILITY &&
     p.probability >= p.threshold
   );
 }
 
-/**
- * Пояснення для картки біля «Без патологій · можливо · 60 %»: «Не вище «можливо», бо модель знайшла можливу
- * патологію: перелом (21 %).» Назви й відсотки — з цього ж аналізу; null — обмеження немає.
- */
 export function noFindingCapNote(
-  p: Pick<Prediction, 'name_en' | 'probability' | 'threshold' | 'is_detected'>,
-  all: readonly Prediction[],
-): string | null {
+  p: LevelInput,
+  all: readonly (Prediction & { display_threshold?: number | null })[],
+): { pathologies: { name_en: string; probability: number; level: Level }[] } | null {
   if (!noFindingCapped(p)) return null;
-  const found = all
-    .filter((x) => !NON_PATHOLOGY.has(x.name_en) && levelOf(x) !== 'unlikely')
-    .sort((a, b) => b.probability - a.probability);
-  if (!found.length) return 'Не вище «можливо», бо модель знайшла можливу патологію.';
-  const allPossible = found.every((x) => levelOf(x) === 'possible');
-  const what =
-    found.length === 1
-      ? allPossible
-        ? 'можливу патологію'
-        : 'патологію'
-      : allPossible
-        ? 'можливі патології'
-        : 'патології';
-  const list = found
-    .map((x) => `${x.name_uk.toLocaleLowerCase('uk-UA')} (${Math.round(x.probability * 100)} %)`)
-    .join(', ');
-  return `Не вище «можливо», бо модель знайшла ${what}: ${list}.`;
+  const path = all.filter((x) => !NON_PATHOLOGY.has(x.name_en)).sort((a, b) => b.probability - a.probability);
+  const shown = path.filter((x) => levelForDisplay(x) !== 'unlikely');
+  const found = shown.length ? shown : path.filter((x) => levelForRisk(x) !== 'unlikely');
+  return {
+    pathologies: found.map((x) => ({
+      name_en: x.name_en,
+      probability: x.probability,
+      level: levelForDisplay(x) === 'unlikely' ? levelForRisk(x) : levelForDisplay(x),
+    })),
+  };
 }
 
-/** Рядок прогнозу з рівнем за правилом API; рівень сервісу моделі лишається в `model_level`. */
-export type LeveledPrediction = Prediction & { level: Level; model_level: Level | null };
+export type LeveledPrediction = Prediction & {
+  level: Level;
+  model_level: Level | null;
+  display_threshold?: number | null;
+};
 
-export function withLevels(preds: readonly Prediction[]): LeveledPrediction[] {
+export function withLevels<T extends Prediction>(preds: readonly T[]): (T & LeveledPrediction)[] {
   return preds.map((p) => {
-    const stored = p as Prediction & { model_level?: Level | null };
+    const stored = p as T & { model_level?: Level | null };
     return {
       ...p,
-      level: levelOf(p),
+      level: levelForRisk(p),
       model_level: stored.model_level !== undefined ? stored.model_level : (p.level ?? null),
     };
   });

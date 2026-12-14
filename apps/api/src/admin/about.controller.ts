@@ -4,10 +4,17 @@ import { join } from 'node:path';
 import { Controller, Get, Inject } from '@nestjs/common';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
 
-import { riskPolicy, riskRuleUk } from '../analysis/risk';
+import { riskPolicy, riskRuleParams } from '../analysis/risk';
 import { APP_CONFIG, type AppConfig } from '../config/config';
-import { LEVEL_RULE_UK } from '../common/levels';
-import { LOW_ACCURACY_AUROC, LOW_ACCURACY_HINT_UK, lowAccuracyClasses } from '../common/model-quality';
+import { levelRuleParams } from '../common/levels';
+import { inputCheck, radiologistMetrics } from '../common/model-card';
+import {
+  classAccuracy,
+  LOW_ACCURACY_AUROC,
+  lowAccuracyClasses,
+  MIN_RADIOLOGIST_POSITIVES,
+} from '../common/model-quality';
+import { SettingsService } from '../settings/settings.service';
 import { InferenceClient } from '../inference/inference.client';
 
 function appVersion(): string {
@@ -16,18 +23,18 @@ function appVersion(): string {
       JSON.parse(readFileSync(join(__dirname, '..', '..', 'package.json'), 'utf8')) as { version: string }
     ).version;
   } catch {
-    return 'невідомо';
+    return 'unknown';
   }
 }
 const VERSION = appVersion();
 
-/** «Про систему» — для будь-якого користувача, що увійшов: версія, модель і її метрики (без шляхів і секретів). */
 @ApiTags('about')
 @Controller('about')
 export class AboutController {
   constructor(
     @Inject(APP_CONFIG) private readonly config: AppConfig,
     private readonly inference: InferenceClient,
+    private readonly settings: SettingsService,
   ) {}
 
   @Get()
@@ -47,16 +54,19 @@ export class AboutController {
       };
     };
     const m = card.metrics ?? {};
+    const accuracy = classAccuracy(card);
     return {
       version: VERSION,
       facility: this.config.FACILITY_NAME,
-      levelRule: LEVEL_RULE_UK,
-      // правило ризику словами — з тих самих констант і налаштувань, що й riskOf (analysis/risk.ts)
-      riskRule: riskRuleUk(riskPolicy(this.config)).full,
+      rules: {
+        level: levelRuleParams(await this.settings.displayMethod()),
+        risk: riskRuleParams(riskPolicy(this.config)),
+      },
       lowAccuracy: {
         auroc: LOW_ACCURACY_AUROC,
-        hint: LOW_ACCURACY_HINT_UK,
-        classes: lowAccuracyClasses(m.test_per_class_auroc),
+        minPositives: MIN_RADIOLOGIST_POSITIVES,
+        classes: lowAccuracyClasses(accuracy),
+        perClass: accuracy ?? {},
       },
       model: h
         ? {
@@ -73,6 +83,8 @@ export class AboutController {
             nihMacroAuroc10: m.nih_test?.macro_auroc_10_classes ?? null,
             nihImages: m.nih_test?.n_images ?? null,
             perClassTest: m.test_per_class_auroc ?? null,
+            radiologist: radiologistMetrics(card, h.triage_points_test, h.triage_points_test_by_labels),
+            inputCheck: inputCheck(card, h.xray_gate),
           }
         : null,
     };

@@ -24,7 +24,7 @@ export class VerdictInputDto {
   @Max(13)
   classId!: number;
 
-  @ApiProperty({ enum: ['agree', 'disagree'], nullable: true, description: 'null — зняти оцінку' })
+  @ApiProperty({ enum: ['agree', 'disagree'], nullable: true, description: 'null: зняти оцінку' })
   @IsOptional()
   @IsIn(['agree', 'disagree', null])
   verdict!: 'agree' | 'disagree' | null;
@@ -47,7 +47,7 @@ export class SaveReviewDto {
 
   @ApiPropertyOptional({
     nullable: true,
-    description: 'висновок лікаря; null — повернути шаблон (український висновок з результатів моделі)',
+    description: 'висновок лікаря; null: повернути шаблон (український висновок з результатів моделі)',
   })
   @IsOptional()
   @IsString()
@@ -59,7 +59,7 @@ export class SaveReviewDto {
     minimum: 0,
     maximum: 13,
     description:
-      'лише для підтвердження: стан для теплової карти в Secondary Capture для PACS; null — найімовірніший',
+      'лише для підтвердження: стан для теплової карти в Secondary Capture для PACS; null: найімовірніший',
   })
   @IsOptional()
   @IsInt()
@@ -72,8 +72,8 @@ export class LockDto {
   @ApiProperty({
     enum: ['open', 'renew', 'takeover'],
     description:
-      'open — лікар відкрив картку (журнал study_opened; бере «В роботі», якщо вільно); renew — продовжити своє ' +
-      'блокування, поки картка відкрита; takeover — взяти дослідження на себе в іншого лікаря (журнал study_taken_over)',
+      'open: лікар відкрив картку (журнал study_opened; бере «В роботі», якщо вільно); renew: продовжити своє ' +
+      'блокування, поки картка відкрита; takeover: взяти дослідження на себе в іншого лікаря (журнал study_taken_over)',
   })
   @IsIn(['open', 'renew', 'takeover'])
   mode!: 'open' | 'renew' | 'takeover';
@@ -86,7 +86,7 @@ export class UnconfirmDto {
     description: 'причина скасування (обов’язкова, у журнал дій)',
   })
   @IsString()
-  @MinLength(5, { message: 'Вкажіть причину скасування (щонайменше 5 символів)' })
+  @MinLength(5, { message: 'REVIEW_REASON_TOO_SHORT: give a reason (at least 5 characters)' })
   @MaxLength(500)
   reason!: string;
 }
@@ -112,11 +112,13 @@ export class LockStateDto {
 export class ReviewStateDto {
   @ApiProperty() studyId!: string;
   @ApiProperty({ type: [VerdictDto] }) verdicts!: VerdictDto[];
-  @ApiPropertyOptional({ description: 'висновок лікаря; null — ще не редагував' }) conclusion!: string | null;
-  @ApiPropertyOptional({ description: 'шаблонний висновок українською — початкове значення' })
+  @ApiPropertyOptional({ description: 'висновок лікаря; null: ще не редагував' }) conclusion!: string | null;
+  @ApiPropertyOptional({ description: 'шаблонний висновок мовою templateLang (початкове значення)' })
   conclusionTemplate!: string | null;
+  @ApiProperty({ enum: ['en', 'uk'], description: 'мова шаблону: лікаря, який першим відкрив картку' })
+  templateLang!: string;
   @ApiPropertyOptional({
-    description: 'стан для теплової карти в PACS (вибір лікаря); null — найімовірніший',
+    description: 'стан для теплової карти в PACS (вибір лікаря); null: найімовірніший',
   })
   pacsHeatmapClass!: number | null;
   @ApiPropertyOptional({ type: UserStampDto }) confirmed!: UserStampDto | null;
@@ -128,7 +130,11 @@ export class ReviewStateDto {
     description: 'поточний лікар може редагувати й підтвердити (без блокування іншим, не підтверджено)',
   })
   editable!: boolean;
-  @ApiPropertyOptional({ description: 'чому редагування закрите' }) readOnlyReason!: string | null;
+  @ApiPropertyOptional({
+    enum: ['not_doctor', 'confirmed', 'analysis_running', 'locked'],
+    description: 'чому редагування закрите (код; хто тримає блокування, видно в lock)',
+  })
+  readOnlyReason!: string | null;
   @ApiProperty({ description: 'поточний лікар може скасувати підтвердження' }) canUnconfirm!: boolean;
   @ApiPropertyOptional({ description: 'до коли автор може скасувати підтвердження (24 год)' })
   unconfirmUntil!: Date | null;

@@ -8,24 +8,14 @@ export const ANALYSIS_QUEUE = 'analysis';
 
 export type AnalysisReason = 'initial' | 'better_view';
 
-/**
- * Пріоритет у черзі аналізу (BullMQ: менше — раніше). Ручне завантаження — першим: біля апарата чекає лаборант, а
- * черга одна (модель на CPU, concurrency 1). Без пріоритету ручний знімок після пачки знімків з апарата чекав їх
- * усіх — 30–60 с (ручне тестування, 14.11.2026). Повторний аналіз (краща проєкція) — останнім.
- */
 export const ANALYSIS_PRIORITY = { upload: 1, device: 5, better_view: 10 } as const;
 export type AnalysisSource = 'upload' | 'device';
 
 export interface AnalysisJob {
   studyId: string;
-  /** Чому аналіз: перший або повторний (надійшла краща проєкція, фаза 3). */
   reason?: AnalysisReason;
 }
 
-/**
- * Постановка аналізу в чергу BullMQ: jobId = studyId, тож повторна постановка того самого дослідження ігнорується.
- * Повторний аналіз (краща проєкція) — окремий jobId з часом постановки.
- */
 @Injectable()
 export class AnalysisQueue {
   constructor(

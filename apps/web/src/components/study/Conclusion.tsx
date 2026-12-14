@@ -1,22 +1,21 @@
 import { Alert, Button, Group, Menu, Modal, Text, Textarea, Tooltip } from '@mantine/core';
 import { useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router';
 
-import { ApiError, reportPdfUrl } from '../../api/client';
+import { errorText, reportPdfUrl, systemReportPdfUrl } from '../../api/client';
 import type { Prediction, StudyDetail } from '../../api/types';
 import type { ReviewApi, SaveState } from './useReview';
 import { rejectedMentioned } from '../../lib/conclusion';
+import { classNameLower } from '../../lib/format';
+import { mainFindingClass } from '../../lib/heatmap';
+import i18n from '../../i18n';
 
-const REMOVED_REASON: Record<string, string> = {
-  comparison: 'порівняння з попереднім знімком',
-  inconsistent: 'суперечить класифікатору',
-};
-
-/** Текст моделі EN: речення, що заперечують «ймовірний» стан, підсвічуються (не видаляються). */
 export function ModelText({ report }: { report: NonNullable<StudyDetail['reportEn']> }) {
+  const { t } = useTranslation('study');
   const flagged = new Map(report.flaggedSentences.map((f) => [f.index, f]));
   if (!report.sentences.length) {
-    return <span style={{ color: 'var(--ms-muted)' }}>Модель не сформувала текст.</span>;
+    return <span style={{ color: 'var(--ms-muted)' }}>{t('conclusion.noModelText')}</span>;
   }
   return (
     <p style={{ margin: 0 }} lang="en">
@@ -26,7 +25,7 @@ export function ModelText({ report }: { report: NonNullable<StudyDetail['reportE
           <span key={i}>
             {f ? (
               <Tooltip
-                label={`Суперечить класифікатору: ${f.classesUk.map((c) => c.toLowerCase()).join(', ')} — «ймовірно»`}
+                label={t('conclusion.contradicts', { list: f.classes.map(classNameLower).join(', ') })}
                 withArrow
                 multiline
                 w={280}
@@ -52,22 +51,23 @@ const hm = (iso: string | Date) => {
 };
 
 export function saveLabel(s: SaveState): string {
+  const t = (k: string, o: Record<string, unknown> = {}) => i18n.t(`study:save.${k}`, o) as string;
   switch (s.kind) {
     case 'pending':
-      return 'Є незбережені зміни…';
+      return t('pending');
     case 'saving':
-      return 'Зберігаю…';
+      return t('saving');
     case 'saved':
-      return `Чернетку збережено о ${hm(s.at)}`;
+      return t('saved', { time: hm(s.at) });
     case 'error':
-      return `Не збережено: ${s.message}`;
+      return t('error', { message: s.message });
     default:
       return '';
   }
 }
 
-/** «Скасувати підтвердження»: причина обов’язкова (у журнал дій). */
 function UnconfirmButton({ api }: { api: ReviewApi }) {
+  const { t } = useTranslation('study');
   const [open, setOpen] = useState(false);
   const [reason, setReason] = useState('');
   const [error, setError] = useState<string | null>(null);
@@ -75,16 +75,16 @@ function UnconfirmButton({ api }: { api: ReviewApi }) {
   return (
     <>
       <Button variant="subtle" size="xs" onClick={() => setOpen(true)}>
-        Скасувати підтвердження
+        {t('unconfirm.button')}
       </Button>
-      <Modal opened={open} onClose={() => setOpen(false)} title="Скасувати підтвердження" centered>
+      <Modal opened={open} onClose={() => setOpen(false)} title={t('unconfirm.button')} centered>
         <Text size="sm" mb="sm">
-          Дослідження повернеться в роботу, висновок і оцінки збережуться. Причина потрапить у журнал дій.
-          {until && ` Автор може скасувати до ${hm(until)} наступного дня.`}
+          {t('unconfirm.text')}
+          {until && t('unconfirm.until', { time: hm(until) })}
         </Text>
         <Textarea
-          label="Причина"
-          placeholder="Наприклад: уточнюю висновок після консультації"
+          label={t('unconfirm.reason')}
+          placeholder={t('unconfirm.placeholder')}
           rows={3}
           value={reason}
           onChange={(e) => setReason(e.currentTarget.value)}
@@ -93,14 +93,14 @@ function UnconfirmButton({ api }: { api: ReviewApi }) {
         />
         <Group justify="flex-end" mt="md">
           <Button variant="default" onClick={() => setOpen(false)}>
-            Відмінити
+            {t('common:actions.cancel')}
           </Button>
           <Button
             color="red"
             loading={api.busy}
             onClick={() => {
               if (reason.trim().length < 5) {
-                setError('Вкажіть причину (щонайменше 5 символів)');
+                setError(t('common:errors.code.REVIEW_REASON_TOO_SHORT'));
                 return;
               }
               api
@@ -110,10 +110,10 @@ function UnconfirmButton({ api }: { api: ReviewApi }) {
                   setReason('');
                   setError(null);
                 })
-                .catch((e: unknown) => setError(e instanceof ApiError ? e.message : 'Не вдалося скасувати'));
+                .catch((e: unknown) => setError(errorText(e)));
             }}
           >
-            Скасувати підтвердження
+            {t('unconfirm.button')}
           </Button>
         </Group>
       </Modal>
@@ -121,57 +121,69 @@ function UnconfirmButton({ api }: { api: ReviewApi }) {
   );
 }
 
-/** «Експорт PDF»: лише після підтвердження; за вибором — з тепловою картою вибраного стану. */
 function PdfButton({
   s,
-  enabled,
+  confirmed,
   heatmap,
 }: {
   s: StudyDetail;
-  enabled: boolean;
+  confirmed: boolean;
   heatmap: Prediction | null;
 }) {
+  const { t } = useTranslation('study');
+  const system = !confirmed;
+  const enabled = confirmed || Boolean(s.analysis);
   const button = (
     <Button size="md" variant="default" disabled={!enabled} style={{ flex: '0 1 160px' }}>
-      Експорт PDF
+      {t('pdf.export')}
     </Button>
   );
   if (!enabled) {
     return (
-      <Tooltip label="PDF доступний після підтвердження висновку" withArrow>
+      <Tooltip label={t('pdf.afterConfirm')} withArrow>
         <span style={{ display: 'inline-flex' }}>{button}</span>
       </Tooltip>
     );
   }
+  const url = system ? systemReportPdfUrl : reportPdfUrl;
   return (
-    <Menu position="top-end" withArrow>
+    <Menu position="top-end" withArrow width={300}>
       <Menu.Target>{button}</Menu.Target>
       <Menu.Dropdown>
-        <Menu.Item component="a" href={reportPdfUrl(s.id)} download>
-          Без теплової карти
-        </Menu.Item>
-        {heatmap && (
-          <Menu.Item component="a" href={reportPdfUrl(s.id, heatmap.id)} download>
-            З тепловою картою: {heatmap.name_uk.toLowerCase()}
-          </Menu.Item>
+        {system && (
+          <Menu.Label
+            data-testid="system-pdf-label"
+            style={{ color: 'var(--ms-high-fg)', whiteSpace: 'normal' }}
+          >
+            {t('pdf.systemLabel')}
+          </Menu.Label>
         )}
+        <Menu.Label data-testid="pdf-heatmap-label">
+          {heatmap
+            ? t('pdf.withHeatmap', { name: classNameLower(heatmap.name_en) })
+            : mainFindingClass(s.analysis?.predictions ?? []) === null
+              ? t('pdf.noHeatmap')
+              : t(system ? 'pdf.mainHeatmap' : 'pdf.defaultHeatmap')}
+        </Menu.Label>
+        {(['en', 'uk'] as const).map((lng) => (
+          <Menu.Item
+            key={lng}
+            component="a"
+            href={url(s.id, heatmap?.id ?? null, lng)}
+            download
+            data-testid={`${system ? 'system-pdf' : 'pdf'}-${lng}`}
+          >
+            {t(system ? `pdf.systemLang.${lng}` : `pdf.lang.${lng}`)}
+          </Menu.Item>
+        ))}
       </Menu.Dropdown>
     </Menu>
   );
 }
 
-export function Conclusion({
-  s,
-  api,
-  heatmap,
-}: {
-  s: StudyDetail;
-  api?: ReviewApi;
-  /** Стан, вибраний для теплової карти (пропонується в PDF). */
-  heatmap?: Prediction | null;
-}) {
-  const [tab, setTab] = useState<'ua' | 'en'>('ua');
-  const [error, setError] = useState<string | null>(null);
+export function Conclusion({ s, api }: { s: StudyDetail; api?: ReviewApi }) {
+  const { t } = useTranslation('study');
+  const [tab, setTab] = useState<'template' | 'en'>('template');
   const tabStyle = (on: boolean): React.CSSProperties => ({
     height: 32,
     padding: '0 12px',
@@ -190,23 +202,25 @@ export function Conclusion({
   const review = api?.review ?? null;
   const confirmed = review?.confirmed ?? null;
   const editable = Boolean(api && review?.editable);
-  // текст редагували вручну — чернетка з шаблону не оновлюється, тож підказати про стани з «Не згоден» у тексті
   const rejected =
     api && editable && api.conclusionManual
       ? rejectedMentioned(api.conclusion, api.verdicts, s.analysis?.predictions ?? [])
       : [];
   return (
-    <section aria-label="Висновок" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-      <h2 style={{ margin: 0, fontSize: 15, fontWeight: 700 }}>Висновок</h2>
+    <section
+      aria-label={t('conclusion.region')}
+      style={{ display: 'flex', flexDirection: 'column', gap: 10 }}
+    >
+      <h2 style={{ margin: 0, fontSize: 15, fontWeight: 700 }}>{t('conclusion.region')}</h2>
       <div role="tablist" style={{ display: 'flex', gap: 6 }}>
         <button
           type="button"
           role="tab"
-          aria-selected={tab === 'ua'}
-          style={tabStyle(tab === 'ua')}
-          onClick={() => setTab('ua')}
+          aria-selected={tab === 'template'}
+          style={tabStyle(tab === 'template')}
+          onClick={() => setTab('template')}
         >
-          Українською (шаблон)
+          {t('conclusion.tabTemplate')}
         </button>
         <button
           type="button"
@@ -215,10 +229,11 @@ export function Conclusion({
           style={tabStyle(tab === 'en')}
           onClick={() => setTab('en')}
         >
-          Текст моделі (EN){nFlagged ? ` · ${nFlagged} ⚠` : ''}
+          {t('conclusion.tabModel')}
+          {nFlagged ? ` · ${nFlagged} ⚠` : ''}
         </button>
       </div>
-      {tab === 'ua' ? (
+      {tab === 'template' ? (
         <>
           <div
             className="ms-card"
@@ -231,14 +246,14 @@ export function Conclusion({
               gap: 4,
             }}
           >
-            {s.summaryUk ? (
-              s.summaryUk.split('\n').map((l) => <span key={l}>{l}</span>)
+            {s.summary ? (
+              s.summary.split('\n').map((l) => <span key={l}>{l}</span>)
             ) : (
-              <span style={{ color: 'var(--ms-muted)' }}>З’явиться після аналізу.</span>
+              <span style={{ color: 'var(--ms-muted)' }}>{t('dynamics.afterAnalysis')}</span>
             )}
           </div>
           <span data-testid="summary-note" style={{ color: 'var(--ms-faint)', fontSize: 12 }}>
-            {s.summaryNote ?? 'Сформовано за шаблоном з результатів класифікації.'}
+            {s.summaryNote ?? t('conclusion.summaryNote')}
           </span>
         </>
       ) : (
@@ -256,15 +271,23 @@ export function Conclusion({
             {report ? (
               <ModelText report={report} />
             ) : (
-              <span style={{ color: 'var(--ms-muted)' }}>Немає тексту.</span>
+              <span style={{ color: 'var(--ms-muted)' }}>{t('conclusion.noText')}</span>
             )}
           </div>
           <span style={{ color: 'var(--ms-faint)', fontSize: 12 }}>
-            {report?.note ?? 'Згенеровано моделлю, потребує перевірки'}.
-            {nFlagged > 0 &&
-              ` Підсвічено ${nFlagged} ${nFlagged === 1 ? 'речення, що суперечить' : 'речень, що суперечать'} класифікатору.`}
+            {t('conclusion.modelNote')}
+            {nFlagged > 0 && t('conclusion.flagged', { count: nFlagged })}
             {nRemoved > 0 &&
-              ` Прибрано ${nRemoved} (${[...new Set(report!.removedSentences.map((r) => REMOVED_REASON[r.reason] ?? r.reason))].join(', ')}).`}
+              t('conclusion.removed', {
+                count: nRemoved,
+                reasons: [
+                  ...new Set(
+                    report!.removedSentences.map((r) =>
+                      t(`conclusion.removedReason.${r.reason}`, { defaultValue: r.reason }),
+                    ),
+                  ),
+                ].join(', '),
+              })}
           </span>
         </>
       )}
@@ -272,13 +295,15 @@ export function Conclusion({
       {api && (
         <>
           <Textarea
-            label="Висновок лікаря"
+            label={t('conclusion.doctor')}
             description={
               api.conclusionEdited || review?.conclusion
                 ? undefined
-                : 'Початковий текст — український шаблон; відредагуйте або допишіть'
+                : t('conclusion.doctorHint', {
+                    lang: t(`common:lang.${review?.templateLang === 'uk' ? 'ukFull' : 'enFull'}`),
+                  })
             }
-            placeholder="Відредагуйте або допишіть висновок"
+            placeholder={t('conclusion.doctorPlaceholder')}
             rows={5}
             value={api.conclusion}
             readOnly={!editable}
@@ -288,9 +313,9 @@ export function Conclusion({
           />
           {rejected.length > 0 && (
             <Alert color="yellow" variant="light" p="xs" data-testid="rejected-in-conclusion" role="status">
-              Висновок містить стан, з яким ви не погодились:{' '}
-              {rejected.map((p) => p.name_uk.toLocaleLowerCase('uk-UA')).join(', ')}. Ви редагували текст
-              вручну, тому він не змінюється сам — виправте його, якщо треба.
+              {t('conclusion.rejectedInText', {
+                list: rejected.map((p) => classNameLower(p.name_en)).join(', '),
+              })}
             </Alert>
           )}
           <span
@@ -303,7 +328,9 @@ export function Conclusion({
             }}
           >
             {saveLabel(api.save) ||
-              (review?.updated ? `Збережено: ${review.updated.login}, ${hm(review.updated.at)}` : '')}
+              (review?.updated
+                ? t('save.savedBy', { login: review.updated.login, time: hm(review.updated.at) })
+                : '')}
           </span>
         </>
       )}
@@ -325,45 +352,60 @@ export function Conclusion({
           }}
         >
           <span style={{ flex: '1 1 200px' }}>
-            Підтверджено лікарем {confirmed.login} о {hm(confirmed.at)}. Дослідження лишається в списку зі
-            статусом «Переглянуто».
+            {t('conclusion.confirmed', { login: confirmed.login, time: hm(confirmed.at) })}
           </span>
           <Link to="/" style={{ color: '#B5F0CF', fontWeight: 600 }}>
-            До робочого списку
+            {t('common:notFound.toWorklist')}
           </Link>
           {review?.canUnconfirm && api && <UnconfirmButton api={api} />}
         </div>
       )}
+    </section>
+  );
+}
 
+export function ReviewActions({
+  s,
+  api,
+  heatmap,
+}: {
+  s: StudyDetail;
+  api: ReviewApi;
+  heatmap?: Prediction | null;
+}) {
+  const { t } = useTranslation('study');
+  const [error, setError] = useState<string | null>(null);
+  const review = api.review;
+  const confirmed = review?.confirmed ?? null;
+  const editable = Boolean(review?.editable);
+  return (
+    <div className="ms-sticky-actions" data-testid="study-actions">
       {error && (
-        <Alert color="red" variant="light" withCloseButton onClose={() => setError(null)}>
+        <Alert
+          color="red"
+          variant="light"
+          withCloseButton
+          onClose={() => setError(null)}
+          style={{ flexBasis: '100%' }}
+        >
           {error}
         </Alert>
       )}
-
-      {api && (
-        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
-          {!confirmed && (
-            <Button
-              size="md"
-              style={{ flex: '1 1 180px' }}
-              disabled={!editable}
-              loading={api.busy}
-              onClick={() => {
-                setError(null);
-                api
-                  .confirm(heatmap?.id ?? null)
-                  .catch((e: unknown) =>
-                    setError(e instanceof ApiError ? e.message : 'Не вдалося підтвердити'),
-                  );
-              }}
-            >
-              Підтвердити висновок
-            </Button>
-          )}
-          <PdfButton s={s} enabled={Boolean(confirmed)} heatmap={heatmap ?? null} />
-        </div>
+      {!confirmed && (
+        <Button
+          size="md"
+          style={{ flex: '1 1 180px' }}
+          disabled={!editable}
+          loading={api.busy}
+          onClick={() => {
+            setError(null);
+            api.confirm(heatmap?.id ?? null).catch((e: unknown) => setError(errorText(e)));
+          }}
+        >
+          {t('conclusion.confirm')}
+        </Button>
       )}
-    </section>
+      <PdfButton s={s} confirmed={Boolean(confirmed)} heatmap={heatmap ?? null} />
+    </div>
   );
 }

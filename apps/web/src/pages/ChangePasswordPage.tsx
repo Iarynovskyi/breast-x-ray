@@ -1,23 +1,27 @@
+import { useTranslation } from 'react-i18next';
 import { Alert, Button, PasswordInput } from '@mantine/core';
 import { type FormEvent, useState } from 'react';
 import { Link, useNavigate } from 'react-router';
 
-import { ApiError } from '../api/client';
+import { errorText } from '../api/client';
+import i18n from '../i18n';
 import { useAuth } from '../auth/AuthProvider';
 import { Disclaimer } from '../components/Disclaimer';
 import { Logo } from '../components/Logo';
 
 export const PASSWORD_MIN = 10;
 
-/** Перевірка на клієнті (сервер перевіряє те саме і більше). */
 export function newPasswordProblem(next: string, repeat: string, login: string): string | null {
-  if (next.length < PASSWORD_MIN) return `Пароль має містити щонайменше ${PASSWORD_MIN} символів`;
-  if (next.trim().toLowerCase() === login.toLowerCase()) return 'Пароль не може збігатися з логіном';
-  if (next !== repeat) return 'Паролі не збігаються';
+  if (next.length < PASSWORD_MIN)
+    return i18n.t('common:errors.code.PASSWORD_TOO_SHORT', { min: PASSWORD_MIN });
+  if (next.trim().toLowerCase() === login.toLowerCase())
+    return i18n.t('common:errors.code.PASSWORD_EQUALS_LOGIN');
+  if (next !== repeat) return i18n.t('auth:password.mismatch');
   return null;
 }
 
 export function ChangePasswordPage() {
+  const { t } = useTranslation('auth');
   const { me, changePassword, logout } = useAuth();
   const navigate = useNavigate();
   const [form, setForm] = useState({ current: '', next: '', repeat: '' });
@@ -38,7 +42,7 @@ export function ChangePasswordPage() {
       await changePassword(form.current, form.next);
       navigate('/', { replace: true, state: { passwordChanged: true } });
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : 'Не вдалося змінити пароль');
+      setError(errorText(err));
     } finally {
       setBusy(false);
     }
@@ -46,7 +50,6 @@ export function ChangePasswordPage() {
 
   return (
     <div
-      className="ms-narrow-ok"
       style={{
         minHeight: '100vh',
         display: 'flex',
@@ -67,13 +70,13 @@ export function ChangePasswordPage() {
           className="ms-card"
           style={{ borderRadius: 14, padding: 28, display: 'flex', flexDirection: 'column', gap: 14 }}
         >
-          <h1 style={{ margin: 0, fontSize: 20, fontWeight: 700 }}>Зміна пароля</h1>
+          <h1 style={{ margin: 0, fontSize: 20, fontWeight: 700 }}>{t('password.title')}</h1>
           <span style={{ color: 'var(--ms-muted)', fontSize: 13 }}>
-            Користувач <b>{me?.user.login}</b>
+            {t('password.user')} <b>{me?.user.login}</b>
           </span>
           {forced && (
             <Alert color="yellow" variant="light">
-              Пароль задав або скинув адміністратор. Задайте власний, щоб продовжити роботу.
+              {t('password.forced')}
             </Alert>
           )}
           {error && (
@@ -82,32 +85,33 @@ export function ChangePasswordPage() {
             </Alert>
           )}
           <PasswordInput
-            label={forced ? 'Тимчасовий пароль' : 'Поточний пароль'}
+            visibilityToggleButtonProps={{ 'aria-label': t('common:actions.togglePassword') }}
+            label={forced ? t('password.temporary') : t('password.current')}
             autoComplete="current-password"
             value={form.current}
             onChange={(e) => setForm({ ...form, current: e.currentTarget.value })}
           />
           <PasswordInput
-            label="Новий пароль"
-            description={`Щонайменше ${PASSWORD_MIN} символів; зручно — фраза з кількох слів`}
+            visibilityToggleButtonProps={{ 'aria-label': t('common:actions.togglePassword') }}
+            label={t('password.new')}
+            description={t('password.newHint', { min: PASSWORD_MIN })}
             autoComplete="new-password"
             value={form.next}
             onChange={(e) => setForm({ ...form, next: e.currentTarget.value })}
           />
           <PasswordInput
-            label="Повторіть новий пароль"
+            visibilityToggleButtonProps={{ 'aria-label': t('common:actions.togglePassword') }}
+            label={t('password.repeat')}
             autoComplete="new-password"
             value={form.repeat}
             onChange={(e) => setForm({ ...form, repeat: e.currentTarget.value })}
           />
           <Button type="submit" size="md" loading={busy} mt={4}>
-            Змінити пароль
+            {t('common:menu.changePassword')}
           </Button>
-          <span style={{ color: 'var(--ms-faint)', fontSize: 12 }}>
-            Після зміни пароля сесії на інших комп’ютерах буде закрито.
-          </span>
+          <span style={{ color: 'var(--ms-faint)', fontSize: 12 }}>{t('password.otherSessions')}</span>
           <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 13 }}>
-            {forced ? <span /> : <Link to="/">← До робочого списку</Link>}
+            {forced ? <span /> : <Link to="/">← {t('common:notFound.toWorklist')}</Link>}
             <button
               type="button"
               onClick={() => void logout()}
@@ -120,7 +124,7 @@ export function ChangePasswordPage() {
                 padding: 0,
               }}
             >
-              Вийти
+              {t('common:actions.signOut')}
             </button>
           </div>
         </form>

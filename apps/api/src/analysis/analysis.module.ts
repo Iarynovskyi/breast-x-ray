@@ -6,7 +6,6 @@ import { IngestService } from '../studies/ingest.service';
 import { AnalysisProcessor } from './analysis.processor';
 import { ANALYSIS_QUEUE, AnalysisQueue } from './analysis.queue';
 
-/** Прийом з Orthanc, черга й воркер аналізу (воркер після аналізу перевіряє нові знімки — тому прийом тут же). */
 @Module({
   imports: [BullModule.registerQueue({ name: ANALYSIS_QUEUE }), ResultsModule],
   providers: [AnalysisQueue, AnalysisProcessor, IngestService],

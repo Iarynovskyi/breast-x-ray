@@ -1,29 +1,27 @@
 import { Alert, Skeleton } from '@mantine/core';
 import { useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
+import { useTranslation } from 'react-i18next';
 
-import { ApiError, send, useAnalysisSettings, useModelCard } from '../../api/client';
+import { errorText, send, useAnalysisSettings, useModelCard } from '../../api/client';
+import { InputCheck } from '../InputCheck';
+import { RadiologistMetrics } from '../RadiologistMetrics';
 import type { AnalysisSettingsState } from '../../api/types';
-import { dateTimeLabel } from '../../lib/format';
+import { intlLocale } from '../../i18n';
+import { dateTimeLabel, num } from '../../lib/format';
 
-export const METHODS: { id: string; title: string; desc: string }[] = [
-  {
-    id: 'f1',
-    title: 'Баланс (F1) — за замовчуванням',
-    desc: 'Найкращий компроміс між пропусками і хибними тривогами.',
-  },
-  {
-    id: 'youden',
-    title: 'Youden',
-    desc: 'Рівна вага чутливості і специфічності: більше «виявлено», більше хибних тривог.',
-  },
-  { id: 'spec90', title: 'Висока специфічність (90%)', desc: 'Менше хибних тривог, але більше пропусків.' },
-];
-const METHOD_SHORT: Record<string, string> = { f1: 'F1', youden: 'Youden', spec90: 'специфічність 90%' };
+export const METHODS = ['f1', 'youden', 'spec90'] as const;
+export const DISPLAY_METHODS = ['spec90', 'risk'] as const;
 
 const pct = (x: number | undefined | null, d = 0) =>
-  x === undefined || x === null ? '—' : `${(x * 100).toFixed(d)}%`;
-const f3 = (x: number | null | undefined) => (typeof x === 'number' ? x.toFixed(3) : '—');
+  x === undefined || x === null
+    ? '-'
+    : new Intl.NumberFormat(intlLocale(), {
+        style: 'percent',
+        minimumFractionDigits: d,
+        maximumFractionDigits: d,
+      }).format(x);
+const f3 = (x: number | null | undefined) => (typeof x === 'number' ? num(x, 3) : '-');
 
 function Choice({
   on,
@@ -70,8 +68,8 @@ function Choice({
   );
 }
 
-/** Картка моделі з сервісу моделі, режим порогу «виявлено» і ціль сортування (діють на нові дослідження). */
 export function ModelSection() {
+  const { t } = useTranslation('admin');
   const qc = useQueryClient();
   const { data: m, isLoading } = useModelCard();
   const { data: st } = useAnalysisSettings();
@@ -79,16 +77,19 @@ export function ModelSection() {
   const [saved, setSaved] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
-  const change = async (body: { thresholdMethod?: string; triageTarget?: string }, what: string) => {
+  const change = async (
+    body: { thresholdMethod?: string; triageTarget?: string; displayMethod?: string },
+    what: string,
+  ) => {
     setError(null);
     setSaved(null);
     setBusy(true);
     try {
       const r = await send<AnalysisSettingsState>('PUT', '/api/admin/settings', body);
       qc.setQueryData(['admin', 'settings'], r);
-      setSaved(`${what}. Діє на нові дослідження; вже оцінені лишаються з попередніми налаштуваннями.`);
+      setSaved(t('settings.saved', { what }));
     } catch (e) {
-      setError(e instanceof ApiError ? e.message : 'Сервер недоступний. Спробуйте ще раз.');
+      setError(errorText(e));
     } finally {
       setBusy(false);
     }
@@ -98,90 +99,116 @@ export function ModelSection() {
   const points = m?.triagePoints ?? {};
   return (
     <>
-      <section aria-label="Модель" className="ms-admin-card">
-        <h2 style={{ margin: 0, fontSize: 16, fontWeight: 700 }}>Модель</h2>
+      <section aria-label={t('model.title')} className="ms-admin-card">
+        <h2 style={{ margin: 0, fontSize: 16, fontWeight: 700 }}>{t('model.title')}</h2>
         {isLoading ? (
           <Skeleton height={120} />
         ) : !m?.available ? (
-          <Alert color="red" variant="light" title="Сервіс моделі недоступний">
-            {m?.error ?? 'Немає відповіді від сервісу моделі.'}
+          <Alert color="red" variant="light" title={t('model.unavailable')}>
+            {m?.error ?? t('model.noAnswer')}
           </Alert>
         ) : (
           <dl className="ms-dl" data-testid="model-card">
-            <dt>Класифікатор</dt>
+            <dt>{t('model.classifier')}</dt>
             <dd>
-              {m.classifier?.arch ?? '—'}, 14 станів
-              {m.classifier?.paramsM ? ` · ${m.classifier.paramsM} млн параметрів` : ''}
+              {t('model.classifierValue', { arch: m.classifier?.arch ?? '-' })}
+              {m.classifier?.paramsM ? t('model.params', { n: num(m.classifier.paramsM, 2) }) : ''}
             </dd>
-            <dt>Генерація тексту</dt>
+            <dt>{t('model.text')}</dt>
             <dd>
-              {m.nlp?.decoder ? `декодер ${m.nlp.decoder}` : '—'}
-              {m.nlp?.loaded === false ? ' (не завантажено)' : ''}
+              {m.nlp?.decoder ? t('model.decoder', { decoder: m.nlp.decoder }) : '-'}
+              {m.nlp?.loaded === false ? t('model.notLoaded') : ''}
             </dd>
-            <dt>Macro AUROC (val / test MIMIC / NIH)</dt>
+            <dt>{t('model.aurocAuto')}</dt>
             <dd>
               {f3(m.metrics?.valMacroAuroc)} / {f3(m.metrics?.testMacroAuroc)} /{' '}
               {f3(m.metrics?.nihMacroAuroc10)}
-              <span style={{ color: 'var(--ms-muted)' }}> (NIH — 10 станів)</span>
+              <span style={{ color: 'var(--ms-muted)' }}>{t('model.nihNote')}</span>
             </dd>
-            <dt>Версія пакета</dt>
+            <dt>{t('model.bundle')}</dt>
             <dd style={{ overflowWrap: 'anywhere' }}>
-              {m.classifier?.run ?? '—'} · md5 {m.classifier?.weightsMd5?.slice(0, 8) ?? '—'}
+              {m.classifier?.run ?? '-'} · md5 {m.classifier?.weightsMd5?.slice(0, 8) ?? '-'}
               {m.runtimeInSync === false && (
-                <span style={{ color: 'var(--ms-high-fg)' }}> · рантайм не збігається з пакетом</span>
+                <span style={{ color: 'var(--ms-high-fg)' }}>{t('model.runtimeMismatch')}</span>
               )}
             </dd>
-            <dt>Сервіс моделі</dt>
+            <dt>{t('model.service')}</dt>
             <dd>
-              версія {m.inferenceVersion ?? '—'} · {m.device?.toUpperCase() ?? '—'} · захист входу v
-              {m.guardVersion ?? '—'}
+              {t('model.serviceValue', {
+                version: m.inferenceVersion ?? '-',
+                device: m.device?.toUpperCase() ?? '-',
+                guard: m.guardVersion ?? '-',
+              })}
             </dd>
           </dl>
         )}
+        {m?.available && m.radiologist && <RadiologistMetrics r={m.radiologist} />}
+        {m?.available && m.inputCheck && <InputCheck c={m.inputCheck} />}
       </section>
 
-      <section aria-label="Поріг «виявлено»" className="ms-admin-card">
-        <h2 style={{ margin: 0, fontSize: 16, fontWeight: 700 }}>Поріг «виявлено»</h2>
+      <section aria-label={t('threshold.title')} className="ms-admin-card">
+        <h2 style={{ margin: 0, fontSize: 16, fontWeight: 700 }}>{t('threshold.title')}</h2>
         <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-          {METHODS.filter((x) => !m?.thresholdMethods || m.thresholdMethods.includes(x.id)).map((x) => (
+          {METHODS.filter((id) => !m?.thresholdMethods || m.thresholdMethods.includes(id)).map((id) => (
             <Choice
-              key={x.id}
-              testId={`method-${x.id}`}
-              on={eff?.thresholdMethod === x.id}
-              title={x.title}
-              desc={x.desc}
+              key={id}
+              testId={`method-${id}`}
+              on={eff?.thresholdMethod === id}
+              title={t(`methods.${id}.title`)}
+              desc={t(`methods.${id}.desc`)}
               disabled={busy || !eff}
               onClick={() =>
-                eff?.thresholdMethod !== x.id &&
-                void change({ thresholdMethod: x.id }, `Поріг: ${METHOD_SHORT[x.id]}`)
+                eff?.thresholdMethod !== id &&
+                void change({ thresholdMethod: id }, t('threshold.changed', { method: t(`method.${id}`) }))
               }
             />
           ))}
         </div>
       </section>
 
-      <section aria-label="Сортування" className="ms-admin-card">
-        <h2 style={{ margin: 0, fontSize: 16, fontWeight: 700 }}>Сортування: «можна відкласти»</h2>
+      <section aria-label={t('display.title')} className="ms-admin-card">
+        <h2 style={{ margin: 0, fontSize: 16, fontWeight: 700 }}>{t('display.title')}</h2>
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-          {['0.95', '0.98'].map((t) => (
+          {DISPLAY_METHODS.map((id) => (
             <Choice
-              key={t}
-              testId={`target-${t}`}
-              on={eff?.triageTarget === t}
-              title={`Чутливість ${Math.round(Number(t) * 100)}%`}
-              desc={`відкладає ~${pct(points[t]?.deferred_share, 1)} знімків; специфічність ${pct(points[t]?.specificity)}`}
-              disabled={busy || !eff}
+              key={id}
+              testId={`display-${id}`}
+              on={st?.displayMethod === id}
+              title={t(`display.${id}.title`)}
+              desc={t(`display.${id}.desc`)}
+              disabled={busy || !st}
               onClick={() =>
-                eff?.triageTarget !== t &&
-                void change({ triageTarget: t }, `Ціль сортування: ${Math.round(Number(t) * 100)}%`)
+                st?.displayMethod !== id &&
+                void change({ displayMethod: id }, t('display.changed', { method: t(`display.${id}.title`) }))
               }
             />
           ))}
         </div>
-        <span style={{ color: 'var(--ms-muted)', fontSize: 12 }}>
-          Числа з валідаційної вибірки MIMIC. У популяції з меншою часткою хворих система відкладатиме більше
-          знімків. 98% — менше пропущених патологій, але менше знімків «можна відкласти».
-        </span>
+        <span style={{ color: 'var(--ms-muted)', fontSize: 12 }}>{t('display.note')}</span>
+      </section>
+
+      <section aria-label={t('triage.title')} className="ms-admin-card">
+        <h2 style={{ margin: 0, fontSize: 16, fontWeight: 700 }}>{t('triage.title')}</h2>
+        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+          {['0.95', '0.98'].map((tg) => (
+            <Choice
+              key={tg}
+              testId={`target-${tg}`}
+              on={eff?.triageTarget === tg}
+              title={t('triage.sensitivity', { pct: pct(Number(tg)) })}
+              desc={t('triage.desc', {
+                deferred: pct(points[tg]?.deferred_share, 1),
+                spec: pct(points[tg]?.specificity),
+              })}
+              disabled={busy || !eff}
+              onClick={() =>
+                eff?.triageTarget !== tg &&
+                void change({ triageTarget: tg }, t('triage.changed', { pct: pct(Number(tg)) }))
+              }
+            />
+          ))}
+        </div>
+        <span style={{ color: 'var(--ms-muted)', fontSize: 12 }}>{t('triage.note')}</span>
         {saved && (
           <Alert
             color="green"
@@ -211,19 +238,24 @@ export function ModelSection() {
           >
             <span>
               {st.updatedAt
-                ? `Змінено: ${st.updatedBy ?? '—'}, ${dateTimeLabel(st.updatedAt)}.`
-                : `Не змінювались: діють значення сервісу моделі (${METHOD_SHORT[st.defaults.thresholdMethod] ?? st.defaults.thresholdMethod}, ${Math.round(Number(st.defaults.triageTarget) * 100)}%).`}
+                ? t('settings.changedBy', { login: st.updatedBy ?? '-', date: dateTimeLabel(st.updatedAt) })
+                : t('settings.defaults', {
+                    method: t(`method.${st.defaults.thresholdMethod}`, {
+                      defaultValue: st.defaults.thresholdMethod,
+                    }),
+                    pct: pct(Number(st.defaults.triageTarget)),
+                  })}
             </span>
             {st.usage.length > 0 && (
               <span>
-                Дослідження оцінено з налаштуваннями:{' '}
+                {t('settings.usage')}{' '}
                 {st.usage
                   .map(
                     (u) =>
-                      `${METHOD_SHORT[u.thresholdMethod] ?? u.thresholdMethod} · ${u.triageTarget ? Math.round(u.triageTarget * 100) : '—'}% — ${u.studies}`,
+                      `${t(`method.${u.thresholdMethod}`, { defaultValue: u.thresholdMethod })} · ${u.triageTarget ? pct(u.triageTarget) : '-'} · ${t(`display.${u.displayMethod ?? 'risk'}.short`)}: ${u.studies}`,
                   )
                   .join('; ')}
-                . Старі дослідження не перераховуються.
+                . {t('settings.notRecomputed')}
               </span>
             )}
           </div>

@@ -1,0 +1,182 @@
+{
+  "title": "About",
+  "subtitle": "MediScan, an AI assistant for sorting chest X-rays. Bachelor’s thesis.",
+  "notDevice": {
+    "title": "Not a medical device.",
+    "text": "The system is not certified and does not make diagnoses. It helps to order the queue and shows what to look at; the final decision is always made by the physician. The AI result can be wrong, including missing a pathology in a “can wait” image."
+  },
+  "images_one": "({{n}} image)",
+  "images_few": "({{n}} images)",
+  "images_many": "({{n}} images)",
+  "images_other": "({{n}} images)",
+  "model": {
+    "title": "Version and model",
+    "version": "System version",
+    "classifier": "Classifier",
+    "classifierValue": "{{arch}}, {{params}} M parameters, 14 conditions",
+    "unavailable": "model service unavailable",
+    "bundle": "Model bundle",
+    "report": "Report text (English)",
+    "reportValue": "decoder {{decoder}} (draft, needs checking)",
+    "aurocVal": "Macro AUROC, MIMIC val",
+    "aurocTest": "Macro AUROC, MIMIC test",
+    "aurocNih": "Macro AUROC, NIH (10 conditions)",
+    "aurocHint": "AUROC is the model’s ability to rank images with a finding above images without it (1.0 is perfect, 0.5 is random); it is not “accuracy” in percent.",
+    "autoTitle": "Automatic labels from report texts (for reference)"
+  },
+  "limits": {
+    "title": "Limitations",
+    "frontal": "Only frontal (PA / AP) chest X-rays of adults. Lateral views, other body regions and non-X-rays are marked as unreliable.",
+    "data": "Training data: MIMIC-CXR (emergency departments, USA) with a selectively increased share of rare conditions. On images from other devices and populations the quality is lower (NIH {{nih}} vs {{test}} on MIMIC test).",
+    "labels": "Training labels were extracted from report texts automatically, so they are noisy. That is why the main quality evaluation uses radiologist labels.",
+    "photo": "Phone photos of a screen are worse than DICOM: blur, moiré and glare reduce quality; the system warns about them.",
+    "text": "The model text is an English draft; sentences contradicting its own classification are flagged."
+  },
+  "rules": {
+    "levels": "Condition levels.",
+    "risk": "Sorting risk."
+  },
+  "lowAccuracy": {
+    "title": "Low model accuracy",
+    "text": "(AUROC below {{auroc}}): {{list}}. These conditions are marked in the card, judge them by the image, not by the level.",
+    "item": "{{name}}: {{auroc}}, {{source}}",
+    "sources": "Each condition’s AUROC comes from the most reliable source in the model card: CheXpert radiologist labels if at least {{min}} images have the condition; otherwise NIH; otherwise MIMIC-CXR test with automatic labels.",
+    "none": "no conditions"
+  },
+  "classes": "The 14 conditions the model recognises",
+  "licenses": "Licences",
+  "licensesNote": "Full licence texts are in the component packages (node_modules, site-packages) and in the Docker images.",
+  "datasets": {
+    "title": "Datasets",
+    "colName": "Dataset",
+    "colTerms": "Terms",
+    "colUse": "How it was used",
+    "mimic": {
+      "name": "MIMIC-CXR-JPG v2.1.0 (PhysioNet)",
+      "terms": "PhysioNet Credentialed Health Data License 1.5.0 / DUA",
+      "use": "main training and validation. Images and report texts are not distributed; the weights are derivative, for local use within the thesis only"
+    },
+    "chexpert": {
+      "name": "CheXpert-v1.0-small (Stanford)",
+      "terms": "Stanford University School of Medicine CheXpert Dataset Research Use Agreement",
+      "use": "pre-training; non-commercial research only, no redistribution"
+    },
+    "nih": {
+      "name": "NIH ChestX-ray14 (NIH Clinical Center)",
+      "terms": "open dataset; citation of Wang et al., CVPR 2017 required",
+      "use": "independent evaluation (shared conditions) and the demo data of this system"
+    }
+  },
+  "components": {
+    "title": "Third-party components",
+    "colName": "Component",
+    "colLicense": "Licence",
+    "colWhy": "Purpose",
+    "orthanc": {
+      "name": "Orthanc",
+      "license": "GPLv3 (server), AGPL (plugins)",
+      "why": "DICOM node and image storage; runs as a separate container without code changes"
+    },
+    "ohif": {
+      "name": "OHIF Viewer",
+      "license": "MIT",
+      "why": "full DICOM viewer (Orthanc plugin)"
+    },
+    "nest": {
+      "name": "NestJS, Prisma, BullMQ",
+      "license": "MIT / Apache-2.0",
+      "why": "application server, database, queues"
+    },
+    "db": {
+      "name": "PostgreSQL, Redis",
+      "license": "PostgreSQL License / RSALv2-SSPLv1-AGPLv3 (Redis 8)",
+      "why": "database, sessions and queues"
+    },
+    "react": {
+      "name": "React, Mantine, Recharts, TanStack Query, i18next",
+      "license": "MIT",
+      "why": "user interface, charts, translations"
+    },
+    "torch": {
+      "name": "PyTorch, ONNX Runtime, OpenCV",
+      "license": "BSD-3 / MIT / Apache-2.0",
+      "why": "model inference"
+    },
+    "dicom": {
+      "name": "pydicom, highdicom, pylibjpeg",
+      "license": "MIT",
+      "why": "reading and creating DICOM (SR, Secondary Capture)"
+    },
+    "pdfmake": {
+      "name": "pdfmake",
+      "license": "MIT",
+      "why": "PDF report"
+    },
+    "inter": {
+      "name": "Inter font",
+      "license": "SIL Open Font License 1.1",
+      "why": "interface, PDF, text on the Secondary Capture"
+    },
+    "qrcode": {
+      "name": "qrcode",
+      "license": "MIT",
+      "why": "QR code for the phone (generated locally)"
+    }
+  },
+  "radiologist": {
+    "title": "Evaluation on radiologist labels (the main one)",
+    "why": "These images were labelled by radiologists, so this evaluation is the closest to how the model performs in the clinic. The metrics below use labels a program extracted automatically from report texts: they are noisy and may differ between model versions, so versions cannot be compared by them.",
+    "chexpert_one": "CheXpert, radiologists ({{count}} condition)",
+    "chexpert_few": "CheXpert, radiologists ({{count}} conditions)",
+    "chexpert_many": "CheXpert, radiologists ({{count}} conditions)",
+    "chexpert_other": "CheXpert, radiologists ({{count}} conditions)",
+    "mimic_one": "MIMIC-CXR test, radiologists ({{count}} condition)",
+    "mimic_few": "MIMIC-CXR test, radiologists ({{count}} conditions)",
+    "mimic_many": "MIMIC-CXR test, radiologists ({{count}} conditions)",
+    "mimic_other": "MIMIC-CXR test, radiologists ({{count}} conditions)",
+    "nih": "NIH, external set (10 conditions)",
+    "triage": "Sorting on MIMIC test",
+    "aurocCi": "{{auroc}} (95% CI {{ci}})",
+    "vsPrevious": "vs {{run}}: {{delta}} (95% CI {{ci}})",
+    "vsPreviousNoCi": "vs {{run}}: {{delta}}",
+    "images_one": "{{n}} image",
+    "images_few": "{{n}} images",
+    "images_many": "{{n}} images",
+    "images_other": "{{n}} images",
+    "studies_one": "{{n}} study",
+    "studies_few": "{{n}} studies",
+    "studies_many": "{{n}} studies",
+    "studies_other": "{{n}} studies",
+    "patients_one": "{{n}} patient",
+    "patients_few": "{{n}} patients",
+    "patients_many": "{{n}} patients",
+    "patients_other": "{{n}} patients",
+    "smallSample": "small sample, wide intervals",
+    "triagePoint": "target {{target}}: sensitivity {{sensitivity}}, {{deferred}} of images can be deferred",
+    "triageNote": "the system’s thresholds: the more cautious of those chosen on val for two label sets",
+    "triagePointBoth": "target {{target}}: sensitivity {{sensitivity}} (CheXbert labels) / {{original}} (original labeler), {{deferred}} of images can be deferred"
+  },
+  "classTable": {
+    "name": "Condition",
+    "radiologists": "Radiologists, CheXpert",
+    "test": "MIMIC test (auto)",
+    "outsideMacro": "outside the macro AUROC: only {{n}} images with this condition"
+  },
+  "inputCheck": {
+    "title": "Input check: X-ray or not",
+    "why": "Before the analysis a separate model ({{arch}}) checks that the image is a chest X-ray. A confident “no” makes the image unreliable and the technician sees “Retake”; doubt gives the warning “Check that this is an X-ray” and the analysis runs.",
+    "xray": "Real NIH X-rays (external set)",
+    "xrayValue": "“Retake”: {{hardClean}} of device images and {{hardPhoto}} of screen photos; warning: {{softClean}} and {{softPhoto}}",
+    "notXray": "Non-X-rays, “Retake”",
+    "item": "{{name}}: {{rate}} of {{n}}",
+    "sets": {
+      "imagenette_val_color": "photos of objects (colour)",
+      "imagenette_val_gray": "photos of objects (grey)",
+      "lfw_test": "faces (grey)",
+      "documents_test_color": "documents and screenshots (colour)",
+      "documents_test_gray": "documents and screenshots (grey)",
+      "synthetic": "synthetic"
+    },
+    "note": "Test sets that took part neither in training nor in choosing the thresholds."
+  }
+}

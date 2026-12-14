@@ -1,6 +1,3 @@
-# Сервіс інференсу MediScan (CPU). Пакет моделі в образ НЕ копіюється (DUA): монтується томом у /models.
-#   docker build -t mediscan-inference services/inference
-#   docker run --rm -p 127.0.0.1:8001:8001 -v ./model-bundle:/models:ro mediscan-inference
 FROM python:3.12.16-slim
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
@@ -13,7 +10,6 @@ WORKDIR /app
 COPY requirements.txt .
 RUN pip install -r requirements.txt
 
-# Налаштування сервісу — після pip install: їхня зміна не скидає кеш шару із залежностями
 ENV BUNDLE_DIR=/models \
     DEVICE=cpu \
     THRESHOLD_METHOD=f1 \

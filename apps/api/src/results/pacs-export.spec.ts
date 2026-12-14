@@ -38,9 +38,23 @@ describe('PACS', () => {
     ];
     expect(heatmapClassFor(preds, null)?.id).toBe(9);
     expect(heatmapClassFor(preds, 1)?.id).toBe(1);
-    expect(heatmapClassFor(preds, 99)?.id).toBe(9); // невідомий стан — як без вибору
-    expect(heatmapClassFor([p(8, 'No Finding', 0.9)], null)?.id).toBe(8);
+    expect(heatmapClassFor(preds, 99)?.id).toBe(9);
+    expect(heatmapClassFor([p(8, 'No Finding', 0.9)], null)).toBeNull();
+    expect(heatmapClassFor([p(8, 'No Finding', 0.9), p(1, 'Cardiomegaly', 0.2)], null)).toBeNull();
+    expect(heatmapClassFor([p(13, 'Support Devices', 0.9), p(8, 'No Finding', 0.6)], null)?.id).toBe(13);
     expect(heatmapClassFor([], null)).toBeNull();
+  });
+
+  it('теплова карта за замовчуванням: головна знахідка: загальна ознака, яку пояснює показана причина, пропускається', () => {
+    const preds = [
+      p(7, 'Lung Opacity', 0.82),
+      p(0, 'Atelectasis', 0.74),
+      p(4, 'Enlarged Cardiomediastinum', 0.7),
+      p(1, 'Cardiomegaly', 0.6),
+    ];
+    expect(heatmapClassFor(preds, null)?.id).toBe(0);
+    expect(heatmapClassFor(preds, 7)?.id).toBe(7);
+    expect(heatmapClassFor([p(7, 'Lung Opacity', 0.67), p(0, 'Atelectasis', 0.05)], null)?.id).toBe(7);
   });
 });
 

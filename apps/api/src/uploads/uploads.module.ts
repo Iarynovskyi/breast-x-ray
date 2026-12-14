@@ -6,10 +6,6 @@ import { APP_CONFIG, type AppConfig } from '../config/config';
 import { UploadErrorsFilter, UploadsController } from './uploads.controller';
 import { MAX_FILES, UploadsService } from './uploads.service';
 
-/**
- * Ручне завантаження. Файли — у пам'яті (на диск api нічого не пише: знімки живуть лише в Orthanc), ліміт розміру
- * одного файлу — MAX_UPLOAD_MB.
- */
 @Module({
   imports: [
     AnalysisModule,

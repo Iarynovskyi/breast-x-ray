@@ -1,9 +1,3 @@
-/**
- * Налаштування БД (одноразовий сервіс migrate у docker compose, до старту api):
- *   node dist/cli/db.js setup
- * Змінні: DATABASE_ADMIN_URL (суперкористувач образу postgres), DB_OWNER_PASSWORD, DB_APP_PASSWORD.
- * Кроки: ролі mediscan_owner / mediscan_app -> prisma migrate deploy від власника -> права mediscan_app.
- */
 import { APP_ROLE, OWNER_ROLE, setupDatabase } from '../db/roles';
 
 async function main(): Promise<void> {

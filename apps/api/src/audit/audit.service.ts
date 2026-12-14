@@ -2,6 +2,12 @@ import { Injectable, Logger } from '@nestjs/common';
 
 import type { AuditAction, AuditObject, Prisma } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
+import { DEFAULT_LANG, type Lang, type MessageKey, MESSAGES } from '../i18n/messages';
+
+function auditText(lang: Lang, action: string): string {
+  const key = `audit.${action}` as MessageKey;
+  return key in MESSAGES[lang] ? MESSAGES[lang][key] : action;
+}
 
 export interface AuditActor {
   id: string;
@@ -10,18 +16,15 @@ export interface AuditActor {
 
 export interface AuditEntry {
   action: AuditAction;
-  /** null — дія без користувача (CLI, невдалий вхід з невідомим логіном, системний тайм-аут). */
   user?: AuditActor | null;
   objectType?: AuditObject;
   objectId?: string;
-  /** Без даних пацієнта: номери досліджень, причини, лічильники. */
   details?: Record<string, unknown>;
   ip?: string | null;
 }
 
 export interface AuditQuery {
   action?: AuditAction;
-  /** Внутрішній номер дослідження (№0431 -> 431). */
   study?: number;
   userId?: string;
   login?: string;
@@ -45,10 +48,6 @@ export interface AuditRow {
   ip: string | null;
 }
 
-/**
- * Журнал дій (append-only). У сервісі навмисно немає методів оновлення чи видалення, а в БД їх забороняє тригер.
- * Помилка запису журналу не ламає дію користувача, але потрапляє в лог сервера (без деталей).
- */
 @Injectable()
 export class AuditService {
   private readonly log = new Logger('Audit');
@@ -73,7 +72,6 @@ export class AuditService {
     }
   }
 
-  /** Фільтр журналу; study — внутрішній номер дослідження (431), шукається за objectId дослідження. */
   private async where(q: Omit<AuditQuery, 'page' | 'pageSize'>): Promise<Prisma.AuditLogWhereInput> {
     const where: Prisma.AuditLogWhereInput = {};
     if (q.action) where.action = q.action;
@@ -90,12 +88,12 @@ export class AuditService {
     return where;
   }
 
-  /** Журнал у CSV (адміністратор; до 50 000 рядків, новіші спочатку). Експорт сам записується в журнал. */
   async csv(
     q: Omit<AuditQuery, 'page' | 'pageSize'>,
     by: AuditActor,
     ip: string | null,
     timeZone: string,
+    lang: Lang = DEFAULT_LANG,
   ): Promise<{ csv: string; rows: number }> {
     const rows = await this.prisma.auditLog.findMany({
       where: await this.where(q),
@@ -107,7 +105,7 @@ export class AuditService {
       const s = /^[=+\-@\t\r]/.test(v) ? `'${v}` : v;
       return /[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
     };
-    const lines = ['id,at,login,action,object_type,object_id,details,ip'];
+    const lines = ['id,at,login,action,text,object_type,object_id,details,ip'];
     for (const r of rows) {
       lines.push(
         [
@@ -115,6 +113,7 @@ export class AuditService {
           fmt(r.at),
           r.login ?? '',
           r.action,
+          auditText(lang, r.action),
           r.objectType ?? '',
           r.objectId ?? '',
           JSON.stringify(r.details),
@@ -129,7 +128,12 @@ export class AuditService {
         .filter(([, v]) => v !== undefined)
         .map(([k, v]) => [k, v instanceof Date ? v.toISOString() : v]),
     );
-    await this.record({ action: 'audit_exported', user: by, details: { rows: rows.length, filters }, ip });
+    await this.record({
+      action: 'audit_exported',
+      user: by,
+      details: { rows: rows.length, filters, lang },
+      ip,
+    });
     return { csv: `\uFEFF${lines.join('\r\n')}\r\n`, rows: rows.length };
   }
 

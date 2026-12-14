@@ -1,5 +1,7 @@
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 
+import i18n from '../i18n';
+
 import type {
   AdminUser,
   AnalysisSettingsState,
@@ -8,7 +10,10 @@ import type {
   Connections,
   Health,
   ModelCard,
+  AccuracySource,
+  InputCheck,
   PatientOption,
+  RadiologistMetrics,
   StudiesQuery,
   StudiesSummary,
   StudyDetail,
@@ -25,55 +30,66 @@ export class ApiError extends Error {
     readonly status: number,
     readonly code?: string,
     readonly body?: unknown,
+    readonly params?: Record<string, string | number>,
   ) {
     super(message);
   }
 }
 
-/** Події для AuthProvider: сесія закінчилась (401) або треба змінити пароль. */
+export function errorText(e: unknown): string {
+  if (e instanceof ApiError) {
+    if (e.code === 'NETWORK') return i18n.t('common:errors.network');
+    if (e.code && i18n.exists(`common:errors.code.${e.code}`)) {
+      return i18n.t(`common:errors.code.${e.code}`, e.params ?? {}) as string;
+    }
+    if (e.status === 502 || e.status === 503 || e.status === 504) return i18n.t('common:errors.unavailable');
+    if (e.status === 413) return i18n.t('common:errors.tooLarge');
+    return e.message || i18n.t('common:errors.generic', { status: e.status });
+  }
+  return e instanceof Error ? e.message : String(e);
+}
+
+export function codedErrorText(err: { code: string; detail?: string } | null | undefined): string {
+  if (!err) return '';
+  const head = i18n.exists(`common:errors.code.${err.code}`)
+    ? (i18n.t(`common:errors.code.${err.code}`) as string)
+    : err.code;
+  return err.detail ? `${head}: ${err.detail}` : head;
+}
+
 export const UNAUTHORIZED_EVENT = 'ms:unauthorized';
 export const PASSWORD_REQUIRED_EVENT = 'ms:password-required';
 
-/** Токен CSRF поточної сесії (з /api/auth/me або відповіді входу) — для змінюючих запитів. */
 let csrfToken = '';
 export function setCsrfToken(token: string): void {
   csrfToken = token;
 }
 
 async function toError(res: Response): Promise<ApiError> {
-  let message =
-    res.status === 502 || res.status === 503 || res.status === 504
-      ? 'Сервер MediScan тимчасово недоступний (перезапуск або оновлення). Спробуйте за хвилину.'
-      : res.status === 413
-        ? 'Файл завеликий.'
-        : `Помилка сервера (${res.status}). Спробуйте ще раз; якщо повториться — зверніться до адміністратора.`;
+  let message = '';
   let code: string | undefined;
   let body: unknown;
+  let params: Record<string, string | number> | undefined;
   try {
     body = await res.json();
-    const b = body as { message?: string | string[]; code?: string };
+    const b = body as {
+      message?: string | string[];
+      code?: string;
+      params?: Record<string, string | number>;
+    };
     if (b.message) message = Array.isArray(b.message) ? b.message.join('; ') : b.message;
     code = b.code;
-  } catch {
-    /* не JSON */
-  }
-  return new ApiError(message, res.status, code, body);
+    params = b.params;
+  } catch {}
+  return new ApiError(message, res.status, code, body, params);
 }
-
-/**
- * Будь-який запит до /api: 401 (сесія закінчилась) і 403 «змініть пароль» сповіщають AuthProvider, який
- * переводить на сторінку входу / зміни пароля. Запит самого входу — без сповіщення (його 401 — «неправильний пароль»).
- */
-/** Повідомлення, коли сервер не відповів зовсім (мережа, сервер вимкнено) — замість англійського «Failed to fetch». */
-export const NETWORK_ERROR =
-  'Немає зв’язку з сервером MediScan. Перевірте мережу лікарні або зверніться до адміністратора.';
 
 export async function apiFetch(path: string, init: RequestInit = {}, notify = true): Promise<Response> {
   let res: Response;
   try {
     res = await fetch(path, { credentials: 'same-origin', ...init });
   } catch {
-    throw new ApiError(NETWORK_ERROR, 0, 'NETWORK');
+    throw new ApiError('Network error', 0, 'NETWORK');
   }
   if (!res.ok) {
     const err = await toError(res);
@@ -85,15 +101,13 @@ export async function apiFetch(path: string, init: RequestInit = {}, notify = tr
   return res;
 }
 
-/** GET /api/... -> JSON. Тексти помилок API — українською (поле message). */
 export async function getJson<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await apiFetch(path, { ...init, headers: { Accept: 'application/json', ...init?.headers } });
   return (await res.json()) as T;
 }
 
-/** POST / PUT / DELETE з JSON і токеном CSRF. 204 -> undefined. */
 export async function send<T = unknown>(
-  method: 'POST' | 'PUT' | 'DELETE',
+  method: 'POST' | 'PUT' | 'PATCH' | 'DELETE',
   path: string,
   body?: unknown,
   opts: { notify?: boolean; keepalive?: boolean } = {},
@@ -117,7 +131,6 @@ export async function send<T = unknown>(
   return (text ? JSON.parse(text) : undefined) as T;
 }
 
-/** multipart/form-data з токеном CSRF (ручне завантаження). */
 export async function sendForm<T = unknown>(path: string, form: FormData): Promise<T> {
   const res = await apiFetch(path, {
     method: 'POST',
@@ -137,12 +150,20 @@ export function studiesUrl(q: StudiesQuery): string {
 
 export const imageUrl = (id: string) => `/api/studies/${id}/image`;
 export const heatmapUrl = (id: string, classId: number) => `/api/studies/${id}/heatmap?class=${classId}`;
-export const reportPdfUrl = (id: string, heatmapClass?: number | null) =>
-  `/api/studies/${id}/report.pdf${heatmapClass !== null && heatmapClass !== undefined ? `?heatmap=${heatmapClass}` : ''}`;
+export function reportPdfUrl(id: string, heatmapClass?: number | null, lang?: 'en' | 'uk'): string {
+  const q = new URLSearchParams();
+  if (heatmapClass !== null && heatmapClass !== undefined) q.set('heatmap', String(heatmapClass));
+  if (lang) q.set('lang', lang);
+  const qs = q.toString();
+  return `/api/studies/${id}/report.pdf${qs ? `?${qs}` : ''}`;
+}
+
+export function systemReportPdfUrl(id: string, heatmapClass?: number | null, lang?: 'en' | 'uk'): string {
+  return reportPdfUrl(id, heatmapClass, lang).replace('/report.pdf', '/system-report.pdf');
+}
 
 export const uploadImageUrl = (id: string) => `/api/uploads/${id}/image`;
 
-/** Мої завантаження; поки щось аналізується — оновлюються ще й опитуванням (SSE — основний шлях). */
 export function useUploads(device?: 'desktop' | 'mobile') {
   return useQuery({
     queryKey: ['uploads', device ?? 'all'],
@@ -189,7 +210,6 @@ export interface UploadFields {
   patientChoice?: 'file' | 'selected';
 }
 
-/** POST /api/uploads: файли й поля форми. 409 PATIENT_CONFLICT — ApiError з body = PatientConflict. */
 export function uploadFiles(
   files: Blob[],
   names: string[],
@@ -221,7 +241,6 @@ export function useStudy(id: string | undefined) {
   });
 }
 
-/** /api/health/details повертає 503 з тим самим JSON, коли щось недоступне — це теж відповідь, а не помилка. */
 export function useHealth() {
   return useQuery({
     queryKey: ['health'],
@@ -234,8 +253,12 @@ export function useHealth() {
   });
 }
 
+export function useModelDown(): boolean {
+  return useHealth().data?.inference?.ok === false;
+}
+
 export async function openInOhif(id: string): Promise<void> {
-  // вікно відкривається одразу (інакше браузер блокує спливне вікно після await), адреса — після відповіді API
+  // Вікно відкривається до await, інакше браузер його заблокує
   const w = window.open('about:blank', '_blank');
   try {
     const { url } = await getJson<{ url: string }>(`/api/studies/${id}/ohif-url`);
@@ -251,7 +274,6 @@ export async function openInOhif(id: string): Promise<void> {
   }
 }
 
-// ------------------------------------------------------------------ фаза 4: статистика й адміністрування
 export function useStats(from: string, to: string) {
   return useQuery({
     queryKey: ['stats', from, to],
@@ -285,7 +307,6 @@ export function useConnections() {
   });
 }
 
-/** Межі дня фільтра журналу: дата YYYY-MM-DD у поясі браузера -> ISO. */
 function auditParams(f: AuditFilters): URLSearchParams {
   const p = new URLSearchParams();
   if (f.login?.trim()) p.set('login', f.login.trim());
@@ -312,10 +333,16 @@ export function useAudit(f: AuditFilters, page: number, pageSize = 25) {
 export interface About {
   version: string;
   facility: string;
-  levelRule?: string;
-  /** правило ризику словами — з констант analysis/risk.ts і налаштувань api */
-  riskRule?: string;
-  lowAccuracy?: { auroc: number; hint: string; classes: string[] };
+  rules?: {
+    level: { likelyMin: number; displayMethod?: string; noFindingCapped?: boolean; nonPathology?: string[] };
+    risk: { critical: string[]; highProbability: number; nonPathology: string[]; generalSigns?: string[] };
+  };
+  lowAccuracy?: {
+    auroc: number;
+    minPositives?: number;
+    classes: string[];
+    perClass?: Record<string, { auroc: number; source: AccuracySource; positives: number | null }>;
+  };
   model: {
     run: string | null;
     arch: string | null;
@@ -330,6 +357,8 @@ export interface About {
     nihMacroAuroc10: number | null;
     nihImages: number | null;
     perClassTest: Record<string, number> | null;
+    radiologist?: RadiologistMetrics | null;
+    inputCheck?: InputCheck | null;
   } | null;
 }
 

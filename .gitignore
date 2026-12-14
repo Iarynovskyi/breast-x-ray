@@ -1,4 +1,5 @@
 model-bundle/
+model-bundle-*/
 node_modules/
 .venv/
 __pycache__/
@@ -6,7 +7,6 @@ __pycache__/
 .pytest_cache/
 .ruff_cache/
 
-# Ваги, пакет моделі й знімки (MIMIC-CXR / CheXpert DUA) — ніколи не в git
 golden/
 *.onnx
 *.pt
@@ -19,11 +19,9 @@ golden/
 *.jpeg
 *.png
 
-# Демо: відповідність знімків NIH і їхніх міток (пише симулятор), компактна тека для перенесення
 demo-truth/
 demo-pack/
 
-# Node / збірки / локальні файли
 dist/
 coverage/
 *.log
@@ -33,19 +31,14 @@ coverage/
 *.tsbuildinfo
 apps/api/src/generated/
 
-
-# Сертифікати й ключі TLS — лише локально (у git — README і .gitkeep)
 infra/tls/*
 !infra/tls/README.md
-!infra/tls/.gitkeep
 *.key
 *.pem
 
-# Playwright: результати, трасування, облікові дані прогону
 e2e/test-results/
 e2e/playwright-report/
 
-# резервні копії (дані пацієнтів!) — ніколи не в git
 backups/
 .idea/
 *.zip
@@ -54,3 +47,4 @@ docs/reports/
 docs/design/
 docs/product/
 screenshots/
+.DS_Store

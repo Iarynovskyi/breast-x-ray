@@ -39,10 +39,10 @@ import {
   UploadsQueryDto,
 } from './upload.dto';
 import { MAX_FILES, type UploadedFileLike, UploadsService } from './uploads.service';
+import { apiError } from '../common/api-error';
 
 const ip = (req: Request) => req.ip ?? null;
 
-/** Помилки multer (розмір, кількість файлів) — українською. */
 @Injectable()
 @Catch(HttpException)
 export class UploadErrorsFilter implements ExceptionFilter {
@@ -57,12 +57,18 @@ export class UploadErrorsFilter implements ExceptionFilter {
       body = {
         statusCode: 413,
         code: 'FILE_TOO_LARGE',
-        message: `Файл більший за ${this.config.MAX_UPLOAD_MB} МБ. Зменште розмір або стисніть знімок.`,
+        message: `The file is larger than ${this.config.MAX_UPLOAD_MB} MB. Reduce its size or compress the image.`,
+        params: { max: this.config.MAX_UPLOAD_MB },
       };
     } else if (msg === 'Too many files') {
-      body = { statusCode: 400, message: `Не більше ${MAX_FILES} файлів за раз` };
+      body = {
+        statusCode: 400,
+        code: 'UPLOAD_TOO_MANY_FILES',
+        message: `At most ${MAX_FILES} files at once`,
+        params: { max: MAX_FILES },
+      };
     } else if (typeof msg === 'string' && /^Unexpected field/.test(msg)) {
-      body = { statusCode: 400, message: 'Файли надсилаються в полі files' };
+      body = { statusCode: 400, code: 'UPLOAD_BAD_FIELD', message: 'Files are sent in the field "files"' };
     }
     res.status(e.getStatus()).json(body);
   }
@@ -78,10 +84,6 @@ function sendPng(res: Response, img: { etag: string; body: Buffer }, inm: string
   res.type('image/png').send(img.body);
 }
 
-/**
- * Ручне завантаження (лаборант і лікар): файли DICOM / JPEG / PNG, список своїх завантажень зі статусами, перегляд
- * свого знімка. Лаборант бачить лише стан і попередження про якість — без ризику, станів і висновку.
- */
 @ApiTags('uploads')
 @Roles('technician', 'doctor')
 @Controller()
@@ -126,9 +128,9 @@ export class UploadsController {
     },
   })
   @ApiOperation({
-    summary: 'Завантажити знімки (DICOM / JPEG / PNG, тип — за вмістом)',
+    summary: 'Завантажити знімки (DICOM / JPEG / PNG, тип визначається за вмістом)',
     description:
-      '409 PATIENT_CONFLICT — у DICOM інший пацієнт, ніж вибраний: повторіть з patientChoice. 413 — файл завеликий.',
+      '409 PATIENT_CONFLICT: у DICOM інший пацієнт, ніж вибраний: повторіть з patientChoice. 413: файл завеликий.',
   })
   @ApiOkResponse({ type: UploadResultDto })
   upload(
@@ -137,19 +139,20 @@ export class UploadsController {
     @CurrentSession() s: Session,
     @Req() req: Request,
   ): Promise<UploadResultDto> {
-    if (!files?.length) throw new BadRequestException('Додайте хоча б один файл (поле files)');
+    if (!files?.length)
+      throw new BadRequestException(apiError('UPLOAD_NO_FILES', 'Add at least one file (field files)'));
     return this.uploads.upload(files, form, s, ip(req));
   }
 
   @Get('uploads/:id')
-  @ApiOperation({ summary: 'Своє завантаження (лікар — будь-яке)' })
+  @ApiOperation({ summary: 'Своє завантаження (лікар бачить будь-яке)' })
   @ApiOkResponse({ type: UploadDto })
   one(@Param('id', ParseUUIDPipe) id: string, @CurrentSession() s: Session): Promise<UploadDto> {
     return this.uploads.dto(id, s);
   }
 
   @Get('uploads/:id/image')
-  @ApiOperation({ summary: 'PNG свого завантаженого знімка — без результатів моделі й теплової карти' })
+  @ApiOperation({ summary: 'PNG свого завантаженого знімка без результатів моделі й теплової карти' })
   @ApiProduces('image/png')
   async image(
     @Param('id', ParseUUIDPipe) id: string,

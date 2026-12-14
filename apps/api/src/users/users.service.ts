@@ -8,17 +8,18 @@ import {
 
 import { type AuditActor, AuditService } from '../audit/audit.service';
 import { generatePassword, hashPassword, LOGIN_RE, normalizeLogin, passwordProblem } from '../auth/password';
-import { ROLE_LABEL_UK, type Role } from '../auth/roles';
+import { type Role } from '../auth/roles';
 import { SessionStore } from '../auth/session.store';
 import { APP_CONFIG, type AppConfig } from '../config/config';
 import type { User } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
+import { apiError } from '../common/api-error';
 
 export interface UserDto {
   id: string;
   login: string;
   roles: Role[];
-  rolesUk: string[];
+  locale: string;
   isActive: boolean;
   mustChangePassword: boolean;
   lastLoginAt: Date | null;
@@ -31,7 +32,7 @@ export function userDto(u: User): UserDto {
     id: u.id,
     login: u.login,
     roles: u.roles,
-    rolesUk: (u.roles as Role[]).map((r) => ROLE_LABEL_UK[r]),
+    locale: u.locale,
     isActive: u.isActive,
     mustChangePassword: u.mustChangePassword,
     lastLoginAt: u.lastLoginAt,
@@ -40,7 +41,6 @@ export function userDto(u: User): UserDto {
   };
 }
 
-/** Користувачі для адміністратора (сторінка адміністрування — фаза 4; зараз API і CLI). */
 @Injectable()
 export class UsersService {
   constructor(
@@ -56,11 +56,10 @@ export class UsersService {
 
   private async byId(id: string): Promise<User> {
     const u = await this.prisma.user.findUnique({ where: { id } });
-    if (!u) throw new NotFoundException('Користувача не знайдено');
+    if (!u) throw new NotFoundException(apiError('USER_NOT_FOUND', 'User not found'));
     return u;
   }
 
-  /** Пароль не задано — генерується тимчасовий і повертається один раз; при вході його треба змінити. */
   async create(
     by: AuditActor,
     dto: { login: string; roles: Role[]; password?: string },
@@ -68,16 +67,19 @@ export class UsersService {
   ): Promise<{ user: UserDto; temporaryPassword?: string }> {
     const login = normalizeLogin(dto.login);
     if (!LOGIN_RE.test(login)) {
-      throw new BadRequestException('Логін: 3–32 символи, латинські малі літери, цифри, «.», «-», «_»');
+      throw new BadRequestException(
+        apiError('USER_BAD_LOGIN', 'Login: 3-32 characters, lowercase Latin letters, digits, “.”, “-”, “_”'),
+      );
     }
     const roles = [...new Set(dto.roles)];
-    if (!roles.length) throw new BadRequestException('Потрібна хоча б одна роль');
+    if (!roles.length)
+      throw new BadRequestException(apiError('USER_NO_ROLES', 'At least one role is required'));
     const temporary = dto.password ? undefined : generatePassword();
     const password = dto.password ?? temporary!;
     const problem = passwordProblem(password, login);
     if (problem) throw new BadRequestException(problem);
     if (await this.prisma.user.findUnique({ where: { login } })) {
-      throw new ConflictException('Користувач з таким логіном уже існує');
+      throw new ConflictException(apiError('USER_EXISTS', 'A user with this login already exists'));
     }
     const u = await this.prisma.user.create({
       data: { login, roles, passwordHash: await hashPassword(password), mustChangePassword: true },
@@ -118,7 +120,6 @@ export class UsersService {
     return { temporaryPassword };
   }
 
-  /** Чи лишиться в системі активний адміністратор, якщо в користувача id забрати роль admin або вимкнути його. */
   private async isLastActiveAdmin(id: string): Promise<boolean> {
     const admins = await this.prisma.user.findMany({
       where: { isActive: true, roles: { has: 'admin' } },
@@ -129,16 +130,19 @@ export class UsersService {
 
   async setRoles(by: AuditActor, id: string, roles: Role[], ip: string | null): Promise<UserDto> {
     const next = [...new Set(roles)];
-    if (!next.length) throw new BadRequestException('Потрібна хоча б одна роль');
+    if (!next.length)
+      throw new BadRequestException(apiError('USER_NO_ROLES', 'At least one role is required'));
     const u = await this.byId(id);
     const before = u.roles as Role[];
     if (before.includes('admin') && !next.includes('admin') && (await this.isLastActiveAdmin(id))) {
       throw new ConflictException(
-        'Це останній активний адміністратор: спершу призначте роль адміністратора іншому користувачу',
+        apiError(
+          'USER_LAST_ADMIN_ROLE',
+          'This is the last active administrator: give the administrator role to another user first',
+        ),
       );
     }
     const updated = await this.prisma.user.update({ where: { id }, data: { roles: next } });
-    // ролі в сесії фіксуються при вході: закриваємо сесії, щоб нові права діяли одразу
     const closed = await this.sessions.destroyAllForUser(id);
     await this.audit.record({
       action: 'user_roles_changed',
@@ -152,7 +156,9 @@ export class UsersService {
   }
 
   async setActive(by: AuditActor, id: string, active: boolean, ip: string | null): Promise<UserDto> {
-    if (!active && id === by.id) throw new BadRequestException('Не можна вимкнути власний обліковий запис');
+    if (!active && id === by.id) {
+      throw new BadRequestException(apiError('USER_DISABLE_SELF', 'You cannot disable your own account'));
+    }
     const u = await this.byId(id);
     if (
       !active &&
@@ -160,7 +166,9 @@ export class UsersService {
       (u.roles as Role[]).includes('admin') &&
       (await this.isLastActiveAdmin(id))
     ) {
-      throw new ConflictException('Не можна вимкнути останнього активного адміністратора');
+      throw new ConflictException(
+        apiError('USER_LAST_ADMIN_DISABLE', 'You cannot disable the last active administrator'),
+      );
     }
     const updated = await this.prisma.user.update({
       where: { id },

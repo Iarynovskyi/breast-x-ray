@@ -1,7 +1,3 @@
-/**
- * e2e: Orthanc -> прийом -> черга -> аналіз -> БД -> REST / SSE.
- * Orthanc і сервіс моделі — моки (test/mocks.ts); PostgreSQL (БД mediscan_test) і Redis (db 15) — справжні з compose.
- */
 import type { INestApplication } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import { Redis } from 'ioredis';
@@ -15,7 +11,7 @@ import { PrismaService } from '../src/prisma/prisma.service';
 import { resetTables } from './db';
 import { testEnv } from './env';
 import { ensureUser, loginAs } from './auth-helpers';
-import { FakeInference, FakeOrthanc } from './mocks';
+import { FakeInference, FakeOrthanc, ORTHANC_PNG } from './mocks';
 
 const REDIS_URL = process.env.E2E_REDIS_URL ?? 'redis://localhost:6379/15';
 const ORTHANC_AUTH = `Basic ${Buffer.from('e2e:orthanc-secret').toString('base64')}`;
@@ -24,7 +20,6 @@ let orthanc: FakeOrthanc;
 let inference: FakeInference;
 let app: INestApplication;
 const events: StudyEvent[] = [];
-/** Cookie сесії лікаря: робочий список і картка — лише після входу. */
 let doctorCookie = '';
 const GET = (path: string) => request(app.getHttpServer()).get(path).set('Cookie', doctorCookie);
 
@@ -113,17 +108,15 @@ describe('потік Orthanc -> аналіз -> робочий список', ()
       numberLabel: string;
       patientCode: string;
       risk: string;
-      riskLabel: string;
-      findings: { name_uk: string }[];
+      findings: { name_en: string }[];
       status: string;
     }[];
     expect(rows.map((r) => [r.numberLabel, r.risk])).toEqual([
-      ['№0003', 'high'], // A2: review + плевральний випіт «ймовірно»; новіший за A1
+      ['№0003', 'high'],
       ['№0001', 'high'],
-      ['№0002', 'low'], // deferrable
+      ['№0002', 'low'],
     ]);
-    expect(rows[0].riskLabel).toBe('Першочергово');
-    expect(rows[0].findings.map((f) => f.name_uk)).toEqual(['Плевральний випіт']); // пристрої — не знахідка
+    expect(rows[0].findings.map((f) => f.name_en)).toEqual(['Pleural Effusion']);
     expect(rows[0].patientCode).toBe(rows[1].patientCode);
     expect(rows[2].patientCode).not.toBe(rows[0].patientCode);
     expect(rows.every((r) => r.status === 'done')).toBe(true);
@@ -133,7 +126,7 @@ describe('потік Orthanc -> аналіз -> робочий список', ()
     const study = await prisma().study.findUniqueOrThrow({ where: { studyInstanceUid: a2 } });
     const d = (await GET(`/api/studies/${study.id}`).expect(200)).body;
     expect(d.previous.numberLabel).toBe('№0001');
-    expect(d.summaryUk.split('\n')[0]).toBe('Ймовірні ознаки: плевральний випіт.');
+    expect(d.summary.split('\n')[0]).toBe('Likely signs: pleural effusion.');
     expect(d.reportEn.text).toBe(
       'Small left pleural effusion.\nThere is no pleural effusion or pneumothorax.',
     );
@@ -141,34 +134,26 @@ describe('потік Orthanc -> аналіз -> робочий список', ()
       'Small left pleural effusion.',
       'There is no pleural effusion or pneumothorax.',
     ]);
-    // речення не видаляється, а позначається: заперечує «ймовірний» плевральний випіт
     expect(d.reportEn.flaggedSentences).toEqual([
       {
         index: 1,
         sentence: 'There is no pleural effusion or pneumothorax.',
         classes: ['Pleural Effusion'],
-        classesUk: ['Плевральний випіт'],
         reason: 'contradicts_likely',
       },
     ]);
-    // час DICOM — місцевий час лікарні (Europe/Kyiv, UTC+2 у листопаді): 10:03 -> 08:03 UTC
     expect(d.studyDate).toBe('2026-11-05T08:03:00.000Z');
     expect(d.viewPosition).toBe('PA');
     expect(d.analysis.viewPosition).toBe('PA');
-    // AP -> PA: попередження, серце й середостіння не порівнюються
-    expect(d.dynamics.warning).toBe(
-      'Різні проєкції (AP/PA): порівняння розміру серця і середостіння некоректне',
-    );
+    expect(d.dynamics.warning).toBe('different_views');
     expect(d.dynamics.previousView).toBe('AP');
     expect(d.dynamics.currentView).toBe('PA');
     const cardio = d.dynamics.rows.find((r: { name_en: string }) => r.name_en === 'Cardiomegaly');
     expect(cardio.label).toBe('not_comparable');
-    expect(cardio.labelUk).toBe('не порівнюється');
     expect(d.analysis.modelVersion).toBe('run_test · 01234567');
     expect(d.analysis.predictions).toHaveLength(14);
     expect(d.dynamics.rows).toHaveLength(14);
     const eff = d.dynamics.rows.find((r: { name_en: string }) => r.name_en === 'Pleural Effusion');
-    expect(eff.labelUk).toBe('без змін');
     expect(eff.delta).toBeCloseTo(0.05);
     const first = await prisma().study.findUniqueOrThrow({ where: { studyInstanceUid: a1 } });
     const d1 = (await GET(`/api/studies/${first.id}`).expect(200)).body;
@@ -209,12 +194,11 @@ describe('потік Orthanc -> аналіз -> робочий список', ()
     expect(unrel.total).toBe(1);
     expect(unrel.items[0].status).toBe('unreliable');
     const d = (await GET(`/api/studies/${unrel.items[0].id}`).expect(200)).body;
-    expect(d.summaryUk).toContain(
-      'Знімок ненадійний для автоматичного аналізу: Схоже, це не фронтальна проєкція.',
-    );
+    expect(d.summary).toContain('The image is unreliable for automated analysis: ');
+    expect(d.warnings[0].code).toBe('not_frontal');
   });
 
-  it('відмова моделі (400) — помилка без повторів; збій 500 — повтор і успіх', async () => {
+  it('відмова моделі (400): помилка без повторів; збій 500: повтор і успіх', async () => {
     orthanc.addStudy({ patientId: 'PATIENT-D', scenario: 'bad' });
     orthanc.addStudy({ patientId: 'PATIENT-E', scenario: 'flaky' });
     await poll();
@@ -222,11 +206,11 @@ describe('потік Orthanc -> аналіз -> робочий список', ()
     expect(inference.count('/v1/analyze-dicom', 'bad')).toBe(1);
     expect(inference.count('/v1/analyze-dicom', 'flaky')).toBe(2);
     const failed = await prisma().study.findFirstOrThrow({ where: { status: 'failed' } });
-    expect(failed.error).toContain('Сервіс моделі відхилив знімок: Підтримуються лише рентгенограми');
+    expect(failed.error).toContain('ANALYSIS_REJECTED: Підтримуються лише рентгенограми');
     expect(events.some((e) => e.type === 'study.failed' && e.studyId === failed.id)).toBe(true);
     const list = (await GET('/api/studies').expect(200)).body;
     const f = list.items.find((s: { id: string }) => s.id === failed.id);
-    expect(f.statusLabel).toBe('Помилка аналізу');
+    expect(f.status).toBe('failed');
   });
 
   it('deferrable, але патологія «ймовірно» -> «Переглянути»', async () => {
@@ -237,7 +221,6 @@ describe('потік Orthanc -> аналіз -> робочий список', ()
     const d = (await GET(`/api/studies/${st.id}`).expect(200)).body;
     expect(d.triage.decision).toBe('deferrable');
     expect(d.risk).toBe('mid');
-    expect(d.riskLabel).toBe('Переглянути');
   });
 
   it('PNG знімка й маски: кеш і ETag', async () => {
@@ -306,7 +289,25 @@ describe('потік Orthanc -> аналіз -> робочий список', ()
     await settled();
   });
 
-  it('health: ok, а без моделі — 503 degraded', async () => {
+  it('сервіс моделі недоступний: картка відкривається, знімок з Orthanc, теплова карта 503 MODEL_UNAVAILABLE', async () => {
+    const study = await prisma().study.findUniqueOrThrow({ where: { studyInstanceUid: b1 } });
+    inference.down = true;
+    try {
+      expect((await GET(`/api/studies/${study.id}`).expect(200)).body.id).toBe(study.id);
+      const img = await GET(`/api/studies/${study.id}/image`).expect(200);
+      expect(img.headers['content-type']).toBe('image/png');
+      expect(img.headers['x-image-source']).toBe('orthanc');
+      expect(Buffer.compare(img.body as Buffer, ORTHANC_PNG)).toBe(0);
+      const hm = await GET(`/api/studies/${study.id}/heatmap?class=9`).expect(503);
+      expect(hm.body).toMatchObject({ statusCode: 503, code: 'MODEL_UNAVAILABLE' });
+    } finally {
+      inference.down = false;
+    }
+    const back = await GET(`/api/studies/${study.id}/image`).expect(200);
+    expect(back.headers['x-image-source']).toBe('model');
+  });
+
+  it('health: ok, а без моделі: 503 degraded', async () => {
     expect((await request(app.getHttpServer()).get('/api/health').expect(200)).body).toEqual({
       status: 'ok',
     });
@@ -314,7 +315,6 @@ describe('потік Orthanc -> аналіз -> робочий список', ()
     expect(ok.status).toBe('ok');
     expect(ok.inference.modelVersion).toBe('run_test · 01234567');
     inference.down = true;
-    // кеш modelInfo 60 с: health бере його, тож перевіряємо через новий застосунок
     await app.close();
     app = await startApp();
     await request(app.getHttpServer()).get('/api/health').expect(503);

@@ -1,7 +1,5 @@
-/** Рівень впевненості стану (правило — `common/levels.ts`). */
 export type Level = 'unlikely' | 'possible' | 'likely';
 
-/** Один із 14 станів у відповіді сервісу моделі (поля як у /v1/analyze-dicom). */
 export interface Prediction {
   id: number;
   name_en: string;
@@ -14,7 +12,7 @@ export interface Prediction {
 
 export interface InputWarning {
   code: string;
-  severity: string; // warning | severe
+  severity: string;
   message: string;
 }
 

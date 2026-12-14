@@ -1,42 +1,39 @@
 import { viewInfo } from '../common/view';
 import { Inject, Injectable, Logger } from '@nestjs/common';
 
-import { RISK_LABEL_UK } from '../analysis/risk';
 import { AuditService } from '../audit/audit.service';
 import { dicomLocalDateTime, newUid } from '../common/dicom';
 import { studyLabel } from '../common/format';
 import type { InputWarning, Prediction } from '../common/types';
-import { levelOf } from '../common/levels';
+import { coveredByCause } from '../common/hierarchy';
+import { levelForDisplay as levelOf } from '../common/levels';
 import { APP_CONFIG, type AppConfig } from '../config/config';
 import { InferenceClient } from '../inference/inference.client';
 import { OrthancClient } from '../orthanc/orthanc.client';
 import { PrismaService } from '../prisma/prisma.service';
 import type { ResultsJob } from './results.queue';
+import { warningText } from '../common/warnings';
+import { className, percent, t, viewText } from '../i18n/messages';
 
-/** Ім'я модальності зовнішнього PACS в Orthanc. */
 export const PACS_MODALITY = 'mediscan-pacs';
 const NOT_FINDINGS = new Set(['No Finding', 'Support Devices']);
-const LEVEL_UK: Record<string, string> = {
-  likely: 'ймовірно',
-  possible: 'можливо',
-  unlikely: 'малоймовірно',
-};
 
-/** AE@host:port -> параметри модальності; null — не задано. */
 export function parsePacsDestination(v: string): { aet: string; host: string; port: number } | null {
   const m = /^(.+)@([^@:]+):(\d{1,5})$/.exec(v.trim());
   if (!m) return null;
   return { aet: m[1], host: m[2], port: Number(m[3]) };
 }
 
-/** Стан для теплової карти: вибір лікаря або найімовірніший серед знахідок (без «Без патологій» і пристроїв). */
 export function heatmapClassFor(preds: Prediction[], chosen: number | null | undefined): Prediction | null {
   if (chosen !== null && chosen !== undefined) {
     const p = preds.find((x) => x.id === chosen);
     if (p) return p;
   }
-  const findings = preds.filter((p) => !NOT_FINDINGS.has(p.name_en));
-  return [...(findings.length ? findings : preds)].sort((a, b) => b.probability - a.probability)[0] ?? null;
+  const shown = preds.filter(
+    (p) => p.name_en !== 'No Finding' && levelOf(p) !== 'unlikely' && !coveredByCause(p, preds),
+  );
+  const rank = (p: Prediction) => (NOT_FINDINGS.has(p.name_en) ? 1 : 0);
+  return [...shown].sort((a, b) => rank(a) - rank(b) || b.probability - a.probability)[0] ?? null;
 }
 
 export interface ExportResult {
@@ -46,11 +43,6 @@ export interface ExportResult {
   forwarded: boolean;
 }
 
-/**
- * Результати в Orthanc / PACS: нова серія «MediScan AI» у тому самому дослідженні — DICOM SR (текст) і Secondary
- * Capture (знімок з тепловою картою). Кожне надсилання — нова версія (pacs_exports), старі не видаляються.
- * Рядок pacs_exports з UID серій створюється ДО відправки: прийом з /changes упізнає ці серії як власні.
- */
 @Injectable()
 export class PacsExportService {
   private readonly log = new Logger(PacsExportService.name);
@@ -85,11 +77,11 @@ export class PacsExportService {
     });
     const a = s?.analysis;
     if (!s || !a) {
-      this.log.warn(`Результати для PACS: дослідження ${job.studyId} без аналізу — пропускаю`);
+      this.log.warn(`Результати для PACS: дослідження ${job.studyId} без аналізу, пропускаю`);
       return null;
     }
     if (job.kind === 'confirmed' && !s.review?.confirmedAt) {
-      this.log.warn(`${studyLabel(s.number)}: підтвердження вже скасовано — версію «confirmed» не надсилаю`);
+      this.log.warn(`${studyLabel(s.number)}: підтвердження вже скасовано, версію «confirmed» не надсилаю`);
       return null;
     }
     const preds = (a.predictions as unknown as Prediction[])
@@ -100,7 +92,6 @@ export class PacsExportService {
       ? heatmapClassFor(preds, job.kind === 'confirmed' ? s.review?.pacsHeatmapClass : null)
       : null;
 
-    // повтор після помилки — та сама версія з тими самими UID
     const last = s.pacsExports[0];
     const retry =
       last && last.kind === job.kind && last.error !== null && !(last.orthancIds as string[]).length;
@@ -123,19 +114,23 @@ export class PacsExportService {
     try {
       const original = await this.orthanc.instanceFile(a.instanceOrthancId);
       const now = dicomLocalDateTime(new Date(), this.config.HOSPITAL_TZ);
+      const lang = this.config.RESULTS_LANG;
       const common = {
         kind: job.kind,
         model_version: a.modelVersion,
         facility: this.config.FACILITY_NAME,
         date: now.date,
         time: now.time,
+        lang,
       };
       const triage =
         s.risk && a.triageScore !== null && a.triageThreshold !== null
-          ? `${RISK_LABEL_UK[s.risk]} (бал ${a.triageScore.toFixed(2)}, поріг ${a.triageThreshold.toFixed(2)}` +
-            `${a.triageTarget ? `, ціль чутливості ${a.triageTarget}` : ''})`
+          ? `${t(lang, `risk.${s.risk}`)} (${t(lang, 'sr.triage', {
+              score: a.triageScore.toFixed(2),
+              threshold: a.triageThreshold.toFixed(2),
+            })}${a.triageTarget ? t(lang, 'sr.triageTarget', { target: a.triageTarget }) : ''})`
           : s.risk
-            ? RISK_LABEL_UK[s.risk]
+            ? t(lang, `risk.${s.risk}`)
             : null;
       const sr = await this.inference.resultsSr(original, {
         ...common,
@@ -143,12 +138,12 @@ export class PacsExportService {
         sop_uid: row.srSopUid,
         series_number: 9000 + row.version * 2,
         triage,
-        view: viewInfo(s.viewPosition, a).labelLong,
+        view: viewText(lang, viewInfo(s.viewPosition, a).code),
         unreliable: a.unreliable,
-        warnings: (a.inputWarnings as unknown as InputWarning[]).map((w) => w.message),
+        warnings: (a.inputWarnings as unknown as InputWarning[]).map((w) => warningText(lang, w)),
         predictions: preds.map((p) => ({
           id: p.id,
-          name_uk: p.name_uk,
+          name: className(lang, p.name_en),
           name_en: p.name_en,
           level: levelOf(p),
           probability: p.probability,
@@ -176,7 +171,7 @@ export class PacsExportService {
           sop_uid: row.scSopUid,
           series_number: 9000 + row.version * 2 - 1,
           disease_id: heat.id,
-          heatmap_label: `${heat.name_uk} (${LEVEL_UK[levelOf(heat) ?? ''] ?? '—'}, ${Math.round(heat.probability * 100)}%)`,
+          heatmap_label: `${className(lang, heat.name_en)} (${t(lang, `level.${levelOf(heat)}`)}, ${percent(lang, heat.probability)})`,
         });
         scId = (await this.orthanc.uploadInstance(sc)).ID;
         ids.push(scId);
@@ -213,7 +208,6 @@ export class PacsExportService {
     }
   }
 
-  /** C-STORE у зовнішній PACS, якщо задано PACS_DESTINATION. Помилка пересилання не скасовує запис в Orthanc. */
   private async forward(exportId: string, ids: string[]): Promise<boolean> {
     const dest = parsePacsDestination(this.config.PACS_DESTINATION);
     if (!dest) return false;
@@ -223,7 +217,7 @@ export class PacsExportService {
       await this.prisma.pacsExport.update({ where: { id: exportId }, data: { forwardedAt: new Date() } });
       return true;
     } catch (e) {
-      const msg = `Пересилання в PACS ${dest.aet}@${dest.host}:${dest.port} не вдалося: ${(e as Error).message}`;
+      const msg = `Forwarding to PACS ${dest.aet}@${dest.host}:${dest.port} failed: ${(e as Error).message}`;
       await this.prisma.pacsExport.update({ where: { id: exportId }, data: { error: msg.slice(0, 500) } });
       this.log.error(msg);
       return false;

@@ -3,7 +3,6 @@ import type { AddressInfo } from 'node:net';
 
 import { PNG } from 'pngjs';
 
-/** Справжній PNG 16×16 з градієнтом (PDF зменшує й накладає його через pngjs). */
 function gradientPng(size = 16): Buffer {
   const png = new PNG({ width: size, height: size });
   for (let i = 0; i < size * size; i++) {
@@ -13,8 +12,8 @@ function gradientPng(size = 16): Buffer {
   return PNG.sync.write(png);
 }
 export const PNG_1X1 = gradientPng();
+export const ORTHANC_PNG = gradientPng(24);
 
-/** «DICOM» для моків: 128 байт преамбули + DICM + JSON з тегами (справжній DICOM мокам не потрібен). */
 export function fakeDicom(tags: Record<string, unknown>): Buffer {
   return Buffer.concat([Buffer.alloc(128), Buffer.from('DICM'), Buffer.from(JSON.stringify(tags), 'utf8')]);
 }
@@ -29,7 +28,6 @@ export function parseFakeDicom(buf: Buffer): Record<string, any> | null {
   }
 }
 
-/** Розбір multipart/form-data (для мока моделі): ім'я поля -> байти. */
 export function multipartParts(body: Buffer, contentType: string | undefined): Map<string, Buffer> {
   const out = new Map<string, Buffer>();
   const b = /boundary=(?:"([^"]+)"|([^;]+))/.exec(contentType ?? '');
@@ -68,18 +66,15 @@ export function urlOf(server: Server): string {
   return `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
 }
 
-// ---------------------------------------------------------------------------------------------- Orthanc
 export interface FakeStudyInput {
   patientId: string;
-  /** Сценарій для мок-моделі (потрапляє у «файл» DICOM): high | low | unreliable | bad | flaky */
   scenario: string;
-  date?: string; // YYYYMMDD
+  date?: string;
   time?: string;
   view?: string;
   modality?: string;
 }
 
-/** Мок REST Orthanc: журнал змін, дослідження / серії / інстанції, файли. Перевіряє Basic-автентифікацію. */
 export class FakeOrthanc {
   server!: Server;
   readonly changes: { ChangeType: string; ID: string; ResourceType: string; Seq: number }[] = [];
@@ -88,9 +83,7 @@ export class FakeOrthanc {
   readonly instances = new Map<string, unknown[]>();
   readonly files = new Map<string, Buffer>();
   requests: string[] = [];
-  /** Тіла POST /instances (що api передав в Orthanc). */
   readonly uploaded: Buffer[] = [];
-  /** PUT /modalities і C-STORE. */
   readonly modalities: { name: string; body: unknown }[] = [];
   readonly stored: { name: string; resources: string[] }[] = [];
   readonly uidToStudy = new Map<string, string>();
@@ -153,7 +146,6 @@ export class FakeOrthanc {
     return { orthancId, uid };
   }
 
-  /** Ще одна інстанція (нова серія) у вже наявному дослідженні — як апарат дослав знімок. */
   addInstance(orthancStudyId: string, s: { scenario: string; view?: string; modality?: string }): string {
     const st = this.studies.get(orthancStudyId) as { MainDicomTags: { StudyInstanceUID: string } };
     const n = ++this.n;
@@ -169,7 +161,6 @@ export class FakeOrthanc {
     ).ID;
   }
 
-  /** POST /instances: розкласти «DICOM» за дослідженням / серією і додати зміни, як Orthanc. */
   store(body: Buffer): { ID: string; ParentStudy: string; ParentSeries: string; Status: string } {
     const t = parseFakeDicom(body);
     if (!t?.study_uid || !t.sop_uid) throw new Error('fake orthanc: не DICOM');
@@ -226,7 +217,6 @@ export class FakeOrthanc {
     return { ID: instId, ParentStudy: studyId, ParentSeries: series.ID, Status: 'Success' };
   }
 
-  /** Серії MediScan AI у дослідженні (результати для PACS). */
   mediscanSeries(orthancStudyId: string): { Modality: string; uid: string; files: Buffer[] }[] {
     const list = (this.series.get(orthancStudyId) ?? []) as {
       ID: string;
@@ -283,6 +273,12 @@ export class FakeOrthanc {
     }
     if (p[0] === 'studies' && p[2] === 'series') return json(res, 200, this.series.get(p[1]) ?? []);
     if (p[0] === 'series' && p[2] === 'instances') return json(res, 200, this.instances.get(p[1]) ?? []);
+    if (p[0] === 'instances' && (p[2] === 'rendered' || p[2] === 'preview')) {
+      if (!this.files.has(p[1])) return json(res, 404, {});
+      res.writeHead(200, { 'Content-Type': 'image/png' });
+      res.end(ORTHANC_PNG);
+      return;
+    }
     if (p[0] === 'instances' && p[2] === 'file') {
       const f = this.files.get(p[1]);
       if (!f) return json(res, 404, {});
@@ -294,7 +290,6 @@ export class FakeOrthanc {
   }
 }
 
-// ---------------------------------------------------------------------------------------------- inference
 const NAMES: [string, string][] = [
   ['Atelectasis', 'Ателектаз'],
   ['Cardiomegaly', 'Кардіомегалія'],
@@ -317,15 +312,46 @@ function response(scenario: string, call: number) {
   const predictions = NAMES.map(([en, uk], id) => {
     let probability = 0.05;
     if (en === 'Pleural Effusion') probability = effusion;
-    const deferred = scenario === 'low' || scenario === 'deferlikely' || scenario === 'critpossible';
+    const deferred =
+      scenario === 'low' ||
+      scenario === 'deferlikely' ||
+      scenario === 'critpossible' ||
+      scenario === 'normal';
     if (en === 'No Finding') probability = deferred ? 0.8 : scenario === 'high2' ? 0.05 : 0.2;
     if (en === 'Pleural Effusion' && scenario === 'high2') probability = 0.95;
-    if (en === 'Support Devices') probability = 0.9;
-    // «ймовірно», але некритичне і < 0.7 — «переглянути» навіть при deferrable
+    if (en === 'Support Devices') probability = scenario === 'normal' ? 0.05 : 0.9;
     if (en === 'Fracture' && scenario === 'deferlikely') probability = 0.6;
     const level = probability > 0.8 ? 'likely' : probability > 0.5 ? 'possible' : 'unlikely';
+    if (scenario === 'generalonly' && en === 'Lung Opacity') {
+      return {
+        id,
+        name_en: en,
+        name_uk: uk,
+        probability: 0.9,
+        threshold: 0.3,
+        is_detected: true,
+        level: 'likely',
+      };
+    }
+    if (scenario === 'hierarchy') {
+      const p = (
+        { Atelectasis: 0.7, 'Lung Opacity': 0.9, 'Enlarged Cardiomediastinum': 0.85 } as Record<
+          string,
+          number
+        >
+      )[en];
+      if (p !== undefined)
+        return {
+          id,
+          name_en: en,
+          name_uk: uk,
+          probability: p,
+          threshold: 0.3,
+          is_detected: true,
+          level: 'likely',
+        };
+    }
     if (en === 'Edema' && scenario === 'critpossible') {
-      // критичний стан «можливо» (40 % при порозі 30 %) — ніколи не «можна відкласти»
       return {
         id,
         name_en: en,
@@ -337,7 +363,6 @@ function response(scenario: string, call: number) {
       };
     }
     if (en === 'Atelectasis' && scenario === 'modellikely') {
-      // сервіс моделі (F1 + spec90) каже «ймовірно» при 42 %; за правилом API — «можливо» (< 50 %)
       return {
         id,
         name_en: en,
@@ -358,19 +383,25 @@ function response(scenario: string, call: number) {
       level,
     };
   });
-  const unreliable = scenario === 'unreliable';
+  const unreliable = scenario === 'unreliable' || scenario === 'notxray';
+  const gateWarnings =
+    scenario === 'notxray'
+      ? [{ code: 'not_xray', severity: 'severe', message: 'Схоже, це не рентгенограма.' }]
+      : scenario === 'maybexray'
+        ? [{ code: 'maybe_not_xray', severity: 'warning', message: 'Перевірте, чи це рентгенограма.' }]
+        : [];
   return {
     status: 'success',
-    // друге речення суперечить «ймовірному» плевральному випоту (сценарій high) — API має його позначити
     global_report: unreliable
       ? ''
       : 'Small left pleural effusion.\nThere is no pleural effusion or pneumothorax.',
     predictions,
     removed_sentences: [],
-    input_warnings: unreliable
-      ? [{ code: 'not_frontal', severity: 'severe', message: 'Схоже, це не фронтальна проєкція.' }]
-      : [],
-    ood_score: unreliable ? 0.9 : 0.1,
+    input_warnings:
+      scenario === 'unreliable'
+        ? [{ code: 'not_frontal', severity: 'severe', message: 'Схоже, це не фронтальна проєкція.' }]
+        : gateWarnings,
+    ood_score: scenario === 'unreliable' ? 0.9 : 0.1,
     unreliable,
     triage: {
       score: 1 - predictions[8].probability,
@@ -386,16 +417,13 @@ function response(scenario: string, call: number) {
   };
 }
 
-/** Мок сервісу моделі. Сценарій береться з «файлу» DICOM (CASE:<сценарій>). */
 export class FakeInference {
   server!: Server;
   calls: { path: string; scenario: string }[] = [];
   down = false;
-  /** Виклики /v1/wrap-image: meta і вхідний файл (щоб перевірити, що в Orthanc іде не оригінал). */
   readonly wraps: { meta: Record<string, unknown>; input: Buffer }[] = [];
-  /** Виклики /v1/dicom-sr і /v1/dicom-sc: payload. */
+  thresholds: Record<string, Record<string, number>> | null = null;
   readonly srs: Record<string, unknown>[] = [];
-  /** Поля налаштувань у запитах /v1/analyze-dicom (фаза 4: threshold_method, triage_target від адміністратора). */
   readonly analyzeFields: Record<string, string>[] = [];
   readonly scs: Record<string, unknown>[] = [];
 
@@ -418,6 +446,7 @@ export class FakeInference {
     if (path === '/v1/health') {
       return json(res, 200, {
         status: 'ok',
+        ...(this.thresholds ? { thresholds: this.thresholds } : {}),
         version: '0.1.0',
         threshold_method: 'f1',
         triage_target: 0.95,
@@ -434,13 +463,73 @@ export class FakeInference {
             val_macro_auroc_14: 0.8121,
             test_macro_auroc_14: 0.8104,
             nih_test: { macro_auroc_10_classes: 0.785 },
-            // частина метрик run_059: < 0.75 — «низька точність моделі»
             test_per_class_auroc: {
-              Atelectasis: 0.7817,
-              'Enlarged Cardiomediastinum': 0.7224,
-              'Lung Opacity': 0.6898,
-              'Pleural Effusion': 0.8924,
-              Pneumonia: 0.7333,
+              Atelectasis: 0.7859,
+              'Enlarged Cardiomediastinum': 0.56,
+              'Lung Opacity': 0.6406,
+              'Pleural Effusion': 0.895,
+              Pneumonia: 0.7237,
+            },
+          },
+          xray_gate_eval: {
+            test: {
+              hard: {
+                'pos/nih_eval/clean': { rate: 0.0011, ci95: [0.0006, 0.0018], k: 13, n: 12185 },
+                'pos/nih_eval/photo': { rate: 0.0046, ci95: [0.0035, 0.006], k: 56, n: 12185 },
+                'neg/imagenette_val_gray': { rate: 1.0, ci95: [0.999, 1.0], k: 3925, n: 3925 },
+                'neg/lfw_test': { rate: 1.0, ci95: [0.9981, 1.0], k: 2006, n: 2006 },
+              },
+              soft: {
+                'pos/nih_eval/clean': { rate: 0.0058, ci95: [0.0046, 0.0073], k: 71, n: 12185 },
+                'pos/nih_eval/photo': { rate: 0.0274, ci95: [0.0247, 0.0305], k: 334, n: 12185 },
+              },
+            },
+          },
+          radiologist_metrics: {
+            chexpert_valid_radiologists: {
+              n_images: 202,
+              n_patients: 200,
+              classes: ['Atelectasis', 'Cardiomegaly', 'Lung Opacity'],
+              macro_auroc: 0.9005,
+              macro_ci95: [0.8832, 0.9172],
+              paired_vs_run_prev: {
+                run_test: 0.9005,
+                run_prev: 0.8675,
+                delta: 0.033,
+                delta_ci95: [0.0217, 0.0442],
+              },
+              per_class: {
+                Atelectasis: { auroc: 0.8754, ci95: [0.825, 0.923], pos: 75 },
+                'Enlarged Cardiomediastinum': { auroc: 0.8931, ci95: [0.8505, 0.9302], pos: 105 },
+                'Lung Opacity': { auroc: 0.9128, ci95: [0.8734, 0.9471], pos: 117 },
+              },
+              pneumothorax_outside_macro: { auroc: 0.7861, ci95: [0.5, 0.9975], pos: 7 },
+            },
+            mimic_test_set_labeled_radiologists: {
+              n_studies: 46,
+              n_images: 51,
+              n_patients: 27,
+              classes: ['Atelectasis', 'Edema'],
+              macro_auroc_masked_parents: 0.8229,
+              macro_ci95: [0.7663, 0.8734],
+              macro_auroc_unmasked: 0.813,
+              paired_vs_run_prev: {
+                run_test: 0.8229,
+                run_prev: 0.8145,
+                delta: 0.0084,
+                delta_ci95: [-0.0306, 0.0389],
+              },
+              per_class: {},
+            },
+            nih_test_external: {
+              macro_auroc_10_classes: 0.788,
+              n_images: 25596,
+              paired_vs_run_prev: {
+                run_test: 0.788,
+                run_prev: 0.7852,
+                delta: 0.0028,
+                delta_ci95: [0.0013, 0.0045],
+              },
             },
           },
         },
@@ -449,6 +538,26 @@ export class FakeInference {
         triage_points: {
           '0.95': { sensitivity: 0.95, specificity: 0.5, deferred_share: 0.095 },
           '0.98': { sensitivity: 0.98, specificity: 0.3, deferred_share: 0.045 },
+        },
+        triage_points_test: {
+          '0.95': { sensitivity: 0.9596, specificity: 0.4414, deferred_share: 0.0863, missed_abnormal: 183 },
+          '0.98': { sensitivity: 0.9852, specificity: 0.2506, deferred_share: 0.0404, missed_abnormal: 67 },
+        },
+        triage_points_test_by_labels: {
+          chexbert: {
+            '0.95': { sensitivity: 0.9596, deferred_share: 0.0863 },
+            '0.98': { sensitivity: 0.9852, deferred_share: 0.0404 },
+          },
+          original: {
+            '0.95': { sensitivity: 0.9535, deferred_share: 0.0863 },
+            '0.98': { sensitivity: 0.9833, deferred_share: 0.0404 },
+          },
+        },
+        xray_gate: {
+          threshold: 0.042,
+          soft_threshold: 0.00001,
+          input_size: 224,
+          arch: 'mobilenetv3_small_100',
         },
       });
     }

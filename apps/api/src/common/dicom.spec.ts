@@ -26,7 +26,7 @@ describe('DICOM-утиліти', () => {
     expect(dicomLocalDateTime(new Date('2026-11-12T08:15:30Z'), 'America/St_Johns').offset).toBe('-0330');
   });
 
-  it('тип файлу — за вмістом', () => {
+  it('тип файлу: за вмістом', () => {
     const dicom = Buffer.concat([Buffer.alloc(128), Buffer.from('DICM'), Buffer.from('rest')]);
     expect(sniffKind(dicom)).toBe('dicom');
     expect(sniffKind(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0]))).toBe('png');

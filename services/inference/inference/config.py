@@ -1,13 +1,9 @@
-"""Налаштування з env (без pydantic-settings: залежності сервісу навмисно мінімальні)."""
-
 from __future__ import annotations
 
 import os
 from dataclasses import dataclass
 from pathlib import Path
 
-# services/inference/inference/config.py -> корінь репозиторію / model-bundle. В образі Docker (/app/inference)
-# стільки батьківських тек немає — там BUNDLE_DIR задано завжди (/models).
 _parents = Path(__file__).resolve().parents
 DEFAULT_BUNDLE_DIR = (_parents[3] if len(_parents) > 3 else Path("/")) / "model-bundle"
 
@@ -21,13 +17,13 @@ DICOM_VOI_MODES = ("none", "apply")
 @dataclass(frozen=True)
 class Settings:
     bundle_dir: Path
-    device: str  # cpu | cuda | cuda:N | auto
-    threshold_method: str  # f1 | youden | spec90 (рівні level завжди з f1 + spec90)
-    triage_target: str  # "0.95" | "0.98" — цільова чутливість режиму сортування
-    classifier_backend: str  # onnx | torchscript
+    device: str
+    threshold_method: str
+    triage_target: str
+    classifier_backend: str
     max_upload_mb: int
-    dicom_histeq: str = "auto"  # вирівнювання гістограми для DICOM (inference/dicom.py)
-    dicom_voi: str = "none"  # VOI LUT / вікно: none (як MIMIC-CXR-JPG) | apply
+    dicom_histeq: str = "auto"
+    dicom_voi: str = "none"
 
     @property
     def triage_key(self) -> str:

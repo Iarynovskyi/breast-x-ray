@@ -4,7 +4,7 @@ import { renderUi } from '../../test/render';
 import { DEFAULT_VIEW, Viewer } from './Viewer';
 
 describe('переглядач: клавіатура', () => {
-  it('+ / − / стрілки / I / 0 змінюють вигляд; фокус можна поставити клавішею Tab', () => {
+  it('+ / - / стрілки / I / 0 змінюють вигляд; фокус можна поставити клавішею Tab', () => {
     const onView = vi.fn();
     renderUi(<Viewer src="/x.png" alt="Знімок" view={{ ...DEFAULT_VIEW, zoom: 2 }} onView={onView} />);
     const v = screen.getByRole('img', { name: /^Знімок\. Клавіші/ });
@@ -20,7 +20,7 @@ describe('переглядач: клавіатура', () => {
     fireEvent.keyDown(v, { key: '0' });
     expect(onView).toHaveBeenLastCalledWith(DEFAULT_VIEW);
     const n = onView.mock.calls.length;
-    fireEvent.keyDown(v, { key: '+', ctrlKey: true }); // масштаб браузера не перехоплюємо
+    fireEvent.keyDown(v, { key: '+', ctrlKey: true });
     fireEvent.keyDown(v, { key: 'x' });
     expect(onView).toHaveBeenCalledTimes(n);
   });

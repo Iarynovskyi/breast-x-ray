@@ -1,16 +1,4 @@
 #!/usr/bin/env node
-/**
- * Компактна тека демо-знімків NIH ChestX-ray14 для перенесення на інший комп'ютер (напр. Mac):
- *
- *   pnpm demo:pack --out <тека> [--count 200] [--source <тека NIH>] [--seed 2026]
- *
- * Бере ~200 фронтальних (PA / AP) знімків: пацієнти з кількома знімками (по 2 на пацієнта — для порівняння з
- * попереднім), приблизно навпіл з мітками NIH і «No Finding». Копіює їх у <тека>/images/ і пише
- * <тека>/Data_Entry_2017.csv лише з цими рядками (той самий формат, що й оригінал), README.txt і manifest.json.
- * На іншому комп'ютері: DEMO_NIH_DIR=<тека> у .env.demo -> pnpm demo (симулятор знайде CSV поруч зі знімками).
- *
- * Джерело — DEMO_NIH_DIR з .env.demo або --source. Лише NIH (відкритий набір); знімки MIMIC / CheXpert — ніколи.
- */
 import { createHash } from 'node:crypto';
 import {
   copyFileSync as copy,
@@ -27,6 +15,7 @@ import { fileURLToPath } from 'node:url';
 import { parseEnv } from './lib/env.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+const DEFAULT_FEATURED = { include: ['30437', '2075'], exclude: ['15813', '1074'] };
 const CSV = 'Data_Entry_2017.csv';
 const fail = (s) => {
   console.error(`✖ ${s}`);
@@ -44,10 +33,11 @@ function args() {
     count: Number(get('--count', '200')),
     source: get('--source'),
     seed: Number(get('--seed', '2026')),
+    featured: get('--featured', DEFAULT_FEATURED.include.join(',')).split(',').filter(Boolean),
+    replace: get('--replace', DEFAULT_FEATURED.exclude.join(',')).split(',').filter(Boolean),
   };
 }
 
-/** Детермінований генератор (mulberry32) — однаковий вибір на будь-якій машині. */
 function rng(seed) {
   let t = seed >>> 0;
   return () => {
@@ -65,7 +55,6 @@ function shuffle(arr, rand) {
   return arr;
 }
 
-/** Ім'я файлу -> шлях: NIH лежить як images_XXX/images/*.png (або плоска тека). */
 function findImages(source) {
   const out = new Map();
   const walk = (dir, depth) => {
@@ -93,7 +82,6 @@ const t0 = Date.now();
 const lines = readFileSync(join(source, CSV), 'utf8').split(/\r?\n/);
 const header = lines[0];
 const images = findImages(source);
-// позиційно, як у симуляторі: 0 ім'я, 1 мітки, 2 Follow-up #, 3 Patient ID, 6 View Position
 const rows = lines
   .slice(1)
   .filter(Boolean)
@@ -117,7 +105,6 @@ const multi = [...byPatient.entries()]
   .sort(([a], [b]) => Number(a) - Number(b));
 if (!multi.length) fail('Немає пацієнтів з ≥ 2 фронтальними знімками серед доступних файлів');
 
-// приблизно навпіл: пацієнти з мітками NIH, які оцінює модель (для pnpm demo:check), і без міток (No Finding)
 const SHARED =
   /(^|\|)(Atelectasis|Cardiomegaly|Consolidation|Edema|Effusion|Mass|Nodule|Pleural_Thickening|Pneumonia|Pneumothorax)(\||$)/;
 const rand = rng(opt.seed);
@@ -135,6 +122,11 @@ for (let i = 0; chosen.length < patients && (i < withFindings.length || i < norm
   if (i < withFindings.length) chosen.push(withFindings[i]);
   if (chosen.length < patients && i < normal.length) chosen.push(normal[i]);
 }
+const forced = opt.featured
+  .map((p) => multi.find(([id]) => id === String(Number(p))))
+  .filter((x) => x && !chosen.includes(x));
+chosen.splice(Math.max(0, chosen.length - forced.length), forced.length, ...forced);
+const featuredIn = opt.featured.filter((p) => chosen.some(([id]) => id === String(Number(p))));
 const picked = chosen.flatMap(([, v]) => v).slice(0, opt.count);
 
 mkdirSync(join(out, 'images'), { recursive: true });
@@ -166,6 +158,11 @@ writeFileSync(
       createdAt: new Date().toISOString(),
       ...stats,
       namesMd5: md5.digest('hex'),
+      featured: {
+        include: featuredIn,
+        exclude: opt.replace,
+        note: "pnpm demo надсилає цих пацієнтів обов'язково (--include-patients), замість exclude",
+      },
     },
     null,
     2,
@@ -174,10 +171,10 @@ writeFileSync(
 writeFileSync(
   join(out, 'README.txt'),
   [
-    'MediScan — демо-знімки NIH ChestX-ray14 (компактна тека, pnpm demo:pack).',
+    'MediScan: демо-знімки NIH ChestX-ray14 (компактна тека, pnpm demo:pack).',
     '',
-    `Знімків: ${stats.images}, пацієнтів: ${stats.patients} (по 2 знімки — повторні), з мітками NIH, які оцінює модель: ${stats.withFindings}.`,
-    `Data_Entry_2017.csv — рядки оригінального файлу NIH лише для цих знімків.`,
+    `Знімків: ${stats.images}, пацієнтів: ${stats.patients} (по 2 знімки, повторні), з мітками NIH, які оцінює модель: ${stats.withFindings}.`,
+    `Data_Entry_2017.csv: рядки оригінального файлу NIH лише для цих знімків.`,
     '',
     'Використання: у .env.demo задайте DEMO_NIH_DIR=<шлях до цієї теки> і запустіть pnpm demo.',
     '',

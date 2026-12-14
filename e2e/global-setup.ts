@@ -8,11 +8,6 @@ import { createAccounts, ROOT } from './stack';
 
 const NIH = process.env.E2E_NIH_DIR ?? 'D:\\diploma\\breast-x-ray-analysis\\BE\\data\\raw\\nih-cxr14';
 
-/**
- * 1) стек живий (GET /api/health); 2) тестові лікар, другий лікар і лаборант з випадковими паролями;
- * 3) у робочому списку є хоча б 2 непереглянуті проаналізовані дослідження — інакше надіслати 3 знімки NIH
- *    симулятором (C-STORE на Orthanc, як з апарата) і дочекатися аналізу.
- */
 export default async function globalSetup(): Promise<void> {
   const base = process.env.E2E_BASE_URL ?? 'http://localhost:8080';
   const ctx = await request.newContext({

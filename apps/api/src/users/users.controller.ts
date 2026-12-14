@@ -52,20 +52,19 @@ export class CreateUserDto {
   @IsIn(ROLES, { each: true })
   roles!: Role[];
 
-  @ApiPropertyOptional({ description: 'не задано — згенерується тимчасовий (показується один раз)' })
+  @ApiPropertyOptional({ description: 'якщо не задано, згенерується тимчасовий (показується один раз)' })
   @IsOptional()
   @IsString()
   @MaxLength(PASSWORD_MAX)
   password?: string;
 }
 
-/** Усі дії журналу — зі схеми БД (раніше перелік був ручний і не знав дій фаз 3–4). */
 const AUDIT_ACTIONS = Object.values(AuditActionEnum) as AuditAction[];
 
 export class RolesDto {
   @ApiProperty({ enum: ROLES, isArray: true, example: ['doctor'] })
   @IsArray()
-  @ArrayNotEmpty({ message: 'Потрібна хоча б одна роль' })
+  @ArrayNotEmpty({ message: 'USER_NO_ROLES: at least one role is required' })
   @IsIn(ROLES, { each: true })
   roles!: Role[];
 }
@@ -157,7 +156,9 @@ export class UsersController {
   }
 
   @Post('users')
-  @ApiOperation({ summary: 'Створити користувача; без пароля — тимчасовий, зміна при першому вході' })
+  @ApiOperation({
+    summary: 'Створити користувача; без пароля створюється тимчасовий, зміна при першому вході',
+  })
   create(@CurrentSession() s: Session, @Body() dto: CreateUserDto, @Req() req: Request) {
     return this.users.create(actor(s), dto, ip(req));
   }
@@ -200,7 +201,7 @@ export class UsersController {
 
   @Get('audit.csv')
   @ApiOperation({
-    summary: 'Журнал дій у CSV з тими самими фільтрами (до 50 000 рядків); експорт — у журнал',
+    summary: 'Журнал дій у CSV з тими самими фільтрами (до 50 000 рядків); експорт пишеться в журнал',
   })
   @ApiProduces('text/csv')
   async auditCsv(
@@ -212,7 +213,7 @@ export class UsersController {
     const filters = { ...q } as Partial<AuditQueryDto>;
     delete filters.page;
     delete filters.pageSize;
-    const { csv } = await this.audit.csv(filters, actor(s), ip(req), this.config.HOSPITAL_TZ);
+    const { csv } = await this.audit.csv(filters, actor(s), ip(req), this.config.HOSPITAL_TZ, s.locale);
     res.setHeader('Content-Type', 'text/csv; charset=utf-8');
     res.setHeader('Content-Disposition', 'attachment; filename="mediscan-audit.csv"');
     res.setHeader('Cache-Control', 'no-store');

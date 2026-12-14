@@ -1,11 +1,9 @@
 import { Button, Modal } from '@mantine/core';
+import { useTranslation } from 'react-i18next';
 
 import type { PatientConflict } from '../../api/types';
+import { patientLabel } from '../../lib/format';
 
-/**
- * У DICOM інший пацієнт, ніж вказаний у формі: без мовчазного злиття — лаборант обирає, кого брати.
- * Знімок дослідження, що вже є в системі, лишається в дослідженні свого пацієнта (тоді — лише «з файлу»).
- */
 export function ConflictModal({
   conflict,
   names,
@@ -15,36 +13,44 @@ export function ConflictModal({
   names: string[];
   onChoose: (choice: 'file' | 'selected' | null) => void;
 }) {
+  const { t } = useTranslation('upload');
   const canSelected = conflict?.conflicts.every((c) => c.canUseSelected) ?? false;
   return (
     <Modal
       opened={Boolean(conflict)}
       onClose={() => onChoose(null)}
-      title="Інший пацієнт у файлі DICOM"
+      title={t('conflict.title')}
       centered
       size="lg"
     >
       {conflict && (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }} data-testid="conflict-modal">
-          <span>{conflict.message}</span>
+          <span>
+            {t('conflict.text', {
+              count: conflict.conflicts.length,
+              selected: patientLabel(conflict.selectedCode),
+            })}
+          </span>
           <ul style={{ margin: 0, paddingLeft: 18, lineHeight: 1.6 }}>
             {conflict.conflicts.map((c) => (
               <li key={c.index}>
-                <b>{names[c.index] ?? `Файл ${c.index + 1}`}</b>: у файлі —{' '}
-                {c.filePatientCode ? `пацієнт ${c.filePatientCode}` : 'пацієнт, якого ще немає в системі'}
-                {!c.canUseSelected && ' (знімок уже є в системі — лишиться в дослідженні цього пацієнта)'}
+                <b>{names[c.index] ?? t('conflict.file', { n: c.index + 1 })}</b>:{' '}
+                {c.filePatientCode
+                  ? t('conflict.filePatient', { code: patientLabel(c.filePatientCode) })
+                  : t('conflict.newPatient')}
+                {!c.canUseSelected && t('conflict.alreadyStored')}
               </li>
             ))}
           </ul>
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10, justifyContent: 'flex-end' }}>
             <Button variant="default" onClick={() => onChoose(null)}>
-              Скасувати
+              {t('common:actions.cancel')}
             </Button>
-            <Button variant="outline" onClick={() => onChoose('file')}>
-              Взяти пацієнта з файлу
+            <Button variant="outline" className="ms-btn-outline" onClick={() => onChoose('file')}>
+              {t('conflict.useFile')}
             </Button>
             <Button disabled={!canSelected} onClick={() => onChoose('selected')}>
-              Додати до {conflict.selectedCode}
+              {t('conflict.useSelected', { code: patientLabel(conflict.selectedCode) })}
             </Button>
           </div>
         </div>

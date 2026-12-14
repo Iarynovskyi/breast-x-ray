@@ -1,4 +1,3 @@
-/* Кольорові токени. Темна тема — за замовчуванням; світла — власні значення. */
 :root,
 [data-mantine-color-scheme='dark'] {
   --ms-bg: #0d1117;
@@ -36,7 +35,6 @@
   --ms-new-bg: #1b2a42;
   --ms-ok: #5fd39a;
 
-  /* графіки статистики */
   --ms-chart-high: #ff8a80;
   --ms-chart-mid: #f2c14e;
   --ms-chart-low: #3e9c6c;
@@ -57,8 +55,8 @@
   --ms-text: #111821;
   --ms-text-soft: #2c3643;
   --ms-muted: #5b6676;
-  --ms-faint: #566070; /* ≥ 4.5 : 1 на всіх фонах світлої теми */
-  --ms-link: #1f58b8; /* ≥ 4.5 : 1 і на активному рядку */
+  --ms-faint: #566070;
+  --ms-link: #1f58b8;
   --ms-accent: #2f6fd6;
   --ms-viewer-bg: #07090c;
 
@@ -102,13 +100,247 @@ body {
   background: var(--ms-bg);
   color: var(--ms-text);
   font-size: 14px;
-  /* робочі місця лікарів — від 1280 px; вужче сторінка не стискається, а прокручується */
-  min-width: 1280px;
 }
 
-/* сторінки для телефона (/m і вхід, на який вона веде): без мінімальної ширини робочого місця */
-body:has(.ms-narrow-ok) {
+.ms-shell {
+  min-height: 100vh;
+  display: flex;
+}
+
+.ms-nav {
+  flex: 0 0 232px;
+  box-sizing: border-box;
+  background: var(--ms-sidebar);
+  border-right: 1px solid var(--ms-border);
+  padding: 16px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  position: sticky;
+  top: 0;
+  height: 100vh;
+  overflow-y: auto;
+}
+
+.ms-nav-brand {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 12px 16px;
+}
+
+.ms-nav-links {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.ms-nav-spacer {
+  flex: 1;
+  min-height: 16px;
+}
+
+.ms-nav-foot {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding-top: 8px;
+  border-top: 1px solid var(--ms-border);
+}
+
+.ms-foot-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 40px;
+  padding: 8px 12px;
+  box-sizing: border-box;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--ms-text-soft);
+  font: inherit;
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.ms-foot-row:hover,
+.ms-foot-row[aria-expanded='true'] {
+  background: var(--ms-surface-active);
+  color: var(--ms-text);
+}
+
+.ms-foot-row:focus-visible {
+  outline: 2px solid var(--ms-link);
+  outline-offset: -2px;
+}
+
+.ms-foot-text {
+  flex: 1;
   min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ms-avatar {
+  width: 28px;
+  height: 28px;
+  flex: 0 0 28px;
+  border-radius: 14px;
+  background: var(--ms-surface-active);
+  color: var(--ms-link);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-weight: 700;
+  font-size: 12px;
+}
+
+.ms-status-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--ms-text-soft);
+}
+
+.ms-status-list li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.ms-menu {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  font-size: 13px;
+}
+
+.ms-menu-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.ms-menu-sep {
+  height: 1px;
+  background: var(--ms-border);
+}
+
+.ms-menu-field {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  color: var(--ms-text-soft);
+}
+
+.ms-menu-item {
+  display: block;
+  width: 100%;
+  margin: -4px 0;
+  padding: 8px 10px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--ms-text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.ms-menu-item:hover,
+.ms-menu-item:focus-visible {
+  background: var(--ms-surface-active);
+}
+
+.ms-menu-danger {
+  color: var(--ms-high-fg);
+}
+
+.ms-banner {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 14px;
+  margin-bottom: 16px;
+  border: 1px solid var(--ms-high-bd);
+  border-radius: 10px;
+  background: var(--ms-high-card);
+  color: var(--ms-high-fg);
+  font-weight: 600;
+  font-size: 14px;
+}
+
+.ms-main {
+  flex: 1 1 auto;
+  min-width: 0;
+  box-sizing: border-box;
+  padding: 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.ms-btn-outline {
+  --button-color: var(--ms-link) !important;
+  --button-bd: 1px solid var(--ms-accent) !important;
+}
+
+.ms-study {
+  height: 100vh;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.ms-study-body {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+}
+
+.ms-study-viewer {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--ms-viewer-bg);
+
+  --ms-bg: #0d1117;
+  --ms-surface: #151a21;
+  --ms-surface-active: #1e2733;
+  --ms-border: #252d38;
+  --ms-border-strong: #2a323d;
+  --ms-text: #e6ebf1;
+  --ms-text-soft: #c9d1dc;
+  --ms-muted: #a0aab8;
+  --ms-faint: #8c96a5;
+  --ms-link: #8ab8ff;
+  --ms-accent: #5b9dff;
+  --ms-mid-fg: #f4cf73;
+  color: var(--ms-text);
+}
+
+.ms-study-panel {
+  flex: 0 0 440px;
+  box-sizing: border-box;
+  background: var(--ms-sidebar);
+  border-left: 1px solid var(--ms-border);
+
+  padding: 16px 20px 0;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  overflow-y: auto;
 }
 
 a {
@@ -153,8 +385,39 @@ a {
 
 .ms-table {
   width: 100%;
-  min-width: 1040px;
+  min-width: 720px;
   border-collapse: collapse;
+}
+
+.ms-table .ms-col-findings {
+  width: 100%;
+  max-width: 0;
+}
+
+.ms-table th.ms-col-findings {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ms-risk-cell {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  white-space: nowrap;
+}
+
+.ms-patient-cell {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  white-space: nowrap;
+}
+
+.ms-kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
 }
 
 .ms-table th {
@@ -220,7 +483,6 @@ a {
   image-rendering: auto;
 }
 
-/* кнопка, що виглядає як посилання (Вийти, Обліковий запис) */
 .ms-linkbtn {
   background: transparent;
   border: 0;
@@ -233,7 +495,6 @@ a {
   text-decoration: underline;
 }
 
-/* текст лише для читачів екрана */
 .ms-visually-hidden {
   position: absolute;
   width: 1px;
@@ -246,7 +507,6 @@ a {
   border: 0;
 }
 
-/* картки адміністрування */
 .ms-admin-card {
   background: var(--ms-surface);
   border: 1px solid var(--ms-border);
@@ -274,8 +534,149 @@ a {
   margin: 0;
 }
 
-/* видимий фокус для власних кнопок, посилань і елементів з tabindex (Mantine має свій) */
 :where(button, a, [tabindex]):focus-visible {
   outline: 2px solid var(--ms-accent);
   outline-offset: 2px;
+}
+
+.ms-info {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 16px;
+  width: 16px;
+  height: 16px;
+  border: 1px solid var(--ms-border-strong);
+  border-radius: 8px;
+  color: var(--ms-muted);
+  font-size: 11px;
+  font-weight: 700;
+  font-style: normal;
+  line-height: 1;
+  cursor: help;
+  vertical-align: middle;
+}
+
+.ms-sticky-actions {
+  position: sticky;
+  bottom: 0;
+  z-index: 2;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+
+  margin: auto -20px 0;
+  padding: 12px 20px 16px;
+  background: var(--ms-sidebar);
+  border-top: 1px solid var(--ms-border);
+  box-shadow: 0 -8px 16px -12px rgb(0 0 0 / 0.5);
+}
+
+@media (max-width: 1200px) {
+  .ms-kpi-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .ms-table .ms-col-source,
+  .ms-table .ms-col-open,
+  .ms-table .ms-ago,
+  .ms-heatmap-hint {
+    display: none;
+  }
+
+  .ms-table th,
+  .ms-table td {
+    padding-left: 8px;
+    padding-right: 8px;
+  }
+
+  .ms-risk-cell {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 2px;
+  }
+
+  .ms-patient-cell {
+    max-width: 160px;
+  }
+
+  .ms-patient-cell > span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+}
+
+@media (max-width: 1100px) {
+  .ms-main {
+    padding: 16px;
+  }
+
+  .ms-study-panel {
+    flex-basis: 380px;
+    padding-left: 16px;
+    padding-right: 16px;
+  }
+
+  .ms-sticky-actions {
+    margin-left: -16px;
+    margin-right: -16px;
+    padding-left: 16px;
+    padding-right: 16px;
+  }
+}
+
+@media (max-width: 767px) {
+  .ms-kpi-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .ms-shell {
+    flex-direction: column;
+  }
+
+  .ms-nav {
+    flex: none;
+    position: static;
+    height: auto;
+    overflow: visible;
+    border-right: 0;
+    border-bottom: 1px solid var(--ms-border);
+  }
+
+  .ms-nav-brand {
+    padding: 0 4px 4px;
+  }
+
+  .ms-nav-links {
+    flex-direction: row;
+    overflow-x: auto;
+    white-space: nowrap;
+  }
+
+  .ms-nav-spacer,
+  .ms-nav-status {
+    display: none;
+  }
+
+  .ms-study {
+    height: auto;
+    overflow: visible;
+  }
+
+  .ms-study-body {
+    flex-direction: column;
+  }
+
+  .ms-study-viewer {
+    flex: none;
+    height: 640px;
+  }
+
+  .ms-study-panel {
+    flex: none;
+    width: 100%;
+    border-left: 0;
+    border-top: 1px solid var(--ms-border);
+    overflow: visible;
+  }
 }

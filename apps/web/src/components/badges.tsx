@@ -1,8 +1,9 @@
 import { Tooltip } from '@mantine/core';
 import type { CSSProperties } from 'react';
+import { useTranslation } from 'react-i18next';
 
-import type { DynamicsLabel, Level, Risk, StudyStatus } from '../api/types';
-import { LEVEL_UK } from '../lib/format';
+import type { AccuracySource, DynamicsLabel, Level, Risk, StudyStatus } from '../api/types';
+import { levelLabel, num } from '../lib/format';
 
 type Tone = 'high' | 'mid' | 'low' | 'unrel' | 'neutral' | 'new';
 
@@ -14,61 +15,65 @@ export function tone(t: Tone): CSSProperties {
   };
 }
 
-export const RISK_UK: Record<Risk, string> = {
-  high: 'Першочергово',
-  mid: 'Переглянути',
-  low: 'Можна відкласти',
-};
-
-/** Плашка ризику робочого списку; колір завжди дублюється текстом. */
 export function RiskBadge({ risk, status }: { risk: Risk | null; status: StudyStatus }) {
+  const { t } = useTranslation();
   if (status === 'received' || status === 'analyzing') {
     return (
       <span className="ms-pill" style={tone('neutral')}>
-        Аналіз…
+        {t('risk.analyzing')}
       </span>
     );
   }
   if (status === 'unreliable') {
     return (
       <span className="ms-pill" style={tone('unrel')}>
-        Ненадійний знімок
+        {t('risk.unreliable')}
       </span>
     );
   }
   if (status === 'failed' || !risk) {
     return (
       <span className="ms-pill" style={tone('neutral')}>
-        Без оцінки
+        {t('risk.none')}
       </span>
     );
   }
   return (
     <span className="ms-pill" style={tone(risk)} data-risk={risk}>
-      {RISK_UK[risk]}
+      {t(`risk.${risk}`)}
     </span>
   );
 }
 
 const LEVEL_TONE: Record<Level, Tone> = { likely: 'high', possible: 'mid', unlikely: 'neutral' };
 
-export function LevelBadge({ level }: { level: Level }) {
+export function LevelBadge({ level, reassuring = false }: { level: Level; reassuring?: boolean }) {
+  useTranslation();
+  const t = reassuring && level !== 'unlikely' ? 'low' : LEVEL_TONE[level];
   return (
     <span
       className="ms-tag"
-      style={{ ...tone(LEVEL_TONE[level]), fontWeight: level === 'unlikely' ? 400 : 700, fontSize: 13 }}
+      data-tone={t}
+      style={{ ...tone(t), fontWeight: level === 'unlikely' ? 400 : 700, fontSize: 13 }}
     >
-      {LEVEL_UK[level]}
+      {levelLabel(level)}
     </span>
   );
 }
 
-export const LOW_ACCURACY_HINT =
-  'Низька точність моделі для цього стану (AUROC на тестовій вибірці нижче 0,75): модель часто помиляється — ' +
-  'оцінюйте за знімком, а не за рівнем.';
-
-/** «Низька точність»: стани з test AUROC < 0.75; підказка — і в спливаючому вікні, і для читача екрана. */
-export function LowAccuracyBadge({ hint = LOW_ACCURACY_HINT }: { hint?: string }) {
+export function LowAccuracyBadge({
+  auroc,
+  source,
+}: {
+  auroc: number | null | undefined;
+  source: AccuracySource | null | undefined;
+}) {
+  const { t } = useTranslation('study');
+  const hint = t('lowAccuracy.hint', {
+    auroc: typeof auroc === 'number' ? num(auroc, 2) : '-',
+    source: source ? t(`common:accuracySource.${source}`) : '-',
+    limit: num(0.75, 2),
+  });
   return (
     <Tooltip label={hint} multiline w={300} withArrow>
       <span
@@ -76,7 +81,7 @@ export function LowAccuracyBadge({ hint = LOW_ACCURACY_HINT }: { hint?: string }
         data-testid="low-accuracy"
         style={{ ...tone('unrel'), fontSize: 11, cursor: 'help', alignSelf: 'flex-start' }}
       >
-        низька точність
+        {t('lowAccuracy.badge')}
         <span className="ms-visually-hidden">: {hint}</span>
       </span>
     </Tooltip>
@@ -92,7 +97,6 @@ const STATUS_TONE: Record<StudyStatus, Tone> = {
   reviewed: 'low',
 };
 
-/** Статус: «Новий», «В роботі · логін» (жовтий), «Переглянуто» (зелений)… */
 export function StatusBadge({
   status,
   label,
@@ -121,26 +125,38 @@ const DYN_TONE: Record<DynamicsLabel, Tone> = {
   not_comparable: 'unrel',
 };
 
-export function DynamicsBadge({ label, text }: { label: DynamicsLabel; text: string }) {
+export function DynamicsBadge({ label }: { label: DynamicsLabel }) {
+  const { t } = useTranslation('study');
   return (
     <span className="ms-tag" style={tone(DYN_TONE[label])} data-label={label}>
-      {text}
+      {t(`dynamics.label.${label}`)}
     </span>
   );
 }
 
-export const SCORE_HINT =
-  'Бал = 1 − P(без патологій): чим вище, тим імовірніше, що на знімку щось є. Усередині групи ризику список ' +
-  'упорядковано за балом (спадання), далі — за часом надходження.';
-
-/** «бал 0.85» з підказкою (і для читача екрана). */
-export function ScoreLabel({ score }: { score: number }) {
+export function ScoreHint() {
+  const { t } = useTranslation('worklist');
   return (
-    <Tooltip label={SCORE_HINT} multiline w={300} withArrow>
-      <span data-testid="triage-score" style={{ cursor: 'help' }}>
-        бал {score.toFixed(2)}
-        <span className="ms-visually-hidden"> ({SCORE_HINT})</span>
+    <Tooltip label={t('score.hint')} multiline w={300} withArrow>
+      <span className="ms-info" tabIndex={0} role="img" aria-label={t('score.hint')} data-testid="score-hint">
+        i
       </span>
     </Tooltip>
+  );
+}
+
+export function ScoreLabel({ score, withHint = false }: { score: number; withHint?: boolean }) {
+  const { t } = useTranslation('worklist');
+  const label = (
+    <span data-testid="triage-score" style={{ cursor: withHint ? 'help' : undefined, whiteSpace: 'nowrap' }}>
+      {t('score.label', { score: num(score) })}
+    </span>
+  );
+  return withHint ? (
+    <Tooltip label={t('score.hint')} multiline w={300} withArrow>
+      {label}
+    </Tooltip>
+  ) : (
+    label
   );
 }

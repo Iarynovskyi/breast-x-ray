@@ -1,20 +1,15 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { useCallback, useState } from 'react';
 
-import { ApiError, type UploadFields, uploadFiles } from '../../api/client';
+import { ApiError, codedErrorText, errorText, type UploadFields, uploadFiles } from '../../api/client';
 import type { PatientConflict } from '../../api/types';
+import i18n from '../../i18n';
 
-/**
- * Рядок «Щойно завантажені» в цьому вікні. Ім'я файлу живе лише тут (у пам'яті браузера): на сервер воно не
- * зберігається, бо часто містить прізвище пацієнта. Після відповіді сервера рядок прив'язується до uploadId,
- * а стан («Аналіз…», «Готово»…) береться зі списку /api/uploads.
- */
 export interface LocalRow {
   key: string;
   name: string;
   size: number;
   uploadId: string | null;
-  /** sending — ще надсилається; error — не прийнято (текст українською); cancelled — скасовано при конфлікті. */
   state: 'sending' | 'sent' | 'error' | 'cancelled';
   error: string | null;
 }
@@ -52,7 +47,12 @@ export function useUploader(maxMb: number | undefined) {
           const it = res.items.find((x) => x.index === i);
           return it?.ok
             ? { state: 'sent', uploadId: it.upload!.id, error: null }
-            : { state: 'error', error: it?.error ?? 'Файл не прийнято' };
+            : {
+                state: 'error',
+                error: it?.error
+                  ? codedErrorText(it.error)
+                  : i18n.t('common:errors.code.UPLOAD_FILE_REJECTED'),
+              };
         });
         await qc.invalidateQueries({ queryKey: ['uploads'] });
       } catch (e) {
@@ -61,7 +61,7 @@ export function useUploader(maxMb: number | undefined) {
           setPending({ files, names, keys, fields, conflict: body as PatientConflict });
           return;
         }
-        const msg = e instanceof ApiError ? e.message : 'Сервер недоступний. Спробуйте ще раз.';
+        const msg = errorText(e);
         patch(keys, () => ({ state: 'error', error: msg }));
       } finally {
         setBusy(false);
@@ -70,7 +70,6 @@ export function useUploader(maxMb: number | undefined) {
     [qc],
   );
 
-  /** Додати файли й надіслати. Завеликі відсіюються ще в браузері. */
   const submit = useCallback(
     (list: { blob: Blob; name: string }[], fields: UploadFields) => {
       const limit = (maxMb ?? 20) * 1024 * 1024;
@@ -80,10 +79,7 @@ export function useUploader(maxMb: number | undefined) {
         size: f.blob.size,
         uploadId: null,
         state: f.blob.size > limit ? 'error' : 'sending',
-        error:
-          f.blob.size > limit
-            ? `Файл більший за ${maxMb ?? 20} МБ. Зменште розмір або стисніть знімок.`
-            : null,
+        error: f.blob.size > limit ? i18n.t('common:errors.code.FILE_TOO_LARGE', { max: maxMb ?? 20 }) : null,
       }));
       setRows((all) => [...fresh, ...all]);
       const ok = list
@@ -100,14 +96,13 @@ export function useUploader(maxMb: number | undefined) {
     [maxMb, send],
   );
 
-  /** Відповідь на конфлікт пацієнта: file — пацієнт з DICOM, selected — вибраний у формі, null — скасувати. */
   const resolve = useCallback(
     async (choice: 'file' | 'selected' | null) => {
       const p = pending;
       setPending(null);
       if (!p) return;
       if (!choice) {
-        patch(p.keys, () => ({ state: 'cancelled', error: 'Скасовано: пацієнт у файлі інший' }));
+        patch(p.keys, () => ({ state: 'cancelled', error: i18n.t('upload:cancelledConflict') }));
         return;
       }
       await send(p.files, p.names, p.keys, { ...p.fields, patientChoice: choice });

@@ -5,18 +5,9 @@ import { PrismaPg } from '@prisma/adapter-pg';
 
 import { PrismaClient } from '../generated/prisma/client';
 
-/**
- * Ролі PostgreSQL (фаза 3):
- *  - mediscan_owner — власник БД і всіх об'єктів, виконує міграції (сервіс migrate у compose);
- *  - mediscan_app — під ним працює api: SELECT / INSERT / UPDATE / DELETE на робочих таблицях, на audit_log — лише
- *    SELECT / INSERT. Власником нічого не є, тож не може зняти чи вимкнути тригер журналу, змінити таблиці або
- *    очистити журнал (TRUNCATE не видано ніде).
- * Суперкористувач з образу postgres (POSTGRES_USER) потрібен лише для створення ролей і передачі власності.
- */
 export const OWNER_ROLE = 'mediscan_owner';
 export const APP_ROLE = 'mediscan_app';
 
-/** Таблиці, де api може лише читати й додавати. */
 export const APPEND_ONLY_TABLES = ['audit_log'];
 
 function client(url: string): PrismaClient {
@@ -26,7 +17,6 @@ function client(url: string): PrismaClient {
 const literal = (s: string) => `'${s.replace(/'/g, "''")}'`;
 const ident = (s: string) => `"${s.replace(/"/g, '""')}"`;
 
-/** Та сама адреса БД, але інший користувач і пароль. */
 export function urlAs(url: string, user: string, password: string, database?: string): string {
   const u = new URL(url);
   u.username = encodeURIComponent(user);
@@ -41,10 +31,6 @@ function checkPassword(name: string, value: string | undefined): string {
   return value;
 }
 
-/**
- * Від суперкористувача, підключеного до цільової БД: ролі (створити або оновити пароль), власник БД, передача
- * власності на вже створені об'єкти (таблиці, послідовності, типи, функції) ролі mediscan_owner. Ідемпотентно.
- */
 export async function setupRoles(adminUrl: string, passwords: { owner: string; app: string }): Promise<void> {
   const owner = checkPassword('POSTGRES_OWNER_PASSWORD', passwords.owner);
   const app = checkPassword('POSTGRES_APP_PASSWORD', passwords.app);
@@ -67,7 +53,6 @@ export async function setupRoles(adminUrl: string, passwords: { owner: string; a
     );
     await db.$executeRawUnsafe(`ALTER SCHEMA public OWNER TO ${ident(OWNER_ROLE)}`);
     await db.$executeRawUnsafe(`REVOKE CREATE ON SCHEMA public FROM PUBLIC`);
-    // власність на об'єкти, створені раніше суперкористувачем (до фази 3 api і міграції працювали під ним)
     await db.$executeRawUnsafe(`
       DO $$
       DECLARE r record;
@@ -99,7 +84,6 @@ export async function setupRoles(adminUrl: string, passwords: { owner: string; a
   }
 }
 
-/** prisma migrate deploy від імені власника. Повертає вивід Prisma. */
 export function migrate(ownerUrl: string, apiRoot = resolve(__dirname, '..', '..')): string {
   const bin = resolve(
     apiRoot,
@@ -125,16 +109,11 @@ export function migrate(ownerUrl: string, apiRoot = resolve(__dirname, '..', '..
   }
 }
 
-/**
- * Від власника, після кожної міграції: права mediscan_app на всі таблиці й послідовності; журнал — лише читання й
- * додавання; таблиця міграцій Prisma — без доступу.
- */
 export async function grantApp(ownerUrl: string): Promise<void> {
   const db = client(ownerUrl);
   try {
     const app = ident(APP_ROLE);
     await db.$executeRawUnsafe(`GRANT USAGE ON SCHEMA public TO ${app}`);
-    // без попереднього REVOKE ALL: api може працювати під час повторного запуску migrate, права не мають зникати
     await db.$executeRawUnsafe(
       `GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO ${app}`,
     );
@@ -151,7 +130,6 @@ export async function grantApp(ownerUrl: string): Promise<void> {
   }
 }
 
-/** Повне налаштування: ролі -> міграції -> права. adminUrl — суперкористувач, підключений до цільової БД. */
 export async function setupDatabase(
   adminUrl: string,
   passwords: { owner: string; app: string },
@@ -163,7 +141,7 @@ export async function setupDatabase(
   log(migrate(ownerUrl).trim());
   await grantApp(ownerUrl);
   log(
-    `Права ${APP_ROLE}: робочі таблиці — читання і запис; ${APPEND_ONLY_TABLES.join(', ')} — лише SELECT / INSERT`,
+    `Права ${APP_ROLE}: робочі таблиці (читання і запис); ${APPEND_ONLY_TABLES.join(', ')} (лише SELECT / INSERT)`,
   );
   return { ownerUrl, appUrl: urlAs(adminUrl, APP_ROLE, passwords.app) };
 }

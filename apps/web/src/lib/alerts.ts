@@ -1,11 +1,5 @@
 import { useSyncExternalStore } from 'react';
 
-/**
- * Сигнал лікарю про новий «першочерговий» знімок з критичним станом (подія SSE study.analyzed з critical).
- * Вмикається в меню користувача; налаштування — у браузері цього лікаря (localStorage), за замовчуванням вимкнено.
- * Звук — короткий подвійний тон WebAudio (без файлів); візуально — плашка з посиланням на картку і «(!)» у заголовку
- * вкладки, поки плашку не закрито.
- */
 export interface CriticalAlert {
   studyId: string;
   number: number;
@@ -44,14 +38,11 @@ export function alertsEnabled(): boolean {
   return enabled;
 }
 
-/** Вмикання — з кліку користувача: тоді ж «розблоковується» звук (браузери не грають звук без жесту). */
 export function setAlertsEnabled(on: boolean): void {
   enabled = on;
   try {
     localStorage.setItem(KEY, on ? 'on' : 'off');
-  } catch {
-    /* сховище недоступне — налаштування до перезавантаження сторінки */
-  }
+  } catch {}
   if (on) unlockAudio();
   else items = [];
   emit();
@@ -70,7 +61,6 @@ function unlockAudio(): void {
   }
 }
 
-/** Подвійний тон ~0.4 с; якщо браузер не дозволив звук (немає жесту після перезавантаження) — лише плашка. */
 export function playAlertSound(): void {
   try {
     unlockAudio();
@@ -88,12 +78,9 @@ export function playAlertSound(): void {
       osc.start(start);
       osc.stop(start + 0.2);
     });
-  } catch {
-    /* звук недоступний — лишається плашка */
-  }
+  } catch {}
 }
 
-/** Новий критичний знімок: плашка (до 3 останніх) і звук — якщо сигнал увімкнено. */
 export function pushCriticalAlert(a: Omit<CriticalAlert, 'at'>): boolean {
   if (!enabled || !a.critical.length) return false;
   items = [{ ...a, at: Date.now() }, ...items.filter((x) => x.studyId !== a.studyId)].slice(0, 3);
@@ -115,7 +102,6 @@ export function useAlertsEnabled(): boolean {
   return useSyncExternalStore(subscribe, () => enabled);
 }
 
-/** Для тестів: скинути стан модуля. */
 export function resetAlertsForTest(on = false): void {
   enabled = on;
   items = [];

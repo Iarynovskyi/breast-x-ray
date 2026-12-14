@@ -1,6 +1,3 @@
-# MediScan web: збірка Vite -> nginx зі статикою і проксі /api (HTTPS, якщо є сертифікат). Контекст збірки — корінь репозиторію:
-#   docker build -f apps/web/Dockerfile -t mediscan-web .
-
 FROM node:26.13.0-bookworm-slim AS build
 ENV PNPM_HOME=/pnpm \
     PATH=/pnpm:$PATH \
@@ -14,7 +11,6 @@ COPY apps/web apps/web
 RUN pnpm --filter @mediscan/web build
 
 FROM nginx:1.30.6-alpine
-# Режим вибирає скрипт на старті: сертифікат у /etc/nginx/tls (том infra/tls) -> HTTPS, інакше HTTP лише для localhost
 COPY apps/web/nginx/ /etc/nginx/mediscan/
 RUN rm -f /etc/nginx/conf.d/default.conf \
     && sed -i 's/\r$//' /etc/nginx/mediscan/40-mediscan-mode.sh \

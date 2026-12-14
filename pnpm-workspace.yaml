@@ -5,8 +5,7 @@ minimumReleaseAgeExclude:
   - bullmq@6.7.4
   - prettier@3.10.0
   - vite@8.3.8
-# Скрипти встановлення залежностей не потрібні: Prisma 7 працює без завантаження рушіїв, msgpackr-extract /
-# @parcel/watcher — необов'язкові прискорювачі, @scarf/scarf — телеметрія.
+  - i18next@27.2.4
 allowBuilds:
   '@parcel/watcher': false
   '@prisma/engines': false

@@ -1,10 +1,5 @@
 import { PNG } from 'pngjs';
 
-/**
- * Зображення для PDF без нативних залежностей (pngjs): зменшення знімка і накладання теплової карти тією самою
- * палітрою «jet» з прозорістю, що й у переглядачі (apps/web/src/lib/palette.ts).
- */
-
 export function jet(v: number): [number, number, number] {
   const x = Math.min(1, Math.max(0, v / 255));
   const c = (k: number) => Math.round(Math.min(1, Math.max(0, 1.5 - Math.abs(4 * x - k))) * 255);
@@ -17,14 +12,12 @@ export function alphaOf(v: number): number {
   return Math.min(1, (v - ALPHA_FLOOR) / (200 - ALPHA_FLOOR));
 }
 
-/** Сірий канал PNG (R для RGB(A), сам канал для grey), без альфи. */
 function grey(png: PNG): Uint8Array {
   const out = new Uint8Array(png.width * png.height);
   for (let i = 0; i < out.length; i++) out[i] = png.data[i * 4];
   return out;
 }
 
-/** Зменшення усередненням блоків (без змін, якщо вже менше). */
 export function downscale(
   src: Uint8Array,
   w: number,
@@ -61,14 +54,12 @@ function encode(w: number, h: number, rgb: (i: number) => [number, number, numbe
   return PNG.sync.write(png, { colorType: 2 });
 }
 
-/** Знімок для PDF: сірий PNG, довша сторона ≤ maxSide. */
 export function reportImage(renderPng: Buffer, maxSide = 900): Buffer {
   const src = PNG.sync.read(renderPng);
   const { px, w, h } = downscale(grey(src), src.width, src.height, maxSide);
   return encode(w, h, (i) => [px[i], px[i], px[i]]);
 }
 
-/** Знімок з тепловою картою (маска 0..255 того самого розміру), непрозорість накладання opacity. */
 export function reportOverlay(renderPng: Buffer, maskPng: Buffer, maxSide = 900, opacity = 0.6): Buffer {
   const base = PNG.sync.read(renderPng);
   const mask = PNG.sync.read(maskPng);

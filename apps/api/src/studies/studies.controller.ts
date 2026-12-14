@@ -16,13 +16,12 @@ import {
   StudyListDto,
 } from './dto';
 import type { CachedImage } from './image-cache';
-import { ReportPdfService } from '../report/report-pdf.service';
+import { type PdfKind, ReportPdfService } from '../report/report-pdf.service';
 import { ReviewsService } from '../reviews/reviews.service';
 import { StudiesService } from './studies.service';
 
 function sendPng(res: Response, img: CachedImage, ifNoneMatch: string | undefined): void {
   res.setHeader('ETag', img.etag);
-  // знімок пацієнта: лише приватний кеш браузера, без проміжних проксі
   res.setHeader('Cache-Control', 'private, max-age=3600');
   if (ifNoneMatch === img.etag) {
     res.status(304).end();
@@ -66,7 +65,7 @@ export class StudiesController {
     @Param('id', ParseUUIDPipe) id: string,
     @CurrentSession() s: Session,
   ): Promise<StudyDetailDto> {
-    const d = await this.studies.detail(id);
+    const d = await this.studies.detail(id, s.locale);
     return { ...d, review: await this.reviews.get(id, s) };
   }
 
@@ -79,7 +78,9 @@ export class StudiesController {
     @Headers('if-none-match') inm: string | undefined,
     @Res() res: Response,
   ): Promise<void> {
-    sendPng(res, await this.studies.image(id), inm);
+    const img = await this.studies.image(id);
+    res.setHeader('X-Image-Source', img.source);
+    sendPng(res, img, inm);
   }
 
   @Roles('doctor')
@@ -100,9 +101,9 @@ export class StudiesController {
   @Roles('doctor')
   @Get(':id/report.pdf')
   @ApiOperation({
-    summary: 'PDF-звіт підтвердженого дослідження (лише лікар); експорт — у журнал дій',
+    summary: 'PDF-звіт підтвердженого дослідження (лише лікар); експорт пишеться в журнал дій',
     description:
-      'Без імені та PatientID пацієнта, якщо не ввімкнено PDF_PATIENT_DETAILS. heatmap — додати теплову карту стану.',
+      'Без імені та PatientID пацієнта, якщо не ввімкнено PDF_PATIENT_DETAILS. heatmap: додати теплову карту стану.',
   })
   @ApiProduces('application/pdf')
   async reportPdf(
@@ -112,7 +113,44 @@ export class StudiesController {
     @Req() req: Request,
     @Res() res: Response,
   ): Promise<void> {
-    const r = await this.pdf.build(id, q.heatmap ?? null, { id: s.userId, login: s.login }, req.ip ?? null);
+    await this.sendPdf(id, q, s, req, res, 'confirmed');
+  }
+
+  @Roles('doctor')
+  @Get(':id/system-report.pdf')
+  @ApiOperation({
+    summary: 'PDF-звіт системи для непідтвердженого дослідження (лише лікар); експорт пишеться в журнал дій',
+    description:
+      'Той самий макет без висновку лікаря: червона плашка й водяний знак «Результат системи, не підтверджено лікарем». ' +
+      '409: висновок уже підтверджено або аналізу немає. heatmap: стан для теплової карти (інакше головна знахідка).',
+  })
+  @ApiProduces('application/pdf')
+  async systemReportPdf(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Query() q: ReportPdfQueryDto,
+    @CurrentSession() s: Session,
+    @Req() req: Request,
+    @Res() res: Response,
+  ): Promise<void> {
+    await this.sendPdf(id, q, s, req, res, 'system');
+  }
+
+  private async sendPdf(
+    id: string,
+    q: ReportPdfQueryDto,
+    s: Session,
+    req: Request,
+    res: Response,
+    kind: PdfKind,
+  ): Promise<void> {
+    const r = await this.pdf.build(
+      id,
+      q.heatmap ?? null,
+      { id: s.userId, login: s.login },
+      req.ip ?? null,
+      q.lang ?? s.locale,
+      kind,
+    );
     res.setHeader('Content-Type', 'application/pdf');
     res.setHeader('Content-Disposition', `attachment; filename="${r.filename}"`);
     res.setHeader('Cache-Control', 'no-store');
@@ -123,7 +161,7 @@ export class StudiesController {
   @Roles('doctor')
   @Get(':id/ohif-url')
   @ApiOperation({
-    summary: 'Посилання на дослідження в OHIF (через проксі viewer); відкриття — у журнал дій',
+    summary: 'Посилання на дослідження в OHIF (через проксі viewer); відкриття пишеться в журнал дій',
   })
   @ApiOkResponse({ type: OhifUrlDto })
   ohifUrl(

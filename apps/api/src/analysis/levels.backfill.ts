@@ -7,18 +7,9 @@ import { Prisma } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { riskOf, riskPolicy, sortRank } from './risk';
 
-/**
- * Версія правил рівнів (common/levels.ts) і ризику (analysis/risk.ts, CRITICAL_CLASSES, HIGH_RISK_PROBABILITY). Змінили
- * правило — змініть версію, і api перерахує ризик при старті.
- */
 export const LEVEL_RULE_VERSION = 'p50-critical-p70-2026-11-13';
 const KEY = 'level_rule_version';
 
-/**
- * Одноразовий перерахунок при старті api після зміни правила рівнів: у поточних аналізах рівень сервісу моделі
- * переноситься в `model_level`, а збережений ризик досліджень (сортування списку) рахується за новим правилом.
- * Ймовірності, пороги й рішення сортування (triage) не змінюються. PDF і SR, уже надіслані в PACS, не перевипускаються.
- */
 @Injectable()
 export class LevelsBackfill implements OnApplicationBootstrap {
   private readonly log = new Logger(LevelsBackfill.name);
@@ -36,7 +27,6 @@ export class LevelsBackfill implements OnApplicationBootstrap {
     }
   }
 
-  /** Повертає кількість досліджень, у яких змінився ризик (null — уже перераховано раніше). */
   async run(force = false): Promise<number | null> {
     const done = await this.prisma.appSetting.findUnique({ where: { key: KEY } });
     if (!force && done?.value === LEVEL_RULE_VERSION) return null;

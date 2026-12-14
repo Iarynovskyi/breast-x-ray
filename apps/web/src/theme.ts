@@ -1,21 +1,16 @@
 import { createTheme, type CSSVariablesResolver, type MantineColorsTuple } from '@mantine/core';
 
-/**
- * Кольори темної теми. Колір лише за змістом: ризик і рівні станів;
- * значення завжди дублюється текстом. Решту токенів (поверхні, рамки, ризик) задано CSS-змінними в styles.css,
- * щоб світла тема мала власні значення.
- */
 const dark: MantineColorsTuple = [
-  '#E6EBF1', // 0 текст
+  '#E6EBF1',
   '#C9D1DC',
-  '#A0AAB8', // 2 другорядний текст
-  '#8C96A5', // 3 підписи
-  '#2A323D', // 4 рамки полів
-  '#252D38', // 5 рамки
-  '#1E2733', // 6 активний пункт
-  '#151A21', // 7 картки, таблиці
-  '#121821', // 8 бічне меню
-  '#0D1117', // 9 фон сторінки
+  '#A0AAB8',
+  '#8C96A5',
+  '#2A323D',
+  '#252D38',
+  '#1E2733',
+  '#151A21',
+  '#121821',
+  '#0D1117',
 ];
 
 const brand: MantineColorsTuple = [
@@ -25,7 +20,7 @@ const brand: MantineColorsTuple = [
   '#6B9FEF',
   '#4485E9',
   '#3A7BE0',
-  '#2F6FD6', // primary
+  '#2F6FD6',
   '#265DB6',
   '#1E4C95',
   '#153A74',
@@ -47,7 +42,8 @@ export const cssVariablesResolver: CSSVariablesResolver = () => ({
   variables: {},
   light: {
     '--mantine-color-body': '#F5F7FA',
-    '--mantine-color-anchor': '#2F6FD6',
+    '--mantine-color-dimmed': '#5B6676',
+    '--mantine-color-anchor': '#1F58B8',
   },
   dark: {
     '--mantine-color-body': '#0D1117',

@@ -1,3 +1,4 @@
+import { useTranslation } from 'react-i18next';
 import {
   Alert,
   Button,
@@ -13,28 +14,27 @@ import {
 import { useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 
-import { ApiError, send, useAdminUsers } from '../../api/client';
+import { errorText, send, useAdminUsers } from '../../api/client';
 import type { AdminUser, Role } from '../../api/types';
 import { useAuth } from '../../auth/AuthProvider';
 import { dateTimeLabel } from '../../lib/format';
 import { tone } from '../badges';
 
-const ROLE_UK: Record<Role, string> = { doctor: 'Лікар', technician: 'Лаборант', admin: 'Адміністратор' };
 const ROLES: Role[] = ['doctor', 'technician', 'admin'];
 
 function RolesPicker({ value, onChange }: { value: Role[]; onChange: (r: Role[]) => void }) {
+  const { t } = useTranslation('admin');
   return (
-    <Checkbox.Group label="Ролі" value={value} onChange={(v) => onChange(v as Role[])}>
+    <Checkbox.Group label={t('users.roles')} value={value} onChange={(v) => onChange(v as Role[])}>
       <Group mt={6}>
         {ROLES.map((r) => (
-          <Checkbox key={r} value={r} label={ROLE_UK[r]} />
+          <Checkbox key={r} value={r} label={t(`users.role.${r}`)} />
         ))}
       </Group>
     </Checkbox.Group>
   );
 }
 
-/** Тимчасовий пароль показується один раз: після закриття вікна його ніде не видно. */
 function PasswordOnce({
   login,
   password,
@@ -44,12 +44,12 @@ function PasswordOnce({
   password: string;
   onClose: () => void;
 }) {
+  const { t } = useTranslation('admin');
   return (
-    <Modal opened onClose={onClose} title="Тимчасовий пароль" centered>
+    <Modal opened onClose={onClose} title={t('users.tempTitle')} centered>
       <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
         <span>
-          Пароль для <b>{login}</b>. Передайте його особисто; при першому вході система попросить змінити
-          пароль.
+          {t('users.tempFor')} <b>{login}</b>. {t('users.tempText')}
         </span>
         <code
           data-testid="temp-password"
@@ -63,35 +63,32 @@ function PasswordOnce({
           {password}
         </code>
         <Alert color="yellow" variant="light">
-          Після закриття вікна пароль більше не показується. Якщо загубиться — скиньте його ще раз.
+          {t('users.tempOnce')}
         </Alert>
         <Group justify="flex-end">
           <CopyButton value={password}>
             {({ copied, copy }) => (
               <Button variant="default" onClick={copy}>
-                {copied ? 'Скопійовано' : 'Копіювати'}
+                {copied ? t('users.copied') : t('users.copy')}
               </Button>
             )}
           </CopyButton>
-          <Button onClick={onClose}>Готово</Button>
+          <Button onClick={onClose}>{t('users.done')}</Button>
         </Group>
       </div>
     </Modal>
   );
 }
 
-function statusOf(u: AdminUser): { label: string; tone: 'neutral' | 'high' | 'mid' | 'low' } {
-  if (!u.isActive) return { label: 'вимкнено', tone: 'neutral' };
-  if (u.lockedUntil) return { label: 'заблоковано', tone: 'high' };
-  if (u.mustChangePassword) return { label: 'зміна пароля', tone: 'mid' };
-  return { label: 'активний', tone: 'low' };
+function statusOf(u: AdminUser): { key: string; tone: 'neutral' | 'high' | 'mid' | 'low' } {
+  if (!u.isActive) return { key: 'disabled', tone: 'neutral' };
+  if (u.lockedUntil) return { key: 'locked', tone: 'high' };
+  if (u.mustChangePassword) return { key: 'mustChange', tone: 'mid' };
+  return { key: 'active', tone: 'low' };
 }
 
-/**
- * Користувачі: список, створення з тимчасовим паролем (показується один раз), скидання пароля, вимкнення /
- * увімкнення, зміна ролей. Останнього активного адміністратора сервер не дасть вимкнути чи позбавити ролі.
- */
 export function UsersSection() {
+  const { t } = useTranslation('admin');
   const qc = useQueryClient();
   const { me } = useAuth();
   const { data: users, isLoading } = useAdminUsers();
@@ -109,7 +106,7 @@ export function UsersSection() {
       await qc.invalidateQueries({ queryKey: ['admin', 'users'] });
       return true;
     } catch (e) {
-      setError(e instanceof ApiError ? e.message : 'Сервер недоступний. Спробуйте ще раз.');
+      setError(errorText(e));
       return false;
     } finally {
       setBusy(false);
@@ -117,11 +114,11 @@ export function UsersSection() {
   };
 
   return (
-    <section aria-label="Користувачі" className="ms-admin-card">
+    <section aria-label={t('users.title')} className="ms-admin-card">
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-        <h2 style={{ margin: 0, fontSize: 16, fontWeight: 700 }}>Користувачі</h2>
+        <h2 style={{ margin: 0, fontSize: 16, fontWeight: 700 }}>{t('users.title')}</h2>
         <Button size="xs" onClick={() => setCreating({ login: '', roles: ['doctor'] })}>
-          Додати
+          {t('users.add')}
         </Button>
       </div>
       {error && (
@@ -142,12 +139,12 @@ export function UsersSection() {
           <Table verticalSpacing={6} highlightOnHover>
             <Table.Thead>
               <Table.Tr>
-                <Table.Th>Логін</Table.Th>
-                <Table.Th>Ролі</Table.Th>
-                <Table.Th>Стан</Table.Th>
-                <Table.Th>Останній вхід</Table.Th>
+                <Table.Th>{t('users.login')}</Table.Th>
+                <Table.Th>{t('users.roles')}</Table.Th>
+                <Table.Th>{t('users.state')}</Table.Th>
+                <Table.Th>{t('users.lastLogin')}</Table.Th>
                 <Table.Th>
-                  <span className="ms-visually-hidden">Дії</span>
+                  <span className="ms-visually-hidden">{t('users.actions')}</span>
                 </Table.Th>
               </Table.Tr>
             </Table.Thead>
@@ -159,28 +156,32 @@ export function UsersSection() {
                     <Table.Td style={{ fontWeight: 600 }}>
                       {u.login}
                       {u.id === me?.user.id && (
-                        <span style={{ color: 'var(--ms-muted)', fontWeight: 400 }}> (ви)</span>
+                        <span style={{ color: 'var(--ms-muted)', fontWeight: 400 }}>{t('users.you')}</span>
                       )}
                     </Table.Td>
-                    <Table.Td>{u.rolesUk.join(', ')}</Table.Td>
+                    <Table.Td>{u.roles.map((r) => t(`users.role.${r}`)).join(', ')}</Table.Td>
                     <Table.Td>
                       <span className="ms-status" style={{ ...tone(st.tone), whiteSpace: 'nowrap' }}>
-                        {st.label}
+                        {t(`users.status.${st.key}`)}
                       </span>
                     </Table.Td>
                     <Table.Td style={{ color: 'var(--ms-muted)' }}>
-                      {u.lastLoginAt ? dateTimeLabel(u.lastLoginAt) : '—'}
+                      {u.lastLoginAt ? dateTimeLabel(u.lastLoginAt) : '-'}
                     </Table.Td>
                     <Table.Td style={{ textAlign: 'right' }}>
                       <Menu position="bottom-end">
                         <Menu.Target>
-                          <Button size="xs" variant="subtle" aria-label={`Дії: ${u.login}`}>
-                            Дії ▾
+                          <Button
+                            size="xs"
+                            variant="subtle"
+                            aria-label={t('users.actionsFor', { login: u.login })}
+                          >
+                            {t('users.actions')} ▾
                           </Button>
                         </Menu.Target>
                         <Menu.Dropdown>
                           <Menu.Item onClick={() => setEditing({ user: u, roles: u.roles })}>
-                            Змінити ролі
+                            {t('users.changeRoles')}
                           </Menu.Item>
                           <Menu.Item
                             onClick={() =>
@@ -193,7 +194,7 @@ export function UsersSection() {
                               })
                             }
                           >
-                            Скинути пароль
+                            {t('users.resetPassword')}
                           </Menu.Item>
                           {u.isActive ? (
                             <Menu.Item
@@ -201,13 +202,13 @@ export function UsersSection() {
                               disabled={u.id === me?.user.id}
                               onClick={() => void act(() => send('POST', `/api/users/${u.id}/disable`))}
                             >
-                              Вимкнути
+                              {t('users.disable')}
                             </Menu.Item>
                           ) : (
                             <Menu.Item
                               onClick={() => void act(() => send('POST', `/api/users/${u.id}/enable`))}
                             >
-                              Увімкнути
+                              {t('users.enable')}
                             </Menu.Item>
                           )}
                         </Menu.Dropdown>
@@ -221,7 +222,7 @@ export function UsersSection() {
         </Table.ScrollContainer>
       )}
 
-      <Modal opened={Boolean(creating)} onClose={() => setCreating(null)} title="Новий користувач" centered>
+      <Modal opened={Boolean(creating)} onClose={() => setCreating(null)} title={t('users.new')} centered>
         {creating && (
           <form
             style={{ display: 'flex', flexDirection: 'column', gap: 12 }}
@@ -239,27 +240,25 @@ export function UsersSection() {
             }}
           >
             <TextInput
-              label="Логін"
-              description="Латинські малі літери, цифри, «.», «-», «_»; 3–32 символи"
+              label={t('users.login')}
+              description={t('users.loginHint')}
               value={creating.login}
               onChange={(e) => setCreating({ ...creating, login: e.currentTarget.value })}
               required
               data-autofocus
             />
             <RolesPicker value={creating.roles} onChange={(roles) => setCreating({ ...creating, roles })} />
-            <span style={{ color: 'var(--ms-muted)', fontSize: 13 }}>
-              Пароль згенерується тимчасовий і покажеться один раз; при першому вході його треба змінити.
-            </span>
+            <span style={{ color: 'var(--ms-muted)', fontSize: 13 }}>{t('users.tempNote')}</span>
             <Group justify="flex-end">
               <Button variant="default" onClick={() => setCreating(null)}>
-                Скасувати
+                {t('common:actions.cancel')}
               </Button>
               <Button
                 type="submit"
                 loading={busy}
                 disabled={!creating.login.trim() || !creating.roles.length}
               >
-                Створити
+                {t('users.create')}
               </Button>
             </Group>
           </form>
@@ -269,19 +268,19 @@ export function UsersSection() {
       <Modal
         opened={Boolean(editing)}
         onClose={() => setEditing(null)}
-        title={`Ролі: ${editing?.user.login ?? ''}`}
+        title={t('users.rolesFor', { login: editing?.user.login ?? '' })}
         centered
       >
         {editing && (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
             <RolesPicker value={editing.roles} onChange={(roles) => setEditing({ ...editing, roles })} />
             <span style={{ color: 'var(--ms-muted)', fontSize: 13 }}>
-              Після зміни відкриті сесії користувача закриваються — нові права діють з наступного входу.
-              {editing.user.id === me?.user.id && ' Це ваш обліковий запис: вас буде виведено із системи.'}
+              {t('users.rolesNote')}
+              {editing.user.id === me?.user.id && t('users.rolesSelf')}
             </span>
             <Group justify="flex-end">
               <Button variant="default" onClick={() => setEditing(null)}>
-                Скасувати
+                {t('common:actions.cancel')}
               </Button>
               <Button
                 loading={busy}
@@ -292,7 +291,7 @@ export function UsersSection() {
                   ).then((ok) => ok && setEditing(null))
                 }
               >
-                Зберегти
+                {t('common:actions.save')}
               </Button>
             </Group>
           </div>

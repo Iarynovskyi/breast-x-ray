@@ -1,9 +1,3 @@
-"""PNG / JPEG -> DICOM Digital X-Ray (For Presentation), як від апарата.
-
-Ідентифікатори вигадані: PatientID SIM-xxxxx, PatientName ANON^SIM; дата й час — зараз; усі UID — нові.
-Справжніх даних пацієнтів у файлі немає (NIH ChestX-ray14 і так анонімізований).
-"""
-
 from __future__ import annotations
 
 import hashlib
@@ -22,15 +16,12 @@ IMPLEMENTATION_VERSION = f"MEDISCAN_SIM_{__version__}"[:16]
 
 
 def sim_patient_id(key: str) -> str:
-    """Стабільний вигаданий ідентифікатор: ті самі пацієнти джерела -> той самий SIM-ID між запусками
-    (так зв'язуються follow-up знімки). Ключ NIH — числовий номер, уже анонімізований."""
     if key.isdigit():
         return f"SIM-{int(key):05d}"
     return f"SIM-F{int(hashlib.sha256(key.encode()).hexdigest()[:8], 16) % 100000:05d}"
 
 
 def load_gray(path: Path) -> np.ndarray:
-    """-> uint8 [H, W]. Кольорові / RGBA зображення -> яскравість (Pillow, ITU-R 601-2)."""
     with Image.open(path) as im:
         if im.mode in ("I;16", "I;16B", "I"):
             a = np.asarray(im).astype(np.float64)
@@ -49,7 +40,6 @@ def build(
     station: str = "SIMULATOR",
     now: datetime | None = None,
 ) -> Dataset:
-    """uint8 [H, W] -> DICOM DX MONOCHROME2. bits=16: значення × 257 (повний шлях 16-бітної конвертації)."""
     if pixels.dtype != np.uint8 or pixels.ndim != 2:
         raise ValueError("очікується uint8 [H, W]")
     if bits not in (8, 16):

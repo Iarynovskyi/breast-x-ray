@@ -39,14 +39,14 @@ describe('DemoTruthService', () => {
     expect(make(true).forCard('1.2', preds)).toMatchObject({ file: 'a.png', counts: { hit: 1 } });
   });
 
-  it('немає файлу — немає панелі й check() каже available: false', async () => {
+  it('немає файлу: немає панелі й check() каже available: false', async () => {
     const s = make(true);
     expect(s.records()).toBeNull();
     expect(s.forCard('1.2', preds)).toBeNull();
     expect(await s.check()).toMatchObject({ available: false, studies: [] });
   });
 
-  it('без результатів моделі — немає панелі', () => {
+  it('без результатів моделі: немає панелі', () => {
     writeFileSync(file(), '{"study_instance_uid":"1.2","file":"a.png","labels":["Effusion"]}\n');
     expect(make(true).forCard('1.2', null)).toBeNull();
     expect(make(true).forCard('1.3', preds)).toBeNull();

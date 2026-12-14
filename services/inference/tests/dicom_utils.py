@@ -1,5 +1,3 @@
-"""DICOM для тестів: збирається в пам'яті з масиву пікселів (на диск не пишеться — еталони MIMIC під DUA)."""
-
 from __future__ import annotations
 
 import io
@@ -24,8 +22,6 @@ def make_dicom(
     window: tuple[float, float] | None = None,
     preamble: bool = True,
 ) -> bytes:
-    """pixels: uint8 / uint16 [H, W] або [F, H, W]. transfer_syntax: None (без стиснення) або UID стиснення без втрат
-    (RLELossless, JPEGLSLossless, JPEG2000Lossless, JPEGLosslessSV1)."""
     arr = np.ascontiguousarray(pixels)
     meta = FileMetaDataset()
     meta.MediaStorageSOPClassUID = DigitalXRayImageStorageForPresentation
@@ -70,7 +66,6 @@ def make_mr(pixels: np.ndarray) -> bytes:
 
 
 def gray_of(data: bytes) -> np.ndarray:
-    """JPEG / PNG -> сіре uint8 (R-канал декодування cv2 у RGB; для сірих JPEG R = G = B)."""
     import cv2
 
     img = cv2.imdecode(np.frombuffer(data, np.uint8), cv2.IMREAD_COLOR)

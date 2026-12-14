@@ -3,7 +3,8 @@ import { Inject, Logger } from '@nestjs/common';
 import { type Job, UnrecoverableError } from 'bullmq';
 
 import { studyLabel } from '../common/format';
-import { withLevels } from '../common/levels';
+import { withDisplayThresholds, withLevels } from '../common/levels';
+import { analysisError, formatAnalysisError } from './analysis-error';
 import { APP_CONFIG, type AppConfig } from '../config/config';
 import { EventsService } from '../events/events.service';
 import { Prisma } from '../generated/prisma/client';
@@ -17,11 +18,6 @@ import { IngestService } from '../studies/ingest.service';
 import { ANALYSIS_QUEUE, type AnalysisJob } from './analysis.queue';
 import { criticalLikely, riskOf, riskPolicy, sortRank } from './risk';
 
-/**
- * Воркер аналізу: 1 одночасне завдання (модель на CPU), 3 спроби з експоненційною паузою (ANALYSIS_ATTEMPTS /
- * ANALYSIS_BACKOFF_MS). Відмова сервісу моделі через вхід (HTTP 4xx) і дослідження без рентгену не повторюються.
- * Кожен аналіз — новий рядок analyses: попередній позначається supersededAt і лишається в історії (фаза 3).
- */
 @Processor(ANALYSIS_QUEUE, { concurrency: 1 })
 export class AnalysisProcessor extends WorkerHost {
   private readonly log = new Logger(AnalysisProcessor.name);
@@ -46,23 +42,33 @@ export class AnalysisProcessor extends WorkerHost {
     const t0 = performance.now();
     const series = await this.orthanc.seriesOfStudy(study.orthancId);
     const target = await this.orthanc.firstXrayInstance(study.orthancId, series);
-    if (!target) throw new UnrecoverableError('У дослідженні немає рентгенограми (Modality CR / DX)');
+    if (!target) {
+      throw new UnrecoverableError(
+        formatAnalysisError('ANALYSIS_NO_XRAY', 'no X-ray image (Modality CR / DX)'),
+      );
+    }
     const { instanceId, viewPosition } = target;
     const dicom = await this.orthanc.instanceFile(instanceId);
     let res;
     try {
-      // пороги й ціль сортування — поточні налаштування адміністратора (діють на нові аналізи)
       res = await this.inference.analyzeDicom(dicom, await this.settings.analysisOptions());
     } catch (e) {
       if (e instanceof InferenceError && e.client) {
-        throw new UnrecoverableError(`Сервіс моделі відхилив знімок: ${e.message}`);
+        throw new UnrecoverableError(formatAnalysisError('ANALYSIS_REJECTED', e.message));
       }
       throw e;
     }
     const processingMs = Math.round(performance.now() - t0);
     const info = await this.inference.modelInfo();
-    // рівні станів — за правилом API (common/levels.ts); рівень сервісу моделі лишається в model_level
-    const predictions = withLevels(res.predictions);
+    const displayMethod = await this.settings.displayMethod();
+    const predictions = withLevels(
+      withDisplayThresholds(
+        res.predictions,
+        displayMethod,
+        info.thresholds,
+        riskPolicy(this.config).critical,
+      ),
+    );
     const risk = riskOf(res.triage, predictions, riskPolicy(this.config));
     const status = res.unreliable ? 'unreliable' : 'done';
     const json = (v: unknown) => v as Prisma.InputJsonValue;
@@ -80,6 +86,7 @@ export class AnalysisProcessor extends WorkerHost {
           viewPosition,
           modelVersion: info.modelVersion,
           thresholdMethod: res.threshold_method ?? info.thresholdMethod,
+          displayMethod,
           predictions: json(predictions),
           triageScore: res.triage?.score ?? null,
           triageThreshold: res.triage?.threshold ?? null,
@@ -111,7 +118,6 @@ export class AnalysisProcessor extends WorkerHost {
       });
     });
     this.log.log(`${studyLabel(study.number)}: ${status}, ризик ${risk}, ${processingMs} мс`);
-    // надійний знімок стає «попереднім» для пізніших знімків пацієнта, ненадійний — перестає (dynamics/previous.ts)
     await this.ingest.relinkPrevious(study.patientId);
     const critical = risk === 'high' ? criticalLikely(predictions, riskPolicy(this.config)) : [];
     this.events.emit({
@@ -123,7 +129,6 @@ export class AnalysisProcessor extends WorkerHost {
       critical: critical.length ? critical : null,
     });
     if (this.config.RESULTS_TO_PACS === 'ai') await this.results.enqueue(study.id, 'ai');
-    // знімки, що надійшли, поки йшов аналіз
     await this.ingest.checkNewImages(study.id);
   }
 
@@ -142,15 +147,21 @@ export class AnalysisProcessor extends WorkerHost {
       );
       return;
     }
-    const error = err.name === 'UnrecoverableError' ? err.message : `Аналіз не вдався: ${err.message}`;
+    const error =
+      err.name === 'UnrecoverableError' && analysisError(err.message)?.code !== 'ANALYSIS_FAILED'
+        ? err.message
+        : formatAnalysisError('ANALYSIS_FAILED', err.message);
     if (study.analysis && job.data.reason && job.data.reason !== 'initial') {
-      // повторний аналіз не вдався: лишається попередній результат
       const status = study.analysis.unreliable ? 'unreliable' : 'done';
       await this.prisma.study.update({
         where: { id: study.id },
-        data: { status, sortRank: sortRank(status, study.risk), error: `Повторний аналіз: ${error}` },
+        data: {
+          status,
+          sortRank: sortRank(status, study.risk),
+          error: formatAnalysisError('REANALYSIS_FAILED', analysisError(error)?.detail ?? error),
+        },
       });
-      this.log.error(`${studyLabel(study.number)}: повторний аналіз не вдався — ${error}`);
+      this.log.error(`${studyLabel(study.number)}: повторний аналіз не вдався: ${error}`);
       this.events.emit({
         type: 'study.updated',
         studyId: study.id,
@@ -165,7 +176,7 @@ export class AnalysisProcessor extends WorkerHost {
       data: { status: 'failed', risk: null, sortRank: sortRank('failed', null), error },
     });
     await this.ingest.relinkPrevious(study.patientId);
-    this.log.error(`${studyLabel(study.number)}: помилка аналізу — ${error}`);
+    this.log.error(`${studyLabel(study.number)}: помилка аналізу: ${error}`);
     this.events.emit({
       type: 'study.failed',
       studyId: study.id,

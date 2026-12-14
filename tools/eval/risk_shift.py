@@ -1,15 +1,3 @@
-"""Як зміниться розподіл ризику після правила «критичні стани + P ≥ 0.7» (ручне тестування, 13.11.2026).
-
-  python tools/eval/risk_shift.py --npz <run>/predictions_test.npz --bundle model-bundle
-      [--target sens_98] [--md out.md]
-
-Дзеркало правил для оцінки (у системі вони живуть лише в apps/api/src/analysis/risk.ts і common/levels.ts):
-  до   — high: triage review і патологія «ймовірно» (p ≥ 0.5); low: deferrable і жодної патології «ймовірно»;
-  після — high: критичний стан «ймовірно» або будь-яка патологія з p ≥ 0.7;
-          low: deferrable, жодної патології «ймовірно» і жодного критичного стану «можливо» / «ймовірно»; інакше mid.
-Пропуск — знімок з патологією за мітками (будь-яка з 12 патологій = 1) у «можна відкласти».
-"""
-
 from __future__ import annotations
 
 import argparse
@@ -22,14 +10,16 @@ CRITICAL = ("Pneumothorax", "Pleural Effusion", "Edema")
 HIGH_P = 0.7
 
 
-def risks(p: np.ndarray, labels: list[str], thr: dict, triage: dict, target: str) -> tuple[np.ndarray, np.ndarray]:
+def risks(
+    p: np.ndarray, labels: list[str], thr: dict, triage: dict, target: str
+) -> tuple[np.ndarray, np.ndarray]:
     lev = levels_after(p, labels, thr, "f1")
     path = [i for i, n in enumerate(labels) if n not in NON_PATHOLOGY]
     crit = [labels.index(c) for c in CRITICAL]
     nf = labels.index("No Finding")
     deferrable = (1.0 - p[:, nf]) < triage["thresholds"][target]
     likely_path = (lev[:, path] == 2).any(axis=1)
-    old = np.where(deferrable, np.where(likely_path, 1, 2), np.where(likely_path, 0, 1))  # 0 high, 1 mid, 2 low
+    old = np.where(deferrable, np.where(likely_path, 1, 2), np.where(likely_path, 0, 1))
     high = (lev[:, crit] == 2).any(axis=1) | (p[:, path] >= HIGH_P).any(axis=1)
     block = likely_path | (lev[:, crit] >= 1).any(axis=1)
     new = np.where(high, 0, np.where(deferrable & ~block, 2, 1))
@@ -50,10 +40,16 @@ def main() -> None:
     triage = json.loads((a.bundle / "triage.json").read_text(encoding="utf-8"))
     d = np.load(a.npz, allow_pickle=False)
     y = d["labels"].astype(np.float32)
-    p = (1.0 / (1.0 + np.exp(-(d["logits"].astype(np.float32) * ca + cb)))).astype(np.float64)
+    p = (1.0 / (1.0 + np.exp(-(d["logits"].astype(np.float32) * ca + cb)))).astype(
+        np.float64
+    )
     old, new = risks(p, labels, thr, triage, a.target)
     n = len(p)
-    path = [i for i, nm in enumerate(labels) if nm not in NON_PATHOLOGY and (y[:, i] == 1).any()]
+    path = [
+        i
+        for i, nm in enumerate(labels)
+        if nm not in NON_PATHOLOGY and (y[:, i] == 1).any()
+    ]
     crit = [labels.index(c) for c in CRITICAL if (y[:, labels.index(c)] == 1).any()]
     abnormal = (y[:, path] == 1).any(axis=1)
     critical_pos = (y[:, crit] == 1).any(axis=1) if crit else np.zeros(n, bool)
@@ -71,7 +67,7 @@ def main() -> None:
         "|---|---:|---:|",
     ]
     for k, nm in enumerate(names):
-        rows.append(f"| {nm} — усі знімки | {share(old, k)} | {share(new, k)} |")
+        rows.append(f"| {nm}, усі знімки | {share(old, k)} | {share(new, k)} |")
     rows += [
         f"| **пропуски**: знімки з патологією (n={int(abnormal.sum())}) у «можна відкласти» "
         f"| {share(old, 2, abnormal)} | {share(new, 2, abnormal)} |",
@@ -83,7 +79,7 @@ def main() -> None:
         f"| знімки без патології (n={int((~abnormal).sum())}) у «першочергово» "
         f"| {share(old, 0, ~abnormal)} | {share(new, 0, ~abnormal)} |",
         "",
-        f"Критичні стани з мітками в наборі: {', '.join(labels[i] for i in crit) or '—'}. Патологія — будь-який з "
+        f"Критичні стани з мітками в наборі: {', '.join(labels[i] for i in crit) or '-'}. Патологія: будь-який з "
         f"{len(path)} станів (без «Без патологій» і пристроїв) з міткою 1.",
     ]
     text = "\n".join(rows)

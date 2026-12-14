@@ -1,0 +1,59 @@
+{
+  "min": {
+    "lt1": "< 1 min",
+    "m": "{{m}} min",
+    "h": "{{h}} h"
+  },
+  "days": {
+    "title": "Arrivals by day and risk",
+    "empty": "No studies arrived in this period.",
+    "xAxis": "Day",
+    "yAxis": "Studies",
+    "other": "Unreliable / not analysed"
+  },
+  "agree": {
+    "title": "Physician agreement by condition",
+    "hint": "Share of “agree” ratings. Low agreement (below 85%) is a signal to check the model on that condition.",
+    "empty": "Physicians have not rated any conditions in this period yet.",
+    "low": " (low agreement)"
+  },
+  "title": "Statistics",
+  "fromDb": "data from the system database",
+  "period": {
+    "label": "Period",
+    "today": "Today",
+    "days_one": "{{count}} day",
+    "days_few": "{{count}} days",
+    "days_many": "{{count}} days",
+    "days_other": "{{count}} days",
+    "custom": "Custom period",
+    "from": "From",
+    "to": "To"
+  },
+  "csv": "Export ratings CSV",
+  "loadError": "Could not load the statistics",
+  "kpi": {
+    "region": "Totals for the period",
+    "studies": "Studies",
+    "studiesSub": "from devices {{dicom}}, manual {{manual}}",
+    "median": "Median to review",
+    "medianSub": "priority: {{high}} · confirmed {{count}}",
+    "medianNone": "no confirmed conclusions yet",
+    "deferrable": "“Can wait”",
+    "deferrableSub": "{{n}} of {{of}} · the physician found a pathology:",
+    "deferrableReviewed": " (rated by a physician {{count}})",
+    "agreement": "Physician agreement with the model",
+    "agreementSub_one": "over {{n}} condition rating",
+    "agreementSub_few": "over {{n}} condition ratings",
+    "agreementSub_many": "over {{n}} condition ratings",
+    "agreementSub_other": "over {{n}} condition ratings",
+    "agreementNone": "no ratings yet"
+  },
+  "emptyTitle": "No studies in this period",
+  "emptyText": "Choose another period. The numbers are computed only from studies that arrived in the system; there is no demo data here.",
+  "settings": {
+    "lead": "Assessed with the settings:",
+    "item": "thresholds {{method}}, triage target {{target}}: {{count}}",
+    "note": "“Can wait” counts as pathological if the physician disagreed with “No finding” or agreed with any pathology at “likely” / “possible”."
+  }
+}

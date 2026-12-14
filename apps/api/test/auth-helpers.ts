@@ -8,7 +8,6 @@ import { PrismaService } from '../src/prisma/prisma.service';
 
 export const PASSWORD = 'e2e-Password-123';
 
-/** Створює (або перезаписує) користувача прямо в БД. */
 export async function ensureUser(
   app: INestApplication,
   login: string,
@@ -35,7 +34,6 @@ export interface Client {
   login: string;
 }
 
-/** Вхід через API: агент із cookie сесії + токен CSRF для змінюючих запитів. */
 export async function loginAs(app: INestApplication, login: string, password = PASSWORD): Promise<Client> {
   const agent = request.agent(app.getHttpServer());
   const res = await agent.post('/api/auth/login').send({ login, password });

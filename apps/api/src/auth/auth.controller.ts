@@ -4,6 +4,7 @@ import {
   Get,
   HttpCode,
   Inject,
+  Patch,
   Post,
   Query,
   Req,
@@ -22,11 +23,13 @@ import { IsIn, IsOptional, IsString, MaxLength, MinLength } from 'class-validato
 import type { Request, Response } from 'express';
 
 import { APP_CONFIG, type AppConfig } from '../config/config';
+import { type Lang, LANGS } from '../i18n/messages';
 import { AuthService, type MeDto } from './auth.service';
 import { clearSessionCookie, cookieSecure, CurrentSession, sessionToken, setSessionCookie } from './http';
 import { PASSWORD_MAX } from './password';
 import { AllowPendingPassword, hasRole, Public, type Role, ROLES } from './roles';
 import { type Session, SessionStore } from './session.store';
+import { apiError } from '../common/api-error';
 
 export class LoginDto {
   @ApiProperty({ example: 'radiolog1' })
@@ -53,15 +56,21 @@ export class ChangePasswordDto {
   newPassword!: string;
 }
 
+export class ProfileDto {
+  @ApiProperty({ enum: LANGS, description: 'мова інтерфейсу і PDF' })
+  @IsIn(LANGS)
+  locale!: Lang;
+}
+
 export class CheckQueryDto {
-  @ApiPropertyOptional({ enum: ROLES, description: 'потрібна роль (для OHIF — doctor)' })
+  @ApiPropertyOptional({ enum: ROLES, description: 'потрібна роль (для OHIF doctor)' })
   @IsOptional()
   @IsIn(ROLES)
   role?: Role;
 }
 
 export class MeResponseDto {
-  @ApiProperty({ description: 'id, login, roles, rolesUk, mustChangePassword' }) user!: MeDto['user'];
+  @ApiProperty({ description: 'id, login, roles, mustChangePassword, locale' }) user!: MeDto['user'];
   @ApiProperty({ description: 'надсилати в заголовку X-CSRF-Token для POST / PUT / PATCH / DELETE' })
   csrfToken!: string;
   @ApiProperty({ description: 'строки сесії: idleExpiresAt, absoluteExpiresAt, idleTimeoutSec, warnSec' })
@@ -86,7 +95,7 @@ export class AuthController {
     summary: 'Вхід: cookie сесії (httpOnly, SameSite=Strict) + токен CSRF у відповіді',
     description:
       'Помилка однакова для невідомого логіна і неправильного пароля (401). Після 5 невдалих спроб логін ' +
-      'блокується на 15 хв (429). Тіло — лише JSON.',
+      'блокується на 15 хв (429). Тіло лише JSON.',
   })
   @ApiOkResponse({ type: MeResponseDto })
   async login(
@@ -94,8 +103,8 @@ export class AuthController {
     @Req() req: Request,
     @Res({ passthrough: true }) res: Response,
   ): Promise<MeDto> {
-    // форма з чужого сайту не може надіслати application/json без CORS — захист від підробки входу
-    if (!req.is('application/json')) throw new UnsupportedMediaTypeException('Очікується JSON');
+    if (!req.is('application/json'))
+      throw new UnsupportedMediaTypeException(apiError('JSON_EXPECTED', 'JSON expected'));
     const { token, session } = await this.auth.login(dto.login, dto.password, ip(req));
     setSessionCookie(res, token, cookieSecure(req, this.config));
     return this.auth.me(session);
@@ -124,6 +133,14 @@ export class AuthController {
   }
 
   @AllowPendingPassword()
+  @Patch('me')
+  @ApiOperation({ summary: 'Профіль користувача: мова інтерфейсу (en / uk); зміна пишеться в журнал' })
+  @ApiOkResponse({ type: MeResponseDto })
+  async updateMe(@CurrentSession() s: Session, @Body() dto: ProfileDto, @Req() req: Request): Promise<MeDto> {
+    return this.auth.me(await this.auth.setLocale(s, dto.locale, ip(req)));
+  }
+
+  @AllowPendingPassword()
   @Post('heartbeat')
   @HttpCode(200)
   @ApiOperation({ summary: 'Користувач активний (рух миші, клавіатура): продовжує тайм-аут неактивності' })
@@ -145,10 +162,6 @@ export class AuthController {
     return this.auth.me(await this.auth.changePassword(s, dto.currentPassword, dto.newPassword, ip(req)));
   }
 
-  /**
-   * Для nginx auth_request (проксі OHIF): 204 — можна, 401 — немає сесії, 403 — немає ролі або треба змінити пароль.
-   * Робота в OHIF — теж активність: сесія продовжується, але не частіше ніж раз на хвилину.
-   */
   @Public()
   @Get('check')
   @ApiOperation({ summary: 'Перевірка сесії і ролі для проксі OHIF (nginx auth_request)' })

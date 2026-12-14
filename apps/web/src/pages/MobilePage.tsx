@@ -1,14 +1,15 @@
+import { useTranslation } from 'react-i18next';
 import { Alert, Button } from '@mantine/core';
 import { useEffect, useRef, useState } from 'react';
 
 import { useUploadConfig, useUploads } from '../api/client';
 import { useAuth } from '../auth/AuthProvider';
-import { DISCLAIMER } from '../components/Disclaimer';
+import { LanguageSwitch } from '../components/LanguageSwitch';
 import { Logo } from '../components/Logo';
 import { PatientField } from '../components/uploads/PatientField';
-import { UploadReason, UploadStatus } from '../components/uploads/UploadStatus';
+import { CheckXrayNote, UploadReason, UploadStatus } from '../components/uploads/UploadStatus';
 import { useUploader } from '../components/uploads/useUploader';
-import { timeLabel } from '../lib/format';
+import { patientLabel, timeLabel } from '../lib/format';
 import {
   type CropRect,
   FULL,
@@ -22,14 +23,11 @@ import {
 
 type Bitmap = CanvasImageSource & { width: number; height: number; close?: () => void };
 
-/** Фото з орієнтацією з EXIF (як показує галерея телефона). */
 async function loadPhoto(file: File): Promise<Bitmap> {
   if ('createImageBitmap' in window) {
     try {
       return await createImageBitmap(file, { imageOrientation: 'from-image' });
-    } catch {
-      /* старий браузер — нижче через <img> */
-    }
+    } catch {}
   }
   const url = URL.createObjectURL(file);
   try {
@@ -42,7 +40,6 @@ async function loadPhoto(file: File): Promise<Bitmap> {
   }
 }
 
-/** Попередній перегляд з поворотом і обрізанням прямокутником (пальцем або мишею). */
 function Editor({
   photo,
   busy,
@@ -54,6 +51,7 @@ function Editor({
   onSend: (blob: Blob) => void;
   onCancel: () => void;
 }) {
+  const { t } = useTranslation('mobile');
   const [rotation, setRotation] = useState(0);
   const [crop, setCrop] = useState<CropRect>(FULL);
   const [cropping, setCropping] = useState(false);
@@ -65,7 +63,6 @@ function Editor({
   useEffect(() => {
     const c = canvas.current;
     if (!c) return;
-    // прев'ю — повне повернуте зображення, рамка обрізання — поверх нього
     const pre = render(photo, rotation, FULL, 900);
     c.width = pre.width;
     c.height = pre.height;
@@ -115,7 +112,7 @@ function Editor({
       >
         <canvas
           ref={canvas}
-          aria-label="Попередній перегляд фото"
+          aria-label={t('preview')}
           data-testid="photo-preview"
           data-rotation={rotation}
           style={{ width: '100%', height: '100%', borderRadius: 10, background: '#000', display: 'block' }}
@@ -139,47 +136,42 @@ function Editor({
         )}
       </div>
       {cropping && (
-        <span style={{ color: 'var(--ms-muted)', fontSize: 13, textAlign: 'center' }}>
-          Проведіть пальцем по діагоналі, щоб обвести знімок.
-        </span>
+        <span style={{ color: 'var(--ms-muted)', fontSize: 13, textAlign: 'center' }}>{t('cropHint')}</span>
       )}
       <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
         <Button
           variant="default"
           size="lg"
-          aria-label="Повернути на 90°"
+          aria-label={t('rotateAria')}
           onClick={() => {
             setRotation((r) => (r + 90) % 360);
             setCrop(FULL);
           }}
         >
-          Повернути ↻
+          {t('rotate')}
         </Button>
         {crop === FULL ? (
           <Button variant={cropping ? 'filled' : 'default'} size="lg" onClick={() => setCropping((c) => !c)}>
-            {cropping ? 'Скасувати рамку' : 'Обрізати'}
+            {cropping ? t('cropCancel') : t('crop')}
           </Button>
         ) : (
           <Button variant="default" size="lg" onClick={() => setCrop(FULL)}>
-            Без обрізання
+            {t('noCrop')}
           </Button>
         )}
       </div>
       <Button size="xl" loading={busy} onClick={() => void send()}>
-        Надіслати
+        {t('send')}
       </Button>
       <Button variant="subtle" onClick={onCancel} disabled={busy}>
-        Скасувати
+        {t('common:actions.cancel')}
       </Button>
     </div>
   );
 }
 
-/**
- * Мобільна сторінка /m (390 px): номер пацієнта, «Зробити фото» (камера) або «Обрати з
- * галереї», попередній перегляд з поворотом і обрізанням, список «Надіслано з цього телефона» зі статусами.
- */
 export function MobilePage() {
+  const { t } = useTranslation('mobile');
   const { me, logout } = useAuth();
   const { data: cfg } = useUploadConfig();
   const { data: uploads } = useUploads('mobile');
@@ -191,7 +183,6 @@ export function MobilePage() {
   const camera = useRef<HTMLInputElement>(null);
   const gallery = useRef<HTMLInputElement>(null);
 
-  // надіслані з цього телефона — запам'ятати (лише id)
   const sentIds = uploader.rows.map((r) => r.uploadId).filter((x): x is string => Boolean(x));
   const sentKey = sentIds.join(',');
   useEffect(() => {
@@ -207,14 +198,14 @@ export function MobilePage() {
     try {
       setPhoto(await loadPhoto(f));
     } catch {
-      setError('Не вдалося відкрити фото. Спробуйте ще раз.');
+      setError(t('openError'));
     }
   };
   const mine = (uploads ?? []).filter((u) => ids.includes(u.id));
 
   return (
     <div
-      className="ms-narrow-ok"
+      data-testid="mobile-page"
       style={{
         maxWidth: 480,
         width: '100%',
@@ -230,23 +221,26 @@ export function MobilePage() {
         fontSize: 15,
       }}
     >
-      <header style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+      <header style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
         <Logo size={28} />
-        <div style={{ display: 'flex', flexDirection: 'column', flex: 1 }}>
-          <span style={{ fontWeight: 700 }}>Фото знімка</span>
-          <span style={{ color: 'var(--ms-muted)', fontSize: 12 }}>
-            {me?.user.rolesUk.join(', ')} · {me?.user.login}
+        <div style={{ display: 'flex', flexDirection: 'column', flex: '1 1 120px', minWidth: 0 }}>
+          <span style={{ fontWeight: 700 }}>{t('title')}</span>
+          <span style={{ color: 'var(--ms-muted)', fontSize: 12, overflowWrap: 'anywhere' }}>
+            {me?.user.roles.map((r) => t(`common:roles.${r}`)).join(', ')} · {me?.user.login}
           </span>
         </div>
-        <Button variant="subtle" size="xs" onClick={() => void logout()}>
-          Вийти
-        </Button>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginLeft: 'auto' }}>
+          <LanguageSwitch size="xs" />
+          <Button variant="subtle" size="xs" onClick={() => void logout()}>
+            {t('common:actions.signOut')}
+          </Button>
+        </div>
       </header>
 
       {photo ? (
         <>
           <span style={{ color: 'var(--ms-muted)', fontSize: 13 }}>
-            Пацієнт: {patient.trim() || 'новий'} · перевірте фото перед відправкою
+            {t('checkPhoto', { patient: patientLabel(patient.trim()) || t('newPatient') })}
           </span>
           <Editor
             photo={photo}
@@ -254,7 +248,7 @@ export function MobilePage() {
             onCancel={() => setPhoto(null)}
             onSend={(blob) => {
               void uploader
-                .submit([{ blob, name: 'Фото з телефона.jpg' }], {
+                .submit([{ blob, name: 'phone-photo.jpg' }], {
                   patientCode: patient.trim() || undefined,
                   device: 'mobile',
                   view: 'auto',
@@ -267,8 +261,8 @@ export function MobilePage() {
         <>
           <PatientField
             size="lg"
-            label="Номер пацієнта"
-            placeholder="П-… (порожньо — новий пацієнт)"
+            label={t('patient')}
+            placeholder={t('patientPlaceholder')}
             value={patient}
             onChange={setPatient}
           />
@@ -305,10 +299,10 @@ export function MobilePage() {
               <path d="M4 8h3l2-3h6l2 3h3v11H4z" />
               <circle cx="12" cy="13" r="3.5" />
             </svg>
-            Зробити фото
+            {t('camera')}
           </button>
           <Button variant="default" size="lg" h={52} onClick={() => gallery.current?.click()}>
-            Обрати з галереї
+            {t('gallery')}
           </Button>
           <input
             ref={camera}
@@ -316,7 +310,7 @@ export function MobilePage() {
             accept="image/*"
             capture="environment"
             hidden
-            aria-label="Камера"
+            aria-label={t('cameraAria')}
             data-testid="camera-input"
             onChange={(e) => {
               void pick(e.target.files);
@@ -328,7 +322,7 @@ export function MobilePage() {
             type="file"
             accept="image/*"
             hidden
-            aria-label="Галерея"
+            aria-label={t('galleryAria')}
             data-testid="gallery-input"
             onChange={(e) => {
               void pick(e.target.files);
@@ -348,8 +342,8 @@ export function MobilePage() {
               color: 'var(--ms-text-soft)',
             }}
           >
-            <span style={{ fontWeight: 600, color: 'var(--ms-text)' }}>Порада</span>
-            <span>Телефон паралельно екрану, весь знімок у кадрі, без відблисків.</span>
+            <span style={{ fontWeight: 600, color: 'var(--ms-text)' }}>{t('tipTitle')}</span>
+            <span>{t('tip')}</span>
           </div>
         </>
       )}
@@ -360,15 +354,10 @@ export function MobilePage() {
         </Alert>
       )}
 
-      <section
-        style={{ display: 'flex', flexDirection: 'column', gap: 8 }}
-        aria-label="Надіслано з цього телефона"
-      >
-        <span style={{ fontWeight: 600, fontSize: 14 }}>Надіслано з цього телефона</span>
+      <section style={{ display: 'flex', flexDirection: 'column', gap: 8 }} aria-label={t('sent')}>
+        <span style={{ fontWeight: 600, fontSize: 14 }}>{t('sent')}</span>
         {mine.length === 0 && (
-          <span style={{ color: 'var(--ms-muted)', fontSize: 13 }}>
-            Поки нічого. Після відправки тут з'явиться стан.
-          </span>
+          <span style={{ color: 'var(--ms-muted)', fontSize: 13 }}>{t('sentEmpty')}</span>
         )}
         {mine.map((u) => (
           <div
@@ -390,7 +379,7 @@ export function MobilePage() {
                 style={{ flex: '1 1 auto', minWidth: 0, display: 'flex', flexWrap: 'wrap', gap: '0 8px' }}
               >
                 <span style={{ fontWeight: 600, whiteSpace: 'nowrap' }} data-testid="mobile-upload-number">
-                  {u.patientCode}
+                  {patientLabel(u.patientCode)}
                   {u.numberLabel ? ` · ${u.numberLabel}` : ''}
                 </span>
                 <span
@@ -407,11 +396,12 @@ export function MobilePage() {
               <UploadStatus u={u} short mobile />
             </div>
             <UploadReason u={u} />
+            <CheckXrayNote u={u} />
           </div>
         ))}
       </section>
       <span style={{ color: 'var(--ms-faint)', fontSize: 12, textAlign: 'center' }}>
-        Результати бачить лише лікар у робочому списку. {DISCLAIMER}
+        {t('doctorOnly')} {t('common:disclaimer')}
       </span>
     </div>
   );

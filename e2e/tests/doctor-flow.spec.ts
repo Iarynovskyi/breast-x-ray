@@ -5,11 +5,6 @@ import { expect, test } from '@playwright/test';
 import { credentials } from '../stack';
 import { login, openFirstNewStudy, waitIdle, waitSaved } from './helpers';
 
-/**
- * Основний сценарій лікаря: вхід -> робочий список -> картка -> оцінки ✓ / ✗ з коментарем -> висновок ->
- * підтвердження -> PDF. Другий лікар паралельно бачить «В роботі». Наприкінці підтвердження скасовується з причиною,
- * щоб тест можна було повторювати на тих самих даних.
- */
 test('вхід -> список -> картка -> оцінки -> підтвердження -> PDF', async ({ page, browser }, testInfo) => {
   const creds = credentials();
   await login(page, creds.doctor);
@@ -19,7 +14,6 @@ test('вхід -> список -> картка -> оцінки -> підтвер
 
   const id = await openFirstNewStudy(page);
 
-  // другий лікар бачить «В роботі · e2e-doctor» у списку і в картці, редагування для нього закрите
   const ctx2 = await browser.newContext({ baseURL: testInfo.project.use.baseURL, locale: 'uk-UA' });
   const page2 = await ctx2.newPage();
   await login(page2, creds.doctor2);
@@ -29,8 +23,7 @@ test('вхід -> список -> картка -> оцінки -> підтвер
   await expect(page2.getByRole('button', { name: 'Підтвердити висновок' })).toBeDisabled();
   await ctx2.close();
 
-  // оцінки: ✓ першому стану, ✗ другому з коментарем. Дослідження могло лишитися з чернеткою попереднього прогону —
-  // спершу знімаємо наявні оцінки (кнопки — перемикачі), щоб сценарій щоразу був однаковий
+  await page.getByRole('button', { name: 'Показати всі 14 станів' }).click();
   const agree = page.getByRole('button', { name: /^Згоден:/ }).first();
   const disagree = page.getByRole('button', { name: /^Не згоден:/ }).nth(1);
   for (const b of [agree, disagree]) {
@@ -40,7 +33,6 @@ test('вхід -> список -> картка -> оцінки -> підтвер
     }
   }
   await waitIdle(page);
-  // гонка з фази 3: друга оцінка — саме тоді, коли автозбереження першої вже «в дорозі»
   const saving = page.waitForRequest(
     (r) => r.method() === 'PUT' && r.url().endsWith(`/api/studies/${id}/review`),
   );
@@ -55,13 +47,11 @@ test('вхід -> список -> картка -> оцінки -> підтвер
 
   const conclusion = page.getByLabel('Висновок лікаря');
   await expect(conclusion).not.toHaveValue('');
-  // рядок з міткою прогону: текст точно зміниться (інакше автозбереження нічого не надсилає)
   const stamp = `E2E: висновок перевірено лікарем (${Date.now().toString(36)}).`;
   const base = (await conclusion.inputValue()).replace(/(\nE2E: висновок перевірено лікарем[^\n]*)+$/, '');
   await conclusion.fill(`${base}\n${stamp}`);
   await waitSaved(page);
 
-  // чернетка збережена на сервері: після перезавантаження сторінки все на місці
   await page.reload();
   await expect(page.getByRole('button', { name: /^Згоден:/ }).first()).toHaveAttribute(
     'aria-pressed',
@@ -69,22 +59,23 @@ test('вхід -> список -> картка -> оцінки -> підтвер
   );
   await expect(page.getByLabel('Висновок лікаря')).toHaveValue(new RegExp(stamp.replace(/[().]/g, '\\$&')));
 
-  await expect(page.getByRole('button', { name: 'Експорт PDF' })).toBeDisabled();
+  await page.getByRole('button', { name: 'Експорт PDF' }).click();
+  await expect(page.getByTestId('system-pdf-label')).toBeVisible();
+  await expect(page.getByTestId('pdf-uk')).toHaveCount(0);
+  const [systemPdf] = await Promise.all([
+    page.waitForEvent('download'),
+    page.getByTestId('system-pdf-uk').click(),
+  ]);
+  expect(systemPdf.suggestedFilename()).toMatch(/^mediscan-\d{4}-system-[0-9a-f]{8}\.pdf$/);
+  await page.keyboard.press('Escape');
   await page.getByRole('button', { name: 'Підтвердити висновок' }).click();
   await expect(
     page.getByText(new RegExp(`Підтверджено лікарем ${creds.doctor.login} о \\d{2}:\\d{2}`)),
   ).toBeVisible();
   await expect(page.getByLabel('Висновок лікаря')).toHaveAttribute('readonly', '');
 
-  // PDF: лише після підтвердження
   await page.getByRole('button', { name: 'Експорт PDF' }).click();
-  const [download] = await Promise.all([
-    page.waitForEvent('download'),
-    page
-      .getByRole('menuitem', { name: /З тепловою картою|Без теплової карти/ })
-      .first()
-      .click(),
-  ]);
+  const [download] = await Promise.all([page.waitForEvent('download'), page.getByTestId('pdf-uk').click()]);
   expect(download.suggestedFilename()).toMatch(/^mediscan-\d{4}-[0-9a-f]{8}\.pdf$/);
   const file = testInfo.outputPath('report.pdf');
   await download.saveAs(file);
@@ -92,8 +83,6 @@ test('вхід -> список -> картка -> оцінки -> підтвер
   expect(pdf.subarray(0, 5).toString()).toBe('%PDF-');
   expect(pdf.length).toBeGreaterThan(20_000);
 
-  // у списку — «Переглянуто»
-  // переглянуті сортуються в кінець і при багатьох дослідженнях не на першій сторінці — шукаємо саме це за номером
   const { numberLabel } = (await (await page.request.get(`/api/studies/${id}`)).json()) as {
     numberLabel: string;
   };
@@ -104,13 +93,11 @@ test('вхід -> список -> картка -> оцінки -> підтвер
   await expect(row).toBeVisible();
   await expect(row).toContainText(numberLabel);
 
-  // прибирання: скасувати підтвердження з причиною (запис у журналі)
   await page.goto(`/studies/${id}`);
   await page.getByRole('button', { name: 'Скасувати підтвердження' }).click();
   await page.getByLabel('Причина').fill('e2e: повернути дослідження для наступного прогону');
   await page.getByRole('dialog').getByRole('button', { name: 'Скасувати підтвердження' }).click();
   await expect(page.getByRole('button', { name: 'Підтвердити висновок' })).toBeEnabled();
-  // звільнити «В роботі» (закриття картки всередині застосунку), щоб дослідження було вільне для наступного прогону
   await page
     .getByRole('link', { name: /Робочий список/ })
     .first()

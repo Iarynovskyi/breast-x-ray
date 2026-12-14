@@ -17,7 +17,7 @@ afterEach(() => vi.unstubAllGlobals());
 const Home = () => <div>Головна сторінка</div>;
 
 describe('вхід', () => {
-  it('неправильний пароль — повідомлення сервера; пароль очищається', async () => {
+  it('неправильний пароль: повідомлення сервера; пароль очищається', async () => {
     mockFetch(
       {
         'POST /api/auth/login': () => ({ status: 401, body: { message: 'Неправильний логін або пароль' } }),
@@ -39,7 +39,7 @@ describe('вхід', () => {
     expect(screen.getByText(/Не є медичним виробом/)).toBeInTheDocument();
   });
 
-  it('успіх — повернення на сторінку з next', async () => {
+  it('успіх: повернення на сторінку з next', async () => {
     const fetch = mockFetch({ 'POST /api/auth/login': me() }, { me: null });
     renderUi(
       <Routes>
@@ -59,7 +59,7 @@ describe('вхід', () => {
     });
   });
 
-  it('next — лише внутрішній шлях', () => {
+  it('next, лише внутрішній шлях', () => {
     expect(safeNext('/studies/1')).toBe('/studies/1');
     expect(safeNext('//evil.example')).toBeNull();
     expect(safeNext('/\\evil.example')).toBeNull();
@@ -84,8 +84,8 @@ describe('вхід', () => {
     expect(afterLogin(null, ['admin'])).toBe('/admin');
   });
 
-  it('лаборант входить з next на картку лікаря — потрапляє на завантаження, а не на «Недостатньо прав»', async () => {
-    mockFetch({ 'POST /api/auth/login': me({ roles: ['technician'], rolesUk: ['лаборант'] }) }, { me: null });
+  it('лаборант входить з next на картку лікаря: потрапляє на завантаження, а не на «Недостатньо прав»', async () => {
+    mockFetch({ 'POST /api/auth/login': me({ roles: ['technician'] }) }, { me: null });
     renderUi(
       <Routes>
         <Route path="/login" element={<LoginPage />} />
@@ -100,7 +100,7 @@ describe('вхід', () => {
     expect(await screen.findByText('Сторінка завантаження')).toBeInTheDocument();
   });
 
-  it('«Вийти» — на /login без next (а після тайм-ауту next лишається)', async () => {
+  it('«Вийти»: на /login без next (а після тайм-ауту next лишається)', async () => {
     function LoginProbe() {
       const loc = useLocation();
       return <div>Вхід{loc.search || ' (без next)'}</div>;
@@ -122,11 +122,12 @@ describe('вхід', () => {
       </Routes>,
       { route: '/stats' },
     );
+    await userEvent.click(await screen.findByTestId('user-menu-button'));
     await userEvent.click(await screen.findByRole('button', { name: 'Вийти' }));
     expect(await screen.findByText('Вхід (без next)')).toBeInTheDocument();
   });
 
-  it('без входу — перенаправлення на /login; треба змінити пароль — на /change-password', async () => {
+  it('без входу: перенаправлення на /login; якщо треба змінити пароль, на /change-password', async () => {
     mockFetch({}, { me: null });
     renderUi(
       <Routes>
@@ -162,7 +163,7 @@ describe('вхід', () => {
     expect(await screen.findByText('Зміна пароля')).toBeInTheDocument();
   });
 
-  it('сторінка картки — лише лікарю', async () => {
+  it('сторінка картки, лише лікарю', async () => {
     mockFetch({});
     renderUi(
       <Routes>
@@ -175,7 +176,7 @@ describe('вхід', () => {
           }
         />
       </Routes>,
-      { me: me({ roles: ['technician'], rolesUk: ['лаборант'] }) },
+      { me: me({ roles: ['technician'] }) },
     );
     expect(await screen.findByText('Недостатньо прав')).toBeInTheDocument();
   });
@@ -189,7 +190,7 @@ describe('зміна пароля', () => {
     expect(newPasswordProblem('long-password-1', 'long-password-1', 'u')).toBeNull();
   });
 
-  it('після скидання адміном — пояснення; помилка сервера показується', async () => {
+  it('після скидання адміном: пояснення; помилка сервера показується', async () => {
     mockFetch({
       'POST /api/auth/password': () => ({ status: 400, body: { message: 'Поточний пароль неправильний' } }),
     });
@@ -204,7 +205,7 @@ describe('зміна пароля', () => {
 });
 
 describe('сесія', () => {
-  it('за 2 хв до тайм-ауту — попередження з відліком і «Продовжити роботу»', async () => {
+  it('за 2 хв до тайм-ауту: попередження з відліком і «Продовжити роботу»', async () => {
     const m = me();
     m.session.idleExpiresAt = new Date(Date.now() + 90_000).toISOString();
     const fetch = mockFetch({}, { me: m });
@@ -224,11 +225,18 @@ describe('меню', () => {
       <Layout live="live">
         <div />
       </Layout>,
-      { me: me({ login: 'lab.tech', roles: ['technician'], rolesUk: ['лаборант'] }) },
+      { me: me({ login: 'lab.tech', roles: ['technician'] }) },
     );
     expect(screen.getByTestId('current-user')).toHaveTextContent('lab.tech');
-    expect(screen.getByText('лаборант')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Вийти' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Вийти' })).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Меню користувача lab.tech' }));
+    const menu = await screen.findByTestId('user-menu');
+    expect(within(menu).getByTestId('user-roles')).toHaveTextContent('лаборант');
+    expect(within(menu).getByTestId('language-switch')).toBeInTheDocument();
+    expect(within(menu).getByTestId('theme-switch')).toBeInTheDocument();
+    expect(within(menu).getByRole('button', { name: 'Змінити пароль' })).toBeInTheDocument();
+    expect(within(menu).getByRole('button', { name: 'Вийти' })).toBeInTheDocument();
+    expect(within(menu).queryByRole('switch')).not.toBeInTheDocument();
     const nav = screen.getByRole('navigation', { name: 'Головне меню' });
     expect(within(nav).getByText('Завантаження')).toBeInTheDocument();
     expect(within(nav).queryByText('Статистика')).not.toBeInTheDocument();
@@ -278,7 +286,7 @@ describe('рецензія в картці', () => {
     expect(JSON.parse(String((last[1] as RequestInit).body))).toEqual({
       verdicts: [{ classId: 12, verdict: 'disagree', comment: 'складка шкіри' }],
     });
-    expect(calls(fetch, 'POST', `/api/studies/${d.id}/lock`)).toHaveLength(1); // «В роботі» при відкритті
+    expect(calls(fetch, 'POST', `/api/studies/${d.id}/lock`)).toHaveLength(1);
   });
 
   it('«Підтвердити» -> плашка «Підтверджено», PDF доступний, редагування закрите', async () => {
@@ -286,7 +294,7 @@ describe('рецензія в картці', () => {
     const confirmed = review({
       confirmed: { login: 'radiolog1', at: new Date().toISOString() },
       editable: false,
-      readOnlyReason: 'Висновок підтверджено — редагування закрите',
+      readOnlyReason: 'confirmed',
       lock: null,
       canUnconfirm: true,
     });
@@ -299,12 +307,12 @@ describe('рецензія в картці', () => {
     expect(screen.getAllByRole('button', { name: /^Згоден:/ })[0]).toBeDisabled();
   });
 
-  it('«В роботі» в іншого лікаря — лише перегляд і «Взяти на себе»', async () => {
+  it('«В роботі» в іншого лікаря, лише перегляд і «Взяти на себе»', async () => {
     const d = detail({
       review: review({
         lock: { login: 'ivanenko', until: new Date(Date.now() + 300_000).toISOString(), mine: false },
         editable: false,
-        readOnlyReason: 'Дослідження в роботі в лікаря ivanenko',
+        readOnlyReason: 'locked',
       }),
     });
     const fetch = renderStudy({}, d);

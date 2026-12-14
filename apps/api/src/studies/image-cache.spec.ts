@@ -5,7 +5,7 @@ describe('ImageCache', () => {
     const c = new ImageCache(10);
     c.set('a', Buffer.alloc(4));
     c.set('b', Buffer.alloc(4));
-    c.get('a'); // a — свіжіший за b
+    c.get('a');
     c.set('c', Buffer.alloc(4));
     expect(c.get('b')).toBeUndefined();
     expect(c.get('a')).toBeDefined();
